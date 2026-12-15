@@ -9,6 +9,11 @@ class MeruIdentityTest {
 
     @Test fun onlyMeruItselfIsTalkedTo() {
         assertTrue("Meru from Play", RealMeru.isMeru("com.chiraglabs.sadhana", listOf(play), sameKeyAsUs = false))
+        // Android 13+: Play's Meru is signed with a rotated key; its history starts at Google's original.
+        val rotated = listOf(play, "1b117ce89d6e284c62ce3a66dc7dc6207c77e9b7512394f38597883f4d653c0c",
+            "f633e51a3fdb0c7d497f0ec40e8b2420a7a0983b102a9af6502565f405023a85")
+        assertTrue("Meru from Play, rotated key", RealMeru.isMeru("com.chiraglabs.sadhana", rotated, sameKeyAsUs = false))
+        assertFalse("only the newest key, no history", RealMeru.isMeru("com.chiraglabs.sadhana", rotated.drop(1), sameKeyAsUs = false))
         assertTrue("a dev pair", RealMeru.isMeru("com.chiraglabs.sadhana.dev", listOf("aa"), sameKeyAsUs = true))
         assertFalse("Meru's name, another key", RealMeru.isMeru("com.chiraglabs.sadhana", listOf("aa"), sameKeyAsUs = false))
         assertFalse("another app with Play Meru's key listed", RealMeru.isMeru("com.example.fake", listOf(play), sameKeyAsUs = true))

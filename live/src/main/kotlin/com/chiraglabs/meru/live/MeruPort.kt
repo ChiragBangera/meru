@@ -52,13 +52,20 @@ class RealMeru private constructor(private val context: Context, private val aut
         /** Meru's package names: on Play (its id from before it was called Meru), and its dev app. */
         private val PACKAGES = setOf("com.chiraglabs.sadhana", "com.chiraglabs.sadhana.dev")
 
-        /** Meru on Google Play is signed by Google's Play key for Meru: SHA-256 of that certificate. */
+        /**
+         * Google's original Play signing key for Meru (SHA-256 of its certificate). Google has
+         * since rotated it (362c… → 1b11… → f633…), and on Android 13+ Meru is signed with the
+         * newest key, so the check looks for this one anywhere in Meru's key history. Android
+         * only accepts a history where each key signed off on the next, so no other app can
+         * carry it.
+         */
         private val PLAY_MERU = setOf("362cdbe1c36fa48755141976789ca0fcd3e451c640fc2604818b61c20b19e706")
 
         /**
-         * Is this the real Meru? Its package name, and either Google's Play signature for Meru or
-         * the same key as this build (a dev pair). Checked before anything is sent, so an app
-         * posing as Meru (say, with Meru not installed) never hears what the user says.
+         * Is this the real Meru? Its package name, and either Google's Play key for Meru in its
+         * key history ([certs]) or the same key as this build (a dev pair). Checked before
+         * anything is sent, so an app posing as Meru (say, with Meru not installed) never hears
+         * what the user says.
          */
         internal fun isMeru(pkg: String, certs: List<String>, sameKeyAsUs: Boolean) =
             pkg in PACKAGES && (sameKeyAsUs || certs.any { it.lowercase() in PLAY_MERU })
@@ -66,7 +73,9 @@ class RealMeru private constructor(private val context: Context, private val aut
         private fun trusted(context: Context, pkg: String): Boolean = runCatching {
             val pm = context.packageManager
             val same = pm.checkSignatures(context.packageName, pkg) == PackageManager.SIGNATURE_MATCH
-            val signers = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo?.apkContentsSigners.orEmpty()
+            // One signer: its whole rotation history. Several (rare): the current ones only.
+            val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
+            val signers = if (info?.hasMultipleSigners() == true) info.apkContentsSigners.orEmpty() else info?.signingCertificateHistory.orEmpty()
             val certs = signers.map { s -> java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) } }
             isMeru(pkg, certs, same)
         }.getOrDefault(false)
