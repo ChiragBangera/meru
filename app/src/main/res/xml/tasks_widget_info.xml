@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Meru · Tasks (widgets canvas, board 2). Placed at 4 x 3 like Today; it shrinks to 2 x 2. Redrawn
+     whenever a task changes, and every half hour so Today and Tomorrow move on at midnight. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_tasks_description"
+    android:initialLayout="@layout/widget_tasks"
+    android:previewLayout="@layout/widget_tasks_preview"
+    android:minWidth="250dp"
+    android:minHeight="180dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="110dp"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="4"
+    android:targetCellHeight="3"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />

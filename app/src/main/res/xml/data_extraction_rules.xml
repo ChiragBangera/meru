@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Meru is local by design. Nothing goes to Android's device backup unless
+     Settings › Backup › "Include in Android device backup" is on: the backup
+     agent (MeruBackupAgent) hands Android nothing while it's off. When on,
+     these rules say what goes: the database and settings, encrypted. -->
+<data-extraction-rules>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <include domain="database" path="." />
+        <include domain="file" path="datastore/" />
+        <include domain="sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="database" path="." />
+        <include domain="file" path="datastore/" />
+        <include domain="sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>

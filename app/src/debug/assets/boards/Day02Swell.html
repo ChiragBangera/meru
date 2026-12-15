@@ -1,0 +1,63 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>@font-face{font-family:'Manrope';src:url('file:///android_res/font/manrope_variable.ttf');font-weight:200 800}@font-face{font-family:'JetBrains Mono';src:url('file:///android_res/font/jetbrains_mono_variable.ttf');font-weight:100 800}</style>
+
+
+<style>
+body{margin:0}
+a{text-decoration:none;color:inherit}
+button{font-family:inherit;cursor:pointer}
+:root{--in:cubic-bezier(0.2,0,0,1);--spring:linear(0,0.063 2.5%,0.243 5.4%,0.5 8.6%,0.784 12.8%,0.985 17.4%,1.087 21.5%,1.123 25.2%,1.114 29.4%,1.077 34.2%,1.031 40.5%,0.998 47.6%,0.987 55%,0.994 66%,1.001 78%,1)}
+.glass{background:linear-gradient(165deg,rgba(255,255,255,0.10) 0%,rgba(255,255,255,0) 40%),linear-gradient(160deg,rgba(46,40,42,0.84) 0%,rgba(26,22,24,0.88) 55%,rgba(14,12,14,0.9) 100%);-webkit-backdrop-filter:blur(22px) saturate(170%);backdrop-filter:blur(22px) saturate(170%);color:#F4F0EA;box-shadow:0 14px 34px rgba(24,14,6,0.26),0 2px 6px rgba(24,14,6,0.18),inset 0 1px 0 rgba(255,255,255,0.24),inset 0 0 0 1px rgba(255,255,255,0.10)}
+.orb{--sky:radial-gradient(circle at 50% 104%,#FFD58E 0%,#F49A50 22%,#B65A40 46%,#3E3038 72%,#1C1E26 100%);--glow:rgba(242,140,74,0.5);position:relative;width:44px;height:44px;border-radius:50%;border:0;padding:0;display:flex;align-items:center;justify-content:center;flex:none;isolation:isolate;background:var(--sky);box-shadow:0 10px 26px var(--glow),0 2px 6px rgba(20,12,6,0.28),inset 0 -7px 12px rgba(0,0,0,0.32),inset 0 0 0 1px rgba(255,255,255,0.26)}
+.orb::before{content:"";position:absolute;inset:6%;border-radius:50%;background:conic-gradient(from 0deg,rgba(255,226,170,0) 0deg,rgba(255,226,170,0.6) 70deg,rgba(255,226,170,0) 140deg,rgba(255,150,96,0.45) 220deg,rgba(255,150,96,0) 290deg);mix-blend-mode:screen;filter:blur(3px);animation:sheen 10s linear infinite;pointer-events:none;z-index:0}
+.orb::after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(ellipse 56% 34% at 36% 19%,rgba(255,255,255,0.95) 0%,rgba(255,255,255,0.38) 46%,rgba(255,255,255,0) 74%),radial-gradient(ellipse 72% 30% at 50% 102%,rgba(255,232,196,0.5) 0%,rgba(255,232,196,0) 72%);pointer-events:none;z-index:2}
+.orb > *{position:relative;z-index:1}
+.soon{width:20%;height:20%;border-radius:50%;background:radial-gradient(circle,#FFFDF6 0%,#FFE2AA 55%,rgba(255,206,130,0) 100%);box-shadow:0 0 12px rgba(255,206,130,0.95)}
+.owe{position:absolute;top:-3px;right:-3px;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:radial-gradient(circle at 35% 28%,#F6837A 0%,#D3291F 58%,#9E1A12 100%);color:#FFFFFF;font:800 10px/13px 'Manrope',sans-serif;text-align:center;box-shadow:0 0 0 2px #1C1E26,0 2px 5px rgba(120,20,10,0.35);z-index:3}
+.halo{position:absolute;inset:-8px;border-radius:50%;background:radial-gradient(circle,rgba(255,214,150,0.55) 0%,rgba(255,180,110,0.2) 50%,rgba(255,180,110,0) 72%);animation:breathe 3s var(--in) infinite;z-index:0}
+.slide{animation:slide .7s var(--spring) both}
+.tail{display:flex;flex-direction:column;align-items:center;gap:6px;width:16px;padding:8px 0;border-radius:8px;position:relative}
+.tail::before{content:"";position:absolute;left:50%;top:4px;bottom:4px;width:1.5px;margin-left:-0.75px;border-radius:1px;background:linear-gradient(180deg,rgba(255,196,120,0.9),rgba(170,90,40,0.55))}
+.tail > *{position:relative;z-index:1}
+.b{position:relative;flex:none;width:7px;height:7px;border-radius:50%;box-shadow:0 1px 2px rgba(0,0,0,0.45),inset 0 0 0 0.5px rgba(255,255,255,0.4)}
+.b::after{content:"";position:absolute;inset:0;border-radius:inherit;background:radial-gradient(circle at 32% 26%,rgba(255,255,255,0.85) 0,rgba(255,255,255,0) 48%),radial-gradient(circle at 64% 80%,rgba(0,0,0,0) 34%,rgba(0,0,0,0.34) 100%)}
+.grow{animation:bead 1.2s var(--spring) both}
+.more{font-family:'JetBrains Mono',monospace;font-size:8.5px;font-weight:700;color:rgba(244,240,234,0.75);line-height:9px}
+.sk{display:block;border-radius:5px;background:#ECEAE6}
+.note{position:absolute;left:14px;right:14px;bottom:14px;padding:12px 14px;border-radius:16px;background:rgba(245,243,238,0.96);border:1px dashed #BDB6AA;font-size:12.5px;line-height:18px;color:#5F5B53}
+.note b{color:#1A1814}
+.call{position:absolute;padding:3px 8px;border-radius:10px;background:rgba(255,255,255,0.94);box-shadow:0 1px 3px rgba(60,42,20,0.12);font-size:12px;line-height:16px;font-weight:700;color:#8A4B00;white-space:nowrap}
+@keyframes sheen{to{transform:rotate(360deg)}}
+@keyframes breathe{0%{transform:scale(.9);opacity:.9}100%{transform:scale(1.8);opacity:0}}
+@keyframes slide{0%{transform:translateX(26px)}100%{transform:none}}
+@keyframes bead{0%{transform:scale(.6)}100%{transform:scale(1)}}
+</style>
+<style>.orb,.pill,.card,.tail,.gw,.lotus,.mote,.call,.note,.slide,.go,.owe,.halo,[role=dialog],.scrim,.chip,.toast{display:none!important}html,body{margin:0;overflow:hidden}</style></head><body>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #FFFFFF; font-family: 'Manrope', system-ui, sans-serif; color: #1A1814">
+
+<div aria-hidden="true">
+<div style="height: 56px; margin-top: 36px; display: flex; align-items: center; gap: 14px; padding: 0 18px; border-bottom: 1px solid #EEECE8"><span class="sk" style="width: 22px; height: 22px; border-radius: 6px"></span><span class="sk" style="width: 120px; height: 12px"></span><span class="sk" style="margin-left: auto; width: 22px; height: 22px; border-radius: 50%"></span></div>
+<div style="padding: 22px 22px 0; display: flex; flex-direction: column; gap: 12px">
+<span class="sk" style="width: 70px; height: 10px; background: #EBDDCB"></span>
+<span class="sk" style="width: 94%; height: 20px; background: #D9D5CE"></span>
+<span class="sk" style="width: 72%; height: 20px; background: #D9D5CE"></span>
+<span class="sk" style="width: 40%; height: 10px; margin-top: 4px"></span>
+<span style="height: 190px; border-radius: 14px; margin-top: 6px; background: linear-gradient(160deg, #BCC6CA, #90A0A7)"></span>
+<span class="sk" style="width: 92%; height: 11px"></span><span class="sk" style="width: 88%; height: 11px"></span><span class="sk" style="width: 95%; height: 11px"></span><span class="sk" style="width: 60%; height: 11px"></span>
+<span class="sk" style="width: 90%; height: 11px; margin-top: 8px"></span><span class="sk" style="width: 84%; height: 11px"></span><span class="sk" style="width: 91%; height: 11px"></span>
+</div>
+</div>
+
+<div class="slide" style="position: absolute; right: 8px; top: 318px; display: flex; flex-direction: column; align-items: center; gap: 4px">
+<button type="button" class="orb" aria-label="Meru: Meditate opens at 6:30, 9 left today"><span class="halo"></span><span class="soon"></span><span class="owe">1</span></button>
+<div class="tail glass">
+<span class="b grow" style="background: #B0ADFB; width: 11px; height: 11px; box-shadow: 0 0 0 3px rgba(176,173,251,0.28), 0 0 10px rgba(176,173,251,0.7)"></span>
+<i class="b" style="background: #DF9ED9"></i><i class="b" style="background: #82CB92"></i><i class="b" style="background: #4FCDCD"></i><i class="b" style="background: #71C1F7"></i><i class="b" style="background: #DCAF61"></i><span class="more">+3</span>
+</div>
+</div>
+
+<div class="call" style="right: 64px; top: 330px">Dawn rises inside the bead</div>
+<div class="call" style="right: 34px; top: 376px">Meditate's bead grows</div>
+
+<div class="note"><b>6:22, Meditate opens at 6:30 (after Coffee).</b> Meru springs out of the edge and the light inside turns to dawn. The halo breathes three times, then holds. No text, no sound, no vibration. You can carry on reading.</div>
+</div>
+<script>for(const d of document.querySelectorAll('div[style]')){const s=d.getAttribute('style');if(/inset:\s*0/.test(s)&&/rgba\((20,\s*16,\s*12|0,\s*0,\s*0),\s*0\.3/.test(s))d.remove();}const r=document.body.firstElementChild;if(r){document.body.style.background=getComputedStyle(r).background||'';r.style.width='100vw';r.style.height='100vh';}</script></body></html>

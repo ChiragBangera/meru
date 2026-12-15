@@ -1,0 +1,197 @@
+package com.chiraglabs.meru.data
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DataExporterTest {
+
+    @Test
+    fun `toJson includes tags, cross refs, and count events in the current format`() {
+        val habit = HabitEntity(
+            id = 1L,
+            title = "Solve LeetCode",
+            trackingMode = TrackingMode.COUNT.ordinal,
+            countBehavior = CountBehavior.ACCUMULATING.ordinal,
+            unitLabel = "problems",
+            linkedTagId = 10L,
+        )
+        val tag = TagEntity(id = 10L, name = "Coding", normalizedName = "coding")
+        val habitTag = HabitTagCrossRef(habitId = 1L, tagId = 10L)
+        val countEvent = CountEventEntity(
+            id = 100L,
+            habitId = 1L,
+            amount = 2.0,
+            source = CountEventSource.MANUAL.ordinal,
+            day = 1700000000000L,
+            note = "2 Hard problems",
+        )
+
+        val payload = ExportPayload(
+            habits = listOf(habit),
+            sessions = emptyList(),
+            tasks = emptyList(),
+            tags = listOf(tag),
+            habitTags = listOf(habitTag),
+            taskTags = emptyList(),
+            countEvents = listOf(countEvent),
+        )
+
+        val jsonString = DataExporter.toJson(payload)
+        val root = JSONObject(jsonString)
+
+        assertEquals(DataExporter.BACKUP_FORMAT_VERSION, root.getInt("version"))
+
+        val habitsArr = root.getJSONArray("habits")
+        assertEquals(1, habitsArr.length())
+        val habitObj = habitsArr.getJSONObject(0)
+        assertEquals("Solve LeetCode", habitObj.getString("title"))
+        assertEquals(CountBehavior.ACCUMULATING.ordinal, habitObj.getInt("countBehavior"))
+        assertEquals("problems", habitObj.getString("unitLabel"))
+        assertEquals(10L, habitObj.getLong("linkedTagId"))
+
+        val tagsArr = root.getJSONArray("tags")
+        assertEquals(1, tagsArr.length())
+        assertEquals("Coding", tagsArr.getJSONObject(0).getString("name"))
+
+        val countEventsArr = root.getJSONArray("count_events")
+        assertEquals(1, countEventsArr.length())
+        assertEquals(2.0, countEventsArr.getJSONObject(0).getDouble("amount"), 0.001)
+    }
+
+    @Test
+    fun `toCsvFiles exports count_events and tags csvs`() {
+        val habit = HabitEntity(id = 1L, title = "Reading", trackingMode = TrackingMode.COUNT.ordinal)
+        val tag = TagEntity(id = 5L, name = "Books", normalizedName = "books")
+        val countEvent = CountEventEntity(
+            id = 50L,
+            habitId = 1L,
+            amount = 1.0,
+            source = CountEventSource.MANUAL.ordinal,
+            day = 1700000000000L,
+        )
+
+        val payload = ExportPayload(
+            habits = listOf(habit),
+            sessions = emptyList(),
+            tasks = emptyList(),
+            tags = listOf(tag),
+            countEvents = listOf(countEvent),
+        )
+
+        val csvs = DataExporter.toCsvFiles(payload)
+        assertTrue(csvs.containsKey("count_events.csv"))
+        assertTrue(csvs.containsKey("tags.csv"))
+        assertTrue(csvs["count_events.csv"]!!.contains("50,1,"))
+        assertTrue(csvs["tags.csv"]!!.contains("Books"))
+    }
+
+    @Test
+    fun `toCsvFiles exports habit icon, tag links, and session icons`() {
+        val habit = HabitEntity(id = 2L, title = "Meditate", icon = "lotus")
+        val session = EffortSessionEntity(
+            id = 7L,
+            habitId = 2L,
+            habitTitle = "Meditate",
+            habitIcon = "lotus",
+            day = 1700000000000L,
+            startedAt = 1700000000000L,
+            endedAt = 1700000600000L,
+            minutes = 10.0,
+            source = EffortSource.TIMER.ordinal,
+        )
+        val payload = ExportPayload(
+            habits = listOf(habit),
+            sessions = listOf(session),
+            tasks = emptyList(),
+            tags = listOf(TagEntity(id = 3L, name = "Calm", normalizedName = "calm")),
+            habitTags = listOf(HabitTagCrossRef(habitId = 2L, tagId = 3L)),
+            taskTags = listOf(TaskTagCrossRef(taskId = 9L, tagId = 3L)),
+        )
+        val csvs = DataExporter.toCsvFiles(payload)
+        assertTrue(csvs["habits.csv"]!!.contains("lotus"))
+        assertTrue(csvs["effort_sessions.csv"]!!.startsWith("id,habit_id,habit_title,habit_icon,day,started_at,ended_at,minutes,source,note"))
+        assertTrue(csvs["effort_sessions.csv"]!!.contains("lotus"))
+        assertTrue(csvs.containsKey("habit_tags.csv"))
+        assertTrue(csvs.containsKey("task_tags.csv"))
+        assertTrue(csvs["habit_tags.csv"]!!.contains("2,3"))
+        assertTrue(csvs["task_tags.csv"]!!.contains("9,3"))
+    }
+
+    @Test
+    fun `parseJson snaps day fields to local midnight for timezone moves`() {
+        // 1700000000000 = Tue Nov 14 2023 22:13:20 UTC — off-midnight by design.
+        val offMidnight = 1700000000000L
+        val json = DataExporter.toJson(
+            ExportPayload(
+                habits = emptyList(),
+                sessions = listOf(
+                    EffortSessionEntity(
+                        id = 1L, habitId = 1L, habitTitle = "T", habitIcon = "i",
+                        day = offMidnight, startedAt = offMidnight, endedAt = offMidnight,
+                        minutes = 1.0, source = EffortSource.CHECKIN.ordinal,
+                    ),
+                ),
+                tasks = emptyList(),
+                countEvents = listOf(
+                    CountEventEntity(
+                        id = 1L, habitId = 1L, day = offMidnight, amount = 1.0,
+                        source = CountEventSource.MANUAL.ordinal, createdAt = offMidnight,
+                    ),
+                ),
+            ),
+        )
+        val parsed = DataExporter.parseJson(json)
+        val expectedMidnight = DataExporter.normalizeDay(offMidnight)
+        assertEquals(expectedMidnight, parsed.sessions.single().day)
+        assertEquals(expectedMidnight, parsed.countEvents.single().day)
+        // startedAt/endedAt are instants, not day keys — untouched.
+        assertEquals(offMidnight, parsed.sessions.single().startedAt)
+    }
+
+    @Test
+    fun `tasks csv carries an escaped checklist column and json round-trips it`() {
+        val task = TaskEntity(
+            id = 9L,
+            title = "Shopping",
+            checklistJson = "[{\"title\":\"Milk, whole\",\"done\":false}]",
+        )
+        val payload = ExportPayload(habits = emptyList(), sessions = emptyList(), tasks = listOf(task))
+
+        val csv = DataExporter.toCsvFiles(payload)["tasks.csv"]!!
+        assertTrue(csv.startsWith("id,title,notes,due_at,all_day,priority,done,completed_at,checklist_json,created_at"))
+        // The comma inside the item title forces quoting; inner quotes double.
+        assertTrue(csv.contains("\"[{\"\"title\"\":\"\"Milk, whole\"\",\"\"done\"\":false}]\"")) 
+
+        val parsed = DataExporter.parseJson(DataExporter.toJson(payload))
+        assertEquals(task.checklistJson, parsed.tasks.single().checklistJson)
+    }
+
+    @Test
+    fun `csv export neutralizes formula-leading values`() {
+        val task = TaskEntity(
+            id = 1L,
+            title = "=HYPERLINK(\"http://evil.example\",\"click\")",
+            notes = "+SUM(A1:A9)",
+        )
+        val atTask = TaskEntity(id = 2L, title = "@mention")
+        val csv = DataExporter.toCsvFiles(
+            ExportPayload(habits = emptyList(), sessions = emptyList(), tasks = listOf(task, atTask)),
+        )["tasks.csv"]!!
+
+        assertTrue(csv.contains("'=HYPERLINK"))
+        assertTrue(csv.contains("'+SUM(A1:A9)"))
+        assertTrue(csv.contains("'@mention"))
+    }
+
+    @Test
+    fun `csv export quotes lone carriage returns`() {
+        val task = TaskEntity(id = 2L, title = "line1\rline2")
+        val csv = DataExporter.toCsvFiles(
+            ExportPayload(habits = emptyList(), sessions = emptyList(), tasks = listOf(task)),
+        )["tasks.csv"]!!
+
+        assertTrue(csv.contains("\"line1\rline2\""))
+    }
+}

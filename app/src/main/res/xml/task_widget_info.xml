@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Meru · Task (widgets canvas, board 4). Placed at 4 x 3 like Today; it shrinks to 2 x 2. Placing one
+     asks which task (TaskWidgetPickActivity); holding it lets you pick another. Redrawn when the
+     task changes and around midnight, so relative due dates stay current. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_task_description"
+    android:initialLayout="@layout/widget_task"
+    android:previewLayout="@layout/widget_task_preview"
+    android:configure="com.chiraglabs.meru.widget.TaskWidgetPickActivity"
+    android:widgetFeatures="reconfigurable"
+    android:minWidth="250dp"
+    android:minHeight="180dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="110dp"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="4"
+    android:targetCellHeight="3"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />

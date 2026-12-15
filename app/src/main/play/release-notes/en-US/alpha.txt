@@ -1,0 +1,6 @@
+Fix a word in a checklist.
+
+• Tasks page and Edit task: tap an item's words to change them. Tap the box to tick it.
+• Task widget: tap the box to tick, tap the words to edit the item or remove it from the list.
+• Changing an item's words keeps its tick and its place.
+• Dragging items into a new order is steadier.

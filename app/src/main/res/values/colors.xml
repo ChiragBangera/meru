@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Cold-start window background: Paper, so the pre-Compose frame
+         matches the first Compose frame (InkSaffron.Paper). -->
+    <color name="app_window_bg">#F5F3EE</color>
+    <!-- Meru's card: the red overdue count, the one place red shows (InkSaffron.Danger). -->
+    <color name="meru_alert">#B42F22</color>
+</resources>

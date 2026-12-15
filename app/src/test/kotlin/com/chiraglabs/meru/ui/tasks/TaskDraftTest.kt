@@ -1,0 +1,110 @@
+package com.chiraglabs.meru.ui.tasks
+
+import com.chiraglabs.meru.data.TaskRepeat
+import com.chiraglabs.meru.data.TaskTemplates
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class TaskDraftTest {
+
+    private val mon = LocalDate.of(2026, 10, 19)
+    private val zone = ZoneId.of("Asia/Kolkata")
+
+    @Test
+    fun `date chips`() {
+        assertEquals(mon, DateChoice.TODAY.day(mon))
+        assertEquals(LocalDate.of(2026, 10, 24), DateChoice.WEEKEND.day(mon))
+        assertEquals(LocalDate.of(2026, 10, 26), DateChoice.NEXT_MON.day(mon))
+        assertEquals(DateChoice.CUSTOM, DateChoice.of(LocalDate.of(2026, 11, 2), mon))
+        assertEquals(DateChoice.NONE, DateChoice.of(null, mon))
+        // On a Saturday, Weekend is today.
+        assertEquals(LocalDate.of(2026, 10, 24), DateChoice.WEEKEND.day(LocalDate.of(2026, 10, 24)))
+    }
+
+    @Test
+    fun `the board's lines`() {
+        val d = TaskDraft(day = mon, minute = 18 * 60, remind = true)
+        assertEquals("Today at 6 pm · lands in the evening part of Today and on the calendar", TaskWords.lands(d, mon, false))
+        assertEquals("Today, all day · shows at the top of the day", TaskWords.lands(d.copy(minute = null), mon, false))
+        assertEquals("Exactly at 6 pm, as a heads-up", TaskWords.remind(d, false))
+        assertEquals("At 9 am on the day", TaskWords.remind(d.copy(minute = null), false))
+        assertEquals("Tomorrow, 6:00 pm", TaskWords.chip(d.copy(day = mon.plusDays(1)), mon, false))
+        assertEquals("Weekly on Saturday · next one appears when this is done", TaskWords.repeatRow(TaskRepeat(TaskRepeat.Freq.WEEKLY, days = listOf(DayOfWeek.SATURDAY))))
+        assertEquals("monthly on the 6th, 6 pm", TaskWords.understood(TaskRepeat(TaskRepeat.Freq.MONTHLY, monthDay = 6), 18 * 60, false))
+        assertEquals("the date and the time", TaskWords.joinChanges(listOf("the date", "the time")))
+    }
+
+    @Test
+    fun `round trip through a task`() {
+        val d = TaskDraft(title = "Grocery run", notes = "Bags", day = mon, minute = 18 * 60, priority = 2, remind = true, repeat = TaskRepeat(TaskRepeat.Freq.WEEKLY, days = listOf(DayOfWeek.SATURDAY)))
+        val t = d.toTask(null, zone)
+        assertEquals("FREQ=WEEKLY;BYDAY=SA", t.recurrence)
+        assertEquals(d, TaskDraft.of(t, emptySet(), zone))
+        assertEquals(listOf("the date", "the priority"), d.copy(day = mon.plusDays(1), priority = 1).changesFrom(d))
+        // No date means no reminder is stored.
+        assertEquals(false, d.copy(day = null, minute = null).toTask(null, zone).reminderEnabled)
+    }
+
+    @Test
+    fun `when it's done is Gone, Never ends or Comes back`() {
+        val weekly = TaskRepeat(TaskRepeat.Freq.WEEKLY, days = listOf(DayOfWeek.SATURDAY))
+        assertEquals(WhenDone.GONE, TaskDraft(title = "Call the bank").whenDone)
+        assertEquals(WhenDone.NEVER, TaskDraft(title = "Shopping", neverEnds = true).whenDone)
+        assertEquals(WhenDone.BACK, TaskDraft(title = "Rent", repeat = weekly).whenDone)
+
+        val shopping = TaskDraft(title = "Shopping", neverEnds = true)
+        val t = shopping.toTask(null, zone)
+        assertEquals(true, t.neverEnds)
+        assertNull(t.recurrence)
+        assertEquals(shopping, TaskDraft.of(t, emptySet(), zone))
+        // A list that never ends never repeats too.
+        assertEquals(false, shopping.copy(repeat = weekly).toTask(null, zone).neverEnds)
+        assertEquals(listOf("when it's done"), shopping.copy(neverEnds = false).changesFrom(shopping))
+        assertEquals("Stays there for good", WhenDone.NEVER.home)
+    }
+
+    @Test
+    fun `quick add reads a date or a repeat`() {
+        val now = LocalDateTime.of(2026, 10, 19, 9, 0)
+        val date = QuickRead.of("Call mom tomorrow 6pm", now, zone)!!
+        assertEquals("Call mom", date.title)
+        assertEquals(mon.plusDays(1), date.day)
+        assertEquals(18 * 60, date.minute)
+        val rent = QuickRead.of("Pay rent every month on the 6th at 6pm", now, zone)!!
+        assertEquals("Pay rent", rent.title)
+        assertEquals(LocalDate.of(2026, 11, 6), rent.day)
+        assertEquals(TaskRepeat(TaskRepeat.Freq.MONTHLY, monthDay = 6), rent.repeat)
+        assertNull(QuickRead.of("Grocery run", now, zone))
+        // A daily at 8 am typed at 9 am starts tomorrow.
+        assertEquals(mon.plusDays(1), QuickRead.firstDue(TaskRepeat(TaskRepeat.Freq.DAILY), 8 * 60, now))
+    }
+
+    @Test
+    fun `templates carry the board's notes`() {
+        val shopping = TaskTemplates.all.first { it.id == "shopping" }
+        assertEquals("Shopping list · 5 items: milk, eggs, bread +2. Tick them off on the card.", shopping.note)
+    }
+
+    @Test
+    fun `repeat form round trip`() {
+        val base = LocalDate.of(2026, 10, 24)
+        listOf(
+            TaskRepeat(TaskRepeat.Freq.DAILY),
+            TaskRepeat(TaskRepeat.Freq.WEEKLY, days = TaskRepeat.WEEKDAYS),
+            TaskRepeat(TaskRepeat.Freq.WEEKLY, days = listOf(DayOfWeek.SATURDAY)),
+            TaskRepeat(TaskRepeat.Freq.MONTHLY, monthDay = 6, count = 12),
+            TaskRepeat(TaskRepeat.Freq.YEARLY, month = 3, monthDay = 3),
+            TaskRepeat(TaskRepeat.Freq.WEEKLY, interval = 2, days = listOf(DayOfWeek.THURSDAY), until = LocalDate.of(2027, 1, 1)),
+            TaskRepeat(TaskRepeat.Freq.AFTER, afterDays = 42),
+            TaskRepeat(TaskRepeat.Freq.AFTER, afterDays = 3),
+        ).forEach { r -> assertEquals(r, RepeatForm.of(r, base).toRepeat()) }
+        // Nothing yet: weekly on the task's own day.
+        assertEquals(TaskRepeat(TaskRepeat.Freq.WEEKLY, days = listOf(DayOfWeek.SATURDAY)), RepeatForm.of(null, base).toRepeat())
+        assertEquals(RepeatPreset.CUSTOM, RepeatForm.of(TaskRepeat(TaskRepeat.Freq.DAILY, interval = 3), base).preset)
+    }
+}

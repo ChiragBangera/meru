@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An open item's box: a 2 dp ring, 5 dp corners (board 4). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="18dp" android:height="18dp" android:viewportWidth="18" android:viewportHeight="18">
+    <path android:pathData="M5,1H13A4,4 0 0,1 17,5V13A4,4 0 0,1 13,17H5A4,4 0 0,1 1,13V5A4,4 0 0,1 5,1Z" android:strokeColor="#FFFFFFFF" android:strokeWidth="2" />
+</vector>

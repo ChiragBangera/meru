@@ -1,0 +1,64 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>@font-face{font-family:'Manrope';src:url('file:///android_res/font/manrope_variable.ttf');font-weight:200 800}@font-face{font-family:'JetBrains Mono';src:url('file:///android_res/font/jetbrains_mono_variable.ttf');font-weight:100 800}</style>
+
+
+<style>
+body{margin:0}
+a{text-decoration:none;color:inherit}
+button{font-family:inherit;cursor:pointer}
+:root{--in:cubic-bezier(0.2,0,0,1);--spring:linear(0,0.063 2.5%,0.243 5.4%,0.5 8.6%,0.784 12.8%,0.985 17.4%,1.087 21.5%,1.123 25.2%,1.114 29.4%,1.077 34.2%,1.031 40.5%,0.998 47.6%,0.987 55%,0.994 66%,1.001 78%,1);--snap:linear(0,0.1 3%,0.39 7%,0.77 13%,1.02 19%,1.08 24%,1.06 30%,1.01 40%,0.995 52%,1)}
+.glass{background:linear-gradient(165deg,rgba(255,255,255,0.10) 0%,rgba(255,255,255,0) 40%),linear-gradient(160deg,rgba(46,40,42,0.84) 0%,rgba(26,22,24,0.88) 55%,rgba(14,12,14,0.9) 100%);-webkit-backdrop-filter:blur(22px) saturate(170%);backdrop-filter:blur(22px) saturate(170%);color:#F4F0EA;box-shadow:0 14px 34px rgba(24,14,6,0.26),0 2px 6px rgba(24,14,6,0.18),inset 0 1px 0 rgba(255,255,255,0.24),inset 0 0 0 1px rgba(255,255,255,0.10)}
+.pill{position:absolute;display:flex;align-items:center;gap:10px;height:58px;padding:0 62px 0 8px;border-radius:29px;box-sizing:border-box;transform-origin:right center;animation:grow .6s var(--snap) .45s both;box-shadow:0 0 34px rgba(248,152,52,0.28),0 14px 34px rgba(24,14,6,0.26),inset 0 1px 0 rgba(255,255,255,0.24),inset 0 0 0 1px rgba(255,255,255,0.10)}
+.go{flex:none;width:46px;height:46px;border:0;border-radius:50%;padding:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse 58% 34% at 36% 19%,rgba(255,255,255,0.9) 0%,rgba(255,255,255,0) 72%),radial-gradient(circle at 50% 72%,#FFF5DC 0%,#FFD486 20%,#F7A23A 46%,#DC6C38 76%,#8E4632 100%);box-shadow:0 6px 18px rgba(247,150,50,0.5),inset 0 0 0 1px rgba(255,255,255,0.4),inset 0 -4px 8px rgba(0,0,0,0.16)}
+.gw{position:absolute;width:46px;height:46px}
+.gw .lotus{left:23px;top:23px}
+.gw .go{position:absolute;inset:0;z-index:1}
+.lotus{position:absolute;width:0;height:0;pointer-events:none;z-index:0}
+.lotus i{position:absolute;left:-8px;top:-38px;width:16px;height:30px;transform-origin:8px 38px;border-radius:50% 50% 50% 50%/66% 66% 34% 34%;background:linear-gradient(180deg,#FFE6C6 0%,#F8AE70 44%,#E2734C 100%);box-shadow:inset 0 1px 1px rgba(255,255,255,0.8),inset 0 -3px 6px rgba(160,60,30,0.25),0 3px 10px rgba(214,96,52,0.28);transform:rotate(var(--r));animation:petal .9s var(--spring) both}
+.lotus i.in{top:-32px;height:24px;transform-origin:7px 32px;width:14px;left:-7px;background:linear-gradient(180deg,#FFF8E6 0%,#FFD889 50%,#F6A940 100%)}
+.lotus i:nth-child(1){--r:-60deg;animation-delay:.08s}.lotus i:nth-child(2){--r:-30deg;animation-delay:.04s}.lotus i:nth-child(3){--r:0deg}.lotus i:nth-child(4){--r:30deg;animation-delay:.04s}.lotus i:nth-child(5){--r:60deg;animation-delay:.08s}.lotus i:nth-child(6){--r:-44deg;animation-delay:.14s}.lotus i:nth-child(7){--r:-15deg;animation-delay:.12s}.lotus i:nth-child(8){--r:15deg;animation-delay:.12s}.lotus i:nth-child(9){--r:44deg;animation-delay:.14s}
+.tail{display:flex;flex-direction:column;align-items:center;gap:6px;width:16px;padding:8px 0;border-radius:8px}
+.tail::before{content:"";position:absolute;left:50%;top:4px;bottom:4px;width:1.5px;margin-left:-0.75px;border-radius:1px;background:linear-gradient(180deg,rgba(255,196,120,0.9),rgba(170,90,40,0.55))}
+.tail > *{position:relative;z-index:1}
+.b,.t{position:relative;flex:none;width:7px;height:7px;border-radius:50%;box-shadow:0 1px 2px rgba(0,0,0,0.45),inset 0 0 0 0.5px rgba(255,255,255,0.4)}
+.t{border-radius:2px;background:#EEEAE3}
+.b::after,.t::after{content:"";position:absolute;inset:0;border-radius:inherit;background:radial-gradient(circle at 32% 26%,rgba(255,255,255,0.85) 0,rgba(255,255,255,0) 48%),radial-gradient(circle at 64% 80%,rgba(0,0,0,0) 34%,rgba(0,0,0,0.34) 100%)}
+.crescent{position:absolute;width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 50% 110%,#C27C42 0%,#7A4E3A 28%,#34303A 60%,#1C1E26 100%);box-shadow:0 0 10px rgba(255,180,110,0.35),inset 0 0 0 1px rgba(255,255,255,0.3)}
+.sk{display:block;border-radius:5px;background:#ECEAE6}
+.lab{font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;color:#8A4B00}
+.note{position:absolute;left:14px;right:14px;bottom:14px;padding:12px 14px;border-radius:16px;background:rgba(245,243,238,0.96);border:1px dashed #BDB6AA;font-size:12.5px;line-height:18px;color:#5F5B53}
+.note b{color:#1A1814}
+.cm{display:flex;gap:10px;padding:10px 16px}
+@keyframes petal{0%{transform:rotate(var(--r)) scale(.15);opacity:0}100%{transform:rotate(var(--r)) scale(1);opacity:1}}
+@keyframes grow{0%{transform:scaleX(.2) scaleY(.7);opacity:0}100%{transform:none;opacity:1}}
+</style>
+<style>.orb,.pill,.card,.tail,.gw,.lotus,.mote,.call,.note,.slide,.go,.owe,.halo,[role=dialog],.scrim,.chip,.toast{display:none!important}html,body{margin:0;overflow:hidden}</style></head><body>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #FFFFFF; font-family: 'Manrope', system-ui, sans-serif; color: #1A1814">
+
+<div aria-hidden="true">
+<div style="height: 32px; background: #000000"></div>
+<div style="position: relative; height: 220px; background: linear-gradient(160deg, #4A3F33, #15120F)"><span style="position: absolute; left: 12px; right: 12px; bottom: 10px; height: 3px; border-radius: 2px; background: rgba(255,255,255,0.25)"><i style="display: block; width: 92%; height: 3px; border-radius: 2px; background: #EEEAE3"></i></span></div>
+<div style="padding: 14px 16px; display: flex; flex-direction: column; gap: 8px"><span class="sk" style="width: 84%; height: 15px; background: #DCD8D1"></span><span class="sk" style="width: 46%; height: 11px"></span></div>
+<div class="cm"><span style="width: 30px; height: 30px; border-radius: 50%; background: #D8CFC3; flex: none"></span><span style="flex: 1; display: flex; flex-direction: column; gap: 6px"><span class="sk" style="width: 40%; height: 9px"></span><span class="sk" style="width: 90%; height: 10px"></span></span></div>
+<div class="cm"><span style="width: 30px; height: 30px; border-radius: 50%; background: #CFD6D8; flex: none"></span><span style="flex: 1; display: flex; flex-direction: column; gap: 6px"><span class="sk" style="width: 30%; height: 9px"></span><span class="sk" style="width: 80%; height: 10px"></span><span class="sk" style="width: 60%; height: 10px"></span></span></div>
+</div>
+
+<div style="position: absolute; left: 14px; top: 270px; display: flex; flex-direction: column; gap: 6px">
+<span class="lab" style="padding: 3px 8px; border-radius: 8px; background: rgba(255,255,255,0.94); box-shadow: 0 1px 3px rgba(60,42,20,0.12)">19:02–19:44 · WHILE IT WAS FULL SCREEN</span>
+<div style="position: relative; width: 230px; height: 129px; border-radius: 14px; overflow: hidden; background: linear-gradient(160deg, #4A3F33, #15120F); box-shadow: 0 6px 18px rgba(30,22,12,0.25)">
+<span style="position: absolute; left: 10px; right: 10px; bottom: 8px; height: 2px; border-radius: 1px; background: rgba(255,255,255,0.25)"><i style="display: block; width: 50%; height: 2px; background: #EEEAE3"></i></span>
+<span class="crescent" style="right: -15px; top: 40px"></span>
+<span style="position: absolute; right: 14px; top: 42px; padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,0.45); color: rgba(244,240,234,0.88); font-size: 10.5px; font-weight: 700">tucked, still there</span>
+</div>
+</div>
+
+<div class="pill glass" style="right: 8px; top: 440px">
+<span style="flex: none; width: 42px; height: 42px; border-radius: 50%; background: rgba(255,255,255,0.12); display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F4F0EA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"></path></svg></span>
+<span><span style="display: block; font-size: 11px; line-height: 14px; font-weight: 800; letter-spacing: .6px; color: #FFD486">WHILE YOU WATCHED</span><span style="display: block; font-size: 14.5px; line-height: 19px; font-weight: 800">Call mom · 19:30</span></span>
+<button type="button" style="height: 40px; padding: 0 12px; border: 0; border-radius: 20px; background: rgba(255,255,255,0.12); color: #F4F0EA; font-size: 12.5px; font-weight: 800">At 21:00</button>
+</div>
+<span class="gw" style="right: 14px; top: 446px"><span class="lotus"><i></i><i></i><i></i><i></i><i></i><i class="in"></i><i class="in"></i><i class="in"></i><i class="in"></i></span><button type="button" class="go" aria-label="Mark Call mom done"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#2A1A10" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></span>
+<div class="tail glass" style="position: absolute; right: 29px; top: 506px"><i class="t" style="width: 10px; height: 10px; border-radius: 3px"></i><i class="b" style="background: #BEB6AC"></i></div>
+
+<div class="note"><b>19:44, you leave full screen.</b> During the video Meru never left: it tucked to a small crescent at the edge, dim and still, and held Call mom, due at 19:30. Exiting is a pause, so now it blooms once. Calls, games, the camera and screen sharing work the same way.</div>
+</div>
+<script>for(const d of document.querySelectorAll('div[style]')){const s=d.getAttribute('style');if(/inset:\s*0/.test(s)&&/rgba\((20,\s*16,\s*12|0,\s*0,\s*0),\s*0\.3/.test(s))d.remove();}const r=document.body.firstElementChild;if(r){document.body.style.background=getComputedStyle(r).background||'';r.style.width='100vw';r.style.height='100vh';}</script></body></html>

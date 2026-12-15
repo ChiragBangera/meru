@@ -1,0 +1,106 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>@font-face{font-family:'Manrope';src:url('file:///android_res/font/manrope_variable.ttf');font-weight:200 800}@font-face{font-family:'JetBrains Mono';src:url('file:///android_res/font/jetbrains_mono_variable.ttf');font-weight:100 800}</style>
+
+
+<style>
+body{margin:0}
+a{text-decoration:none;color:inherit}
+button{font-family:inherit;cursor:pointer}
+:root{--spring:linear(0,0.063 2.5%,0.243 5.4%,0.5 8.6%,0.784 12.8%,0.985 17.4%,1.087 21.5%,1.123 25.2%,1.114 29.4%,1.077 34.2%,1.031 40.5%,0.998 47.6%,0.987 55%,0.994 66%,1.001 78%,1)}
+.mono{font-family:'JetBrains Mono',monospace}
+.glass{background:linear-gradient(165deg,rgba(255,255,255,0.10) 0%,rgba(255,255,255,0) 40%),linear-gradient(160deg,rgba(46,40,42,0.86) 0%,rgba(26,22,24,0.9) 55%,rgba(14,12,14,0.92) 100%);-webkit-backdrop-filter:blur(24px) saturate(170%);backdrop-filter:blur(24px) saturate(170%);color:#F4F0EA;box-shadow:0 20px 50px rgba(24,14,6,0.32),0 2px 6px rgba(24,14,6,0.18),inset 0 1px 0 rgba(255,255,255,0.24),inset 0 0 0 1px rgba(255,255,255,0.10)}
+.orb{--sky:radial-gradient(circle at 50% 74%,#FFF7E2 0%,#FFD88E 17%,#F8A63C 36%,#E0703A 58%,#7A3E30 82%,#2E2428 100%);--glow:rgba(248,152,52,0.66);position:absolute;width:44px;height:44px;border-radius:50%;border:0;padding:0;display:flex;align-items:center;justify-content:center;isolation:isolate;background:var(--sky);box-shadow:0 10px 26px var(--glow),0 2px 6px rgba(20,12,6,0.28),inset 0 -7px 12px rgba(0,0,0,0.32),inset 0 0 0 1px rgba(255,255,255,0.26)}
+.orb::before{content:"";position:absolute;inset:6%;border-radius:50%;background:conic-gradient(from 0deg,rgba(255,226,170,0) 0deg,rgba(255,226,170,0.6) 70deg,rgba(255,226,170,0) 140deg,rgba(255,150,96,0.45) 220deg,rgba(255,150,96,0) 290deg);mix-blend-mode:screen;filter:blur(3px);animation:sheen 10s linear infinite;pointer-events:none;z-index:0}
+.orb::after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(ellipse 56% 34% at 36% 19%,rgba(255,255,255,0.95) 0%,rgba(255,255,255,0.38) 46%,rgba(255,255,255,0) 74%),radial-gradient(ellipse 72% 30% at 50% 102%,rgba(255,232,196,0.5) 0%,rgba(255,232,196,0) 72%);pointer-events:none;z-index:2}
+.orb > *{position:relative;z-index:1}
+.now{width:12px;height:12px;border-radius:50%;background:radial-gradient(circle,#FFFFFF 0%,#FFF2D6 45%,rgba(255,216,142,0) 100%);box-shadow:0 0 14px #FFE2A8,0 0 30px rgba(255,170,80,0.75)}
+.card{position:absolute;right:8px;width:358px;border-radius:30px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden}
+.chd{flex:none;display:flex;align-items:center;gap:10px;padding:12px 10px 8px 20px}
+.x{position:relative;flex:none;width:44px;height:44px;border:0;border-radius:50%;background:rgba(255,255,255,0.10);display:flex;align-items:center;justify-content:center;padding:0;box-shadow:inset 0 1px 0 rgba(255,255,255,0.12)}
+.cbody{position:relative;flex:1 1 auto;min-height:0;overflow:hidden;padding:4px 16px 10px;display:flex;flex-direction:column;gap:12px}
+.cfoot{flex:none;display:flex;justify-content:space-between;align-items:center;border-top:1px solid rgba(255,255,255,0.10);padding:2px 18px 4px}
+.hero{padding:14px;border-radius:22px;background:linear-gradient(150deg,rgba(255,212,134,0.26) 0%,rgba(247,162,58,0.12) 50%,rgba(216,106,52,0.06) 100%);box-shadow:inset 0 0 0 1px rgba(255,200,120,0.30),inset 0 1px 0 rgba(255,255,255,0.18);display:flex;flex-direction:column;gap:12px}
+.hic{flex:none;width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.hl{display:block;font-size:11px;font-weight:800;letter-spacing:.7px;color:#FFD486}
+.hn{display:block;font-size:17px;line-height:22px;font-weight:800}
+.hs{display:block;font-size:12.5px;line-height:17px;color:rgba(244,240,234,0.72)}
+.sun{border:0;color:#2A1A10;background:linear-gradient(180deg,rgba(255,255,255,0.35) 0%,rgba(255,255,255,0) 50%),linear-gradient(100deg,#FFD486 0%,#F7A23A 45%,#E8743C 100%);box-shadow:0 6px 18px rgba(240,140,50,0.4),inset 0 0 0 1px rgba(255,255,255,0.35)}
+.gl{height:46px;padding:0 16px;border:0;border-radius:23px;background:rgba(255,255,255,0.12);color:#F4F0EA;font-size:13.5px;font-weight:800;box-shadow:inset 0 1px 0 rgba(255,255,255,0.14)}
+.lk{height:44px;padding:0 6px;border:0;background:none;color:rgba(244,240,234,0.78);font-size:13px;font-weight:700}
+.stp{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:0 10px;border:0;border-radius:14px;background:rgba(255,255,255,0.07);color:#F4F0EA;font-size:13.5px;font-weight:700;text-align:left}
+.ck{flex:none;width:22px;height:22px;border-radius:50%;box-sizing:border-box;display:flex;align-items:center;justify-content:center}
+.sec{font-size:11px;font-weight:800;letter-spacing:.7px;color:rgba(244,240,234,0.6);text-transform:uppercase}
+.rh{display:flex;align-items:center;min-height:48px}
+.tick{flex:none;width:44px;height:44px;border:0;padding:0;background:none;display:flex;align-items:center;justify-content:center;border-radius:50%}
+.mk{display:block;width:20px;height:20px;border-radius:50%;border:2px solid;box-sizing:border-box}
+.rb{flex:1;min-width:0;display:flex;align-items:center;gap:8px;min-height:48px;border:0;padding:0 8px 0 0;background:none;color:inherit;text-align:left}
+.tm{width:38px;flex:none;font-family:'JetBrains Mono',monospace;font-size:11.5px;font-weight:600;color:rgba(244,240,234,0.64)}
+.nm{flex:1;min-width:0;font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nm span{font-weight:500;color:rgba(244,240,234,0.64)}
+.plus{flex:none;height:44px;min-width:56px;margin-right:2px;padding:0 12px;border:0;border-radius:22px;background:rgba(79,205,205,0.16);color:#BDF0F0;font-size:13.5px;font-weight:800;box-shadow:inset 0 0 0 1px rgba(79,205,205,0.38)}
+.fadeb{position:absolute;left:0;right:0;bottom:0;height:56px;background:linear-gradient(180deg,rgba(22,19,21,0) 0%,rgba(22,19,21,0.96) 100%);pointer-events:none}
+.num{position:absolute;z-index:6;display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#FFD486;color:#2A1A10;font:800 11.5px/1 'JetBrains Mono',monospace;box-shadow:0 0 0 2px rgba(20,16,12,0.55),0 4px 10px rgba(0,0,0,0.3)}
+.call{position:absolute;z-index:6;display:flex;align-items:center;gap:6px;padding:3px 9px 3px 3px;border-radius:12px;background:rgba(255,255,255,0.95);box-shadow:0 1px 3px rgba(60,42,20,0.14);font-size:12px;line-height:16px;font-weight:700;color:#8A4B00;white-space:nowrap}
+.call b{display:flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#FFD486;color:#2A1A10;font:800 10.5px/1 'JetBrains Mono',monospace}
+.sk{display:block;border-radius:5px;background:#ECEAE6}
+.note{position:absolute;left:14px;right:14px;bottom:14px;padding:12px 14px;border-radius:16px;background:rgba(245,243,238,0.96);border:1px dashed #BDB6AA;font-size:12.5px;line-height:18px;color:#5F5B53}
+.note b{color:#1A1814}
+@keyframes sheen{to{transform:rotate(360deg)}}
+</style>
+<style>.orb,.pill,.card,.tail,.gw,.lotus,.mote,.call,.note,.slide,.go,.owe,.halo,[role=dialog],.scrim,.chip,.toast{display:none!important}html,body{margin:0;overflow:hidden}</style></head><body>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #F2F1EE; font-family: 'Manrope', system-ui, sans-serif; color: #1A1814">
+
+<div aria-hidden="true" style="padding: 48px 14px 0; display: flex; flex-direction: column; gap: 14px">
+<div style="border-radius: 18px; background: #FFFFFF; overflow: hidden"><div style="display: flex; align-items: center; gap: 10px; padding: 12px"><span style="width: 32px; height: 32px; border-radius: 50%; background: #CFD6D8"></span><span class="sk" style="width: 90px; height: 11px"></span></div><span style="display: block; height: 200px; background: linear-gradient(160deg, #BFCBCF, #8FA0A6)"></span></div>
+<div style="border-radius: 18px; background: #FFFFFF; overflow: hidden"><div style="display: flex; align-items: center; gap: 10px; padding: 12px"><span style="width: 32px; height: 32px; border-radius: 50%; background: #D8CFC3"></span><span class="sk" style="width: 120px; height: 11px"></span></div><span style="display: block; height: 220px; background: linear-gradient(160deg, #D5C9B7, #A99A86)"></span></div>
+</div>
+<div style="position: absolute; inset: 0; background: rgba(20,16,12,0.30)"></div>
+
+<div class="call" style="left: 14px; top: 46px"><b>3</b>Tap anywhere outside</div>
+<div class="call" style="left: 14px; top: 74px"><b>4</b>Or the back gesture</div>
+<button type="button" class="orb" aria-label="Close Meru" style="right: 8px; top: 58px"><span class="now"></span></button>
+<span class="num" style="right: 48px; top: 50px">2</span>
+
+<div class="card glass" role="dialog" aria-label="Today, from Meru" style="top: 110px; height: 560px">
+<div class="chd">
+<div style="flex: 1; min-width: 0"><div style="font-size: 19px; line-height: 24px; font-weight: 800">8 left today</div><div class="mono" style="font-size: 11.5px; color: rgba(244,240,234,0.64)">TUE 6:53 · 1 KEPT</div></div>
+<div role="img" aria-label="Today: Meditate kept, Journal is now" style="display: flex; gap: 3px">
+<i style="width: 10px; height: 10px; border-radius: 50%; background: #B0ADFB"></i><i style="width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #FFF3D6, #F7A23A 60%, #D86A34); box-shadow: 0 0 8px rgba(247,162,58,0.8)"></i><i style="width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; border: 2px solid #82CB92"></i><i style="width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; border: 2px solid #4FCDCD"></i><i style="width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; border: 2px solid #71C1F7"></i><i style="width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; border: 2px solid #DCAF61"></i><i style="width: 10px; height: 10px; box-sizing: border-box; border-radius: 3px; border: 2px solid #F4F0EA"></i><i style="width: 10px; height: 10px; box-sizing: border-box; border-radius: 3px; border: 2px solid #F4F0EA"></i><i style="width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; border: 2px solid #BEB6AC"></i>
+</div>
+<button type="button" class="x" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F4F0EA" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg><span class="num" style="right: -6px; top: -6px">1</span></button>
+</div>
+
+<div class="cbody">
+<div class="hero">
+<div style="display: flex; align-items: center; gap: 12px">
+<span class="hic" style="background: rgba(223,158,217,0.2)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#EBB8E6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13.5 6.5l4 4"></path></svg></span>
+<span style="flex: 1; min-width: 0"><span class="hl">NOW · AFTER MEDITATING</span><span class="hn">Journal</span><span class="hs">1 of 3 steps</span></span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<button type="button" class="stp" aria-pressed="true"><span class="ck" style="background: #DF9ED9"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#1A1814" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>Three things I am grateful for</button>
+<button type="button" class="stp" aria-pressed="false"><span class="ck" style="border: 2px solid rgba(244,240,234,0.45)"></span>Today's top priority</button>
+<button type="button" class="stp" aria-pressed="false"><span class="ck" style="border: 2px solid rgba(244,240,234,0.45)"></span>One worry, written down</button>
+</div>
+<div style="display: flex; gap: 8px">
+<button type="button" class="sun" style="flex: 1; height: 46px; border-radius: 23px; font-size: 14px; font-weight: 800">All done</button>
+<button type="button" class="gl">Later</button>
+</div>
+<div style="display: flex; align-items: center; gap: 4px; margin: -6px 0 -8px"><button type="button" class="lk">Not today</button><span style="margin-left: auto; font-size: 12px; color: rgba(244,240,234,0.6)">Saved as you tick</span></div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 2px">
+<div class="sec" style="padding: 4px 4px 2px">Later today</div>
+<div class="rh"><button type="button" class="tick" aria-label="Mark Stretch done, early"><span class="mk" style="border-color: #82CB92"></span></button><button type="button" class="rb" aria-expanded="false" aria-label="Stretch, show choices"><span class="tm">8:00</span><span class="nm">Stretch <span>before the shower</span></span></button></div>
+<div class="rh"><span class="tick" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r="9" fill="none" stroke="rgba(79,205,205,0.28)" stroke-width="2.5"></circle></svg></span><button type="button" class="rb" aria-expanded="false" aria-label="Water, show choices"><span class="tm">8–20</span><span class="nm">Water <span>0 of 8, paced</span></span></button><button type="button" class="plus" aria-label="Add a glass of water">+1</button></div>
+</div>
+<div class="fadeb"></div>
+</div>
+
+<div class="cfoot">
+<button type="button" class="lk" style="padding: 0">Tuck away for 1 hour</button>
+<button type="button" class="lk" style="padding: 0; color: #FFD486; font-weight: 800">Open Meru</button>
+</div>
+</div>
+
+<div class="note"><b>6:53. The chain opened Journal inside the day card, not on its own screen.</b> Tick one step and leave by any of the four ways: 1 of 3 is saved, Meru stays quiet about it for 30 min, and the last tick keeps it. Nothing has to be finished to get out.</div>
+</div>
+<script>for(const d of document.querySelectorAll('div[style]')){const s=d.getAttribute('style');if(/inset:\s*0/.test(s)&&/rgba\((20,\s*16,\s*12|0,\s*0,\s*0),\s*0\.3/.test(s))d.remove();}const r=document.body.firstElementChild;if(r){document.body.style.background=getComputedStyle(r).background||'';r.style.width='100vw';r.style.height='100vh';}</script></body></html>

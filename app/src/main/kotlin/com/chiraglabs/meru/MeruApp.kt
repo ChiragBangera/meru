@@ -1,0 +1,160 @@
+package com.chiraglabs.meru
+
+import android.app.Application
+import androidx.work.Configuration
+import com.chiraglabs.meru.data.AppDatabase
+import com.chiraglabs.meru.data.Repository
+import com.chiraglabs.meru.notifications.NotificationScheduler
+import com.chiraglabs.meru.settings.SettingsStore
+import com.chiraglabs.meru.timer.DailyGoalStore
+import com.chiraglabs.meru.timer.SessionTimerService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+class MeruApp : Application(), Configuration.Provider {
+
+    /** Lives as long as the process: start-up jobs and the tables screens share. */
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val database: AppDatabase by lazy { AppDatabase.get(this) }
+    val repository: Repository by lazy { Repository(database, appScope) }
+    val settings: SettingsStore by lazy { SettingsStore(this) }
+    val dailyGoalStore: DailyGoalStore by lazy { DailyGoalStore(this) }
+    val notifications: NotificationScheduler by lazy { NotificationScheduler(this) }
+    val appUpdateHelper: com.chiraglabs.meru.update.InAppUpdateHelper by lazy {
+        com.chiraglabs.meru.update.InAppUpdateHelper(this)
+    }
+
+    /** WorkManager starts on first use (automatic backup), not with every process. */
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().build()
+
+    // Runs for every process start, alarms and boot included, so it does only
+    // what those need: notification channels and today's alarms. The Play
+    // update check waits for the app to be on screen (MainActivity.onResume).
+    @OptIn(FlowPreview::class)
+    /** The phone's dark mode changed: a widget on the System appearance follows. */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        com.chiraglabs.meru.widget.DayWidget.refreshAsync(this)
+        com.chiraglabs.meru.widget.TaskWidget.refreshAsync(this)
+        com.chiraglabs.meru.widget.TasksWidget.refreshAsync(this)
+        com.chiraglabs.meru.widget.HabitsWidget.refreshAsync(this)
+        com.chiraglabs.meru.widget.CalendarWidget.refreshAsync(this)
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        com.chiraglabs.meru.notifications.NotifChannels.ensure(this)
+        // Meru's bead hides while one of the app's own screens is in front.
+        com.chiraglabs.meru.meru.AppInFront.register(this)
+        notifications.rescheduleAll()
+
+        val scope = appScope
+
+        // A process kill mid-session can orphan Do-Not-Disturb; restore the
+        // saved filter before anything else touches notification policy.
+        scope.launch { SessionTimerService.recoverOrphanedDnd(this@MeruApp) }
+
+        // Room v18 moved the weekly intention into weekly_focus; carry over
+        // the one still in settings, once.
+        scope.launch {
+            val legacy = settings.legacyWeeklyIntention.first()
+            if (legacy.isNotEmpty() && repository.adoptLegacyWeeklyIntention(legacy)) {
+                settings.clearLegacyWeeklyIntention()
+            }
+        }
+
+        scope.launch { repository.sanitizeEffortSessions() }
+
+        // Fresh reminders: any habit, completion (app UI, notification quick
+        // actions, timer) or task change re-arms today's alarms. Watches the
+        // tables' invalidations, so nothing is read until a reschedule runs.
+        scope.launch {
+            database.invalidationTracker
+                .createFlow("habits", "habit_completions", "tasks", emitInitialState = false)
+                .debounce(1000)
+                .collect { notifications.rescheduleAll() }
+        }
+
+        // Meru: the few changes the reminder watcher above doesn't see (count
+        // logs, plan moves, a timer starting or finishing) refresh the card.
+        // Starts after the first frame, and only while Meru is on.
+        scope.launch {
+            kotlinx.coroutines.delay(1_500)
+            com.chiraglabs.meru.meru.MeruPrefs(this@MeruApp).on.distinctUntilChanged().collectLatest { on ->
+                if (!on) return@collectLatest
+                merge(
+                    database.invalidationTracker
+                        .createFlow("count_events", "plan_overrides", "rest_days", "moments", "habit_plan_versions", emitInitialState = false)
+                        .map { },
+                    com.chiraglabs.meru.timer.TimerStateHolder.state.map { it?.habitId }.distinctUntilChanged().drop(1).map { },
+                    com.chiraglabs.meru.timer.TimerStateHolder.finished.map { it?.sessionId }.distinctUntilChanged().drop(1).map { },
+                ).debounce(700).collect { com.chiraglabs.meru.meru.Meru.update(this@MeruApp) }
+            }
+        }
+
+        // The home-screen widget: any change to the day redraws it. Reads nothing
+        // while no widget is placed.
+        scope.launch {
+            kotlinx.coroutines.delay(1_500)
+            merge(
+                database.invalidationTracker
+                    .createFlow(
+                        "habits", "habit_completions", "tasks", "count_events", "plan_overrides",
+                        "rest_days", "moments", "habit_plan_versions", emitInitialState = true,
+                    ).map { },
+                com.chiraglabs.meru.timer.TimerStateHolder.state.map { it?.habitId }.distinctUntilChanged().drop(1).map { },
+                settings.darkModeOption.distinctUntilChanged().drop(1).map { },
+            ).debounce(500).collect {
+                com.chiraglabs.meru.widget.DayWidget.refresh(this@MeruApp)
+                com.chiraglabs.meru.widget.HabitsWidget.refresh(this@MeruApp)
+                com.chiraglabs.meru.widget.CalendarWidget.refresh(this@MeruApp)
+            }
+        }
+
+        // Task and Tasks widgets: any change to a task redraws them. A second's wait
+        // lets a ticked item sit struck through where it was before it moves (boards 2, 4).
+        scope.launch {
+            kotlinx.coroutines.delay(1_500)
+            merge(
+                database.invalidationTracker.createFlow("tasks", emitInitialState = true).map { },
+                settings.darkModeOption.distinctUntilChanged().drop(1).map { },
+            ).debounce(1_000).collect {
+                com.chiraglabs.meru.widget.TaskWidget.refresh(this@MeruApp)
+                com.chiraglabs.meru.widget.TasksWidget.refresh(this@MeruApp)
+            }
+        }
+
+        // Automatic backup: keep the nightly job in step with Settings › Backup.
+        scope.launch { com.chiraglabs.meru.backup.AutoBackup.schedule(this@MeruApp) }
+
+        // Share sheet targets: Add task, plus Save for the practices last
+        // saved for; re-published when a practice is renamed or archived.
+        scope.launch {
+            repository.watched.habits
+                .map { list -> list.map { Triple(it.id, it.title, it.colorKey to it.icon) } }
+                .distinctUntilChanged()
+                .collect { com.chiraglabs.meru.share.ShareShortcuts.refresh(this@MeruApp) }
+        }
+
+        // Task accomplishment retention: opt-in trim (0 = keep forever).
+        // Runs on every emission of the setting — covering app start AND live
+        // changes — so a day-granular sweep needs no background jobs.
+        scope.launch {
+            settings.trimCompletionHistoryDays.collect { days ->
+                repository.trimTaskCompletionHistory(days)
+            }
+        }
+    }
+}

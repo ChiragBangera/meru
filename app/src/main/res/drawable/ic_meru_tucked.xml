@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Meru 0.4 · Tile board, option 3 (option 2's tucked twin): half a bead behind the screen's edge. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M18,4.5a7.5,7.5 0,0 0,0 15zM14.756,7.31A1.9,1.25 -35,1 0,11.644 9.49A1.9,1.25 -35,1 0,14.756 7.31z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M20.7,2.5a1.1,1.1 0,0 1,1.1 1.1v16.8a1.1,1.1 0,0 1,-2.2 0V3.6a1.1,1.1 0,0 1,1.1 -1.1z" />
+</vector>

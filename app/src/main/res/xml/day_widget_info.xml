@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Placed at 4 x 3, so the day has room to scroll under its title (widgets canvas, board 1:
+     a 358 x 330 card). Launchers read targetCell*; one that doesn't sizes from minWidth and
+     minHeight (70 x cells - 30 dp, so 250 x 180 is 4 x 3). It still shrinks to 2 x 2 (minResize*). -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_day_description"
+    android:initialLayout="@layout/widget_day"
+    android:previewLayout="@layout/widget_day_preview"
+    android:minWidth="250dp"
+    android:minHeight="180dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="110dp"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="4"
+    android:targetCellHeight="3"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />

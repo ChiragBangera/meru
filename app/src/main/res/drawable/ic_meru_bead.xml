@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Meru 0.4 · Tile board, option 2: the bead with its highlight cut out, and two beads of its tail. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M5.6,8.6a6.4,6.4 0,1 0,12.8 0a6.4,6.4 0,1 0,-12.8 0zM11.638,5.453A2,1.25 -35,1 0,8.362 7.747A2,1.25 -35,1 0,11.638 5.453z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10.05,17.4a1.95,1.95 0,1 0,3.9 0a1.95,1.95 0,1 0,-3.9 0zM10.55,21.5a1.45,1.45 0,1 0,2.9 0a1.45,1.45 0,1 0,-2.9 0z" />
+</vector>

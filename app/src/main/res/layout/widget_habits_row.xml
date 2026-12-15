@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One habit in the Habits widget (board 2): its name and line, its last seven days, and one button in a
+     58 dp column: a pill (Start, +1; saffron when it's now), a ring to tick, or the green kept disc. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w_hrow" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="44dp" android:orientation="horizontal" android:baselineAligned="false" android:gravity="center_vertical">
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@+id/w_hname" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="14sp" android:textColor="#FF1A1814" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFamily="sans-serif-medium" />
+        <TextView android:id="@+id/w_hsub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="#FF5F5B53" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginTop="2dp" android:visibility="gone" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/w_week" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginStart="8dp" android:importantForAccessibility="yes">
+        <ImageView android:id="@+id/w_w0" android:layout_width="12dp" android:layout_height="6dp" android:scaleType="fitCenter" android:src="@drawable/widget_dot" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/w_w1" android:layout_width="12dp" android:layout_height="6dp" android:scaleType="fitCenter" android:src="@drawable/widget_dot" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/w_w2" android:layout_width="12dp" android:layout_height="6dp" android:scaleType="fitCenter" android:src="@drawable/widget_dot" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/w_w3" android:layout_width="12dp" android:layout_height="6dp" android:scaleType="fitCenter" android:src="@drawable/widget_dot" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/w_w4" android:layout_width="12dp" android:layout_height="6dp" android:scaleType="fitCenter" android:src="@drawable/widget_dot" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/w_w5" android:layout_width="12dp" android:layout_height="6dp" android:scaleType="fitCenter" android:src="@drawable/widget_dot" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/w_w6" android:layout_width="12dp" android:layout_height="6dp" android:scaleType="fitCenter" android:src="@drawable/widget_dot" android:importantForAccessibility="no" />
+    </LinearLayout>
+    <FrameLayout android:layout_width="58dp" android:layout_height="44dp" android:layout_marginStart="8dp">
+        <RelativeLayout android:id="@+id/w_hpill" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="end|center_vertical" android:foreground="@drawable/widget_touch_pill" android:visibility="gone">
+            <ImageView android:id="@+id/w_hpill_bg" android:layout_width="0dp" android:layout_height="0dp" android:layout_alignStart="@+id/w_hpill_text" android:layout_alignEnd="@+id/w_hpill_text" android:layout_alignTop="@+id/w_hpill_text" android:layout_alignBottom="@+id/w_hpill_text" android:scaleType="fitXY" android:src="@drawable/widget_pill" android:importantForAccessibility="no" />
+            <TextView android:id="@+id/w_hpill_text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minHeight="32dp" android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp" android:textSize="12sp" android:textStyle="bold" android:textColor="#FF1A1814" android:maxLines="1" android:includeFontPadding="false" />
+        </RelativeLayout>
+        <!-- The ring and the kept disc: 22 dp in a 44 dp target, its edge in line with the pills'. -->
+        <FrameLayout android:id="@+id/w_htick" android:layout_width="44dp" android:layout_height="44dp" android:layout_gravity="end|center_vertical" android:layout_marginEnd="-11dp" android:foreground="@drawable/widget_touch_round" android:visibility="gone">
+            <ImageView android:id="@+id/w_hmark" android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="center" android:importantForAccessibility="no" />
+            <ImageView android:id="@+id/w_hcheck" android:layout_width="14dp" android:layout_height="14dp" android:layout_gravity="center" android:src="@drawable/widget_check" android:importantForAccessibility="no" android:visibility="gone" />
+        </FrameLayout>
+    </FrameLayout>
+</LinearLayout>

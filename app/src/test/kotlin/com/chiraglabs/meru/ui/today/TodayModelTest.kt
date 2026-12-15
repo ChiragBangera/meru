@@ -1,0 +1,138 @@
+package com.chiraglabs.meru.ui.today
+
+import com.chiraglabs.meru.data.CompletionEntity
+import com.chiraglabs.meru.data.FrequencyMode
+import com.chiraglabs.meru.data.HabitEntity
+import com.chiraglabs.meru.data.MomentEntity
+import com.chiraglabs.meru.data.PlanBook
+import com.chiraglabs.meru.data.PlanKind
+import com.chiraglabs.meru.data.TaskEntity
+import com.chiraglabs.meru.data.TrackingMode
+import com.chiraglabs.meru.data.planVersionOf
+import com.chiraglabs.meru.ui.habits.HabitGroups
+import com.chiraglabs.meru.ui.habits.HabitRowUi
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneOffset
+
+class TodayModelTest {
+
+    private val zone = ZoneOffset.UTC
+    private val monday = LocalDate.of(2026, 10, 12)
+    private fun day(n: Long) = monday.plusDays(n).atStartOfDay(zone).toInstant().toEpochMilli()
+    private val today = day(0)
+    private val coffee = MomentEntity(id = 2, name = "Coffee", minuteOfDay = 6 * 60 + 30)
+    private val lunch = MomentEntity(id = 4, name = "Lunch", minuteOfDay = 13 * 60)
+    private val bedtime = MomentEntity(id = 7, name = "Bedtime", minuteOfDay = 22 * 60 + 30)
+    private val waking = MomentEntity(id = 1, name = "Waking up", minuteOfDay = 6 * 60 + 15)
+    private val moments = listOf(waking, coffee, lunch, bedtime)
+
+    private fun habit(id: Long, title: String, kind: PlanKind, minute: Int? = null, moment: MomentEntity? = null, tracking: TrackingMode = TrackingMode.DONE, target: Double = 1.0, unit: String = "") =
+        HabitEntity(
+            id = id, title = title, createdAt = day(-10), planKind = kind.ordinal, momentId = moment?.id, planMinute = minute,
+            trackingMode = tracking.ordinal, target = target, unit = unit, frequencyMode = FrequencyMode.DAILY.ordinal,
+        )
+
+    private fun row(h: HabitEntity, done: Boolean = false, effort: Double = 0.0) = HabitRowUi(
+        habit = h, doneToday = done, progress = if (done) 1f else (effort / h.target).toFloat(),
+        todayEffort = effort, hasHistory = false,
+    )
+
+    private fun build(habits: List<Pair<HabitEntity, HabitRowUi>>, completions: List<CompletionEntity>, nowMinute: Int, tasks: List<TaskEntity> = emptyList(), pinned: Set<String> = emptySet()): TodayUi {
+        val hs = habits.map { it.first }
+        val now = today + nowMinute * 60_000L
+        val plans = HabitGroups.build(
+            hs, PlanBook(moments, hs.map { planVersionOf(it, day(-10)) }, emptyList(), emptyList(), hs, zone),
+            moments, completions, emptyList(), emptyList(), today, now, zone,
+        )
+        return TodayModel.build(habits.map { it.second }, plans, moments, tasks, today, now, is24 = false, pinned = pinned, zone = zone)
+    }
+
+    private val meditate = habit(1, "Meditate", PlanKind.MOMENT, 0, coffee, TrackingMode.MINUTES, 20.0)
+    private val stretch = habit(2, "Stretch", PlanKind.CLOCK, 7 * 60 + 30, tracking = TrackingMode.MINUTES, target = 10.0)
+    private val read = habit(3, "Read", PlanKind.MOMENT, 20, lunch, TrackingMode.COUNT, 20.0, "pages")
+    private val water = habit(4, "Water", PlanKind.ANYTIME, tracking = TrackingMode.COUNT, target = 8.0, unit = "glasses")
+    private val sunset = habit(5, "Digital sunset", PlanKind.MOMENT, -30, bedtime)
+    private val kept = listOf(CompletionEntity(habitId = 1, day = today, value = 20.0, createdAt = today + (6 * 60 + 42) * 60_000L))
+
+    private fun day7am(minute: Int) = build(
+        listOf(meditate to row(meditate, done = true, effort = 20.0), stretch to row(stretch), read to row(read), water to row(water, effort = 3.0), sunset to row(sunset)),
+        kept, minute,
+    )
+
+    @Test
+    fun `a morning like the board`() {
+        val ui = day7am(7 * 60 + 42)
+        assertEquals(listOf("Water"), ui.allDay.map { it.title })
+        assertEquals(listOf("Meditate"), ui.earlier.map { it.title })
+        assertEquals("Kept 6:42 am · on plan · 20 min", ui.earlier.single().line)
+        assertEquals("1 kept, on plan", ui.earlierWords)
+        assertEquals("h:2", ui.featured?.key)
+        assertEquals(FeatureMode.DUE_NOW, ui.featured?.mode)
+        assertEquals(DayPart.MORNING, ui.sections.first().part)
+        assertTrue("the part of the day you're in carries no label", !ui.sections.first().showLabel)
+        val afternoon = ui.sections.first { it.part == DayPart.AFTERNOON }
+        assertEquals("· after lunch", afternoon.note)
+        assertTrue(afternoon.entries.first() is RailEntry.Moment)
+        assertEquals("1/5", "${ui.dayBar.kept}/${ui.dayBar.planned}")
+        assertEquals(6 * 60, ui.dayBar.startMinute)
+        assertEquals(23 * 60, ui.dayBar.endMinute)
+        assertEquals("15 h 18 m", leftWords(ui.dayBar.leftMinutes))
+    }
+
+    @Test
+    fun `past its window and not done waits in still open`() {
+        val ui = day7am(14 * 60 + 5)
+        assertEquals(listOf("Stretch", "Read"), ui.stillOpen.map { it.title })
+        assertEquals("0 of 20 pages · planned after lunch", ui.stillOpen.last().line)
+        assertEquals(FeatureMode.UP_NEXT, ui.featured?.mode)
+        assertEquals("h:5", ui.featured?.key)
+    }
+
+    @Test
+    fun `a row kept on this visit stays where it was`() {
+        val done = build(
+            listOf(stretch to row(stretch, done = true, effort = 10.0)),
+            listOf(CompletionEntity(habitId = 2, day = today, value = 10.0, createdAt = today + (7 * 60 + 45) * 60_000L)),
+            7 * 60 + 46, pinned = setOf("h:2"),
+        )
+        assertTrue(done.earlier.isEmpty())
+        assertEquals("h:2", done.featured?.key)
+        val later = build(
+            listOf(stretch to row(stretch, done = true, effort = 10.0)),
+            listOf(CompletionEntity(habitId = 2, day = today, value = 10.0, createdAt = today + (7 * 60 + 45) * 60_000L)),
+            7 * 60 + 46,
+        )
+        assertEquals(listOf("Stretch"), later.earlier.map { it.title })
+        assertNull(later.featured)
+    }
+
+    @Test
+    fun `tasks sit on the rail at their time, all-day tasks in all day`() {
+        val tasks = listOf(
+            TaskEntity(id = 1, title = "Pay rent", dueAt = today + 18 * 60 * 60_000L),
+            TaskEntity(id = 2, title = "Groceries", dueAt = today, allDay = true),
+            TaskEntity(id = 3, title = "Tomorrow", dueAt = day(1) + 60_000L),
+        )
+        val ui = build(emptyList(), emptyList(), 9 * 60, tasks)
+        assertEquals(listOf("Groceries"), ui.allDay.map { it.title })
+        val evening = ui.sections.single()
+        assertEquals(DayPart.EVENING, evening.part)
+        assertEquals("Pay rent", (evening.entries.single() as RailEntry.Item).item.title)
+        assertTrue(ui.dayBar.marks.single().square)
+    }
+
+    @Test
+    fun `rail clock is 24-hour and unpadded`() {
+        assertEquals("7:30", railClock(7 * 60 + 30))
+        assertEquals("13:20", railClock(13 * 60 + 20))
+        assertEquals("22:00", railClock(22 * 60))
+        // A 12-hour phone: words in a sentence, the bare number in the rail column.
+        assertEquals("1:20 pm", railClock(13 * 60 + 20, is24 = false))
+        assertEquals("1:20", railClock(13 * 60 + 20, is24 = false, short = true))
+        assertEquals("12:05", railClock(5, is24 = false, short = true))
+    }
+}

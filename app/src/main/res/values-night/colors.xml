@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Cold-start window background in system dark mode (InkSaffron.PaperDark). -->
+    <color name="app_window_bg">#121110</color>
+    <!-- Meru's card: the red overdue count, the one place red shows (InkSaffron.DangerDark). -->
+    <color name="meru_alert">#F08A7C</color>
+</resources>

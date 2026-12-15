@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One task in the Tasks widget: its name and when, and a tick (board 2: 22 dp box in a 44 dp target),
+     or a chevron for a list that never ends. w_hl is the sunken band of a task just added (board 3). -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w_trow" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="44dp">
+    <ImageView android:id="@+id/w_hl" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/widget_round12" android:importantForAccessibility="no" android:visibility="gone" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="44dp" android:orientation="horizontal" android:baselineAligned="false" android:gravity="center_vertical" android:paddingStart="8dp" android:paddingEnd="4dp">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/w_tname" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="14sp" android:textColor="#FF1A1814" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFamily="sans-serif-medium" />
+            <TextView android:id="@+id/w_tsub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="#FF1A1814" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginTop="2dp" android:visibility="gone" />
+        </LinearLayout>
+        <FrameLayout android:id="@+id/w_ttick" android:layout_width="44dp" android:layout_height="44dp" android:layout_marginStart="8dp" android:foreground="@drawable/widget_touch_round">
+            <ImageView android:id="@+id/w_tbox" android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="center" android:importantForAccessibility="no" />
+            <ImageView android:id="@+id/w_tcheck" android:layout_width="13dp" android:layout_height="13dp" android:layout_gravity="center" android:src="@drawable/widget_check" android:importantForAccessibility="no" android:visibility="gone" />
+            <ImageView android:id="@+id/w_tchev" android:layout_width="18dp" android:layout_height="18dp" android:layout_gravity="center" android:src="@drawable/widget_chevron" android:importantForAccessibility="no" android:visibility="gone" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

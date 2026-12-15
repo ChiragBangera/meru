@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Base theme. MainActivity's enableEdgeToEdge() makes the bars transparent (bar colours are
+         deprecated from Android 15); App.kt sets their icon colour per darkTheme via WindowInsetsController. -->
+    <style name="Theme.Meru" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/app_window_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    </style>
+
+    <!-- The share capture sheet: nothing of its own behind the sheet, so the
+         app you shared from stays in view under the scrim. -->
+    <style name="Theme.Meru.Share" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    </style>
+</resources>

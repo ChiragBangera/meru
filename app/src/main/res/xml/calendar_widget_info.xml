@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Meru · Calendar (widgets canvas, board 2). Placed at 4 x 3 like the others; it shrinks in height only
+     (the week needs its width). Redrawn whenever the day changes, when something starts or ends
+     (CalendarTickWorker), and every half hour. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_calendar_description"
+    android:initialLayout="@layout/widget_calendar"
+    android:previewLayout="@layout/widget_calendar_preview"
+    android:minWidth="250dp"
+    android:minHeight="180dp"
+    android:minResizeWidth="250dp"
+    android:minResizeHeight="110dp"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="4"
+    android:targetCellHeight="3"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />

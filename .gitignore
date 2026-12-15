@@ -1,0 +1,36 @@
+# OS and editors
+.DS_Store
+*.swp
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Build output
+.gradle/
+.kotlin/
+build/
+*.class
+*.log
+*.pyc
+
+# Local config and secrets
+local.properties
+keystore.properties
+play-service-account*.json
+*.jks
+*.keystore
+
+# Device captures, screenshots and design scratch (not shipped)
+.captures/
+.commandcode/
+*.png
+!app/src/main/res/**/*.png
+!app/src/main/ic_launcher-playstore.png
+!app/src/main/play/**/*.png
+screenshots/
+logs/
+qa/
+art/
+
+# Room schema history IS tracked — do not ignore app/schemas/

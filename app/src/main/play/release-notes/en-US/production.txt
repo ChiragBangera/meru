@@ -1,0 +1,3 @@
+• The Tasks widget shows a red overdue count when only overdue tasks are due.
+• A pinned Task widget keeps its due-date label current when the date changes.
+• Checklist items can be edited from Tasks, Edit task, and the pinned Task widget.

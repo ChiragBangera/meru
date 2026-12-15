@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Meru's card, expanded: title, body, the red overdue count and today's mala (Meru 0.2 Card board). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+    <TextView
+        android:id="@+id/meru_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:maxLines="2"
+        android:ellipsize="end"
+        android:textAppearance="@style/TextAppearance.Compat.Notification.Title" />
+    <TextView
+        android:id="@+id/meru_body"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:maxLines="3"
+        android:ellipsize="end"
+        android:textAppearance="@style/TextAppearance.Compat.Notification.Line2" />
+    <TextView
+        android:id="@+id/meru_alert"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:singleLine="true"
+        android:textColor="@color/meru_alert"
+        android:textStyle="bold"
+        android:textAppearance="@style/TextAppearance.Compat.Notification.Line2" />
+    <ImageView
+        android:id="@+id/meru_mala_light"
+        android:layout_width="wrap_content"
+        android:layout_height="12dp"
+        android:layout_marginTop="8dp"
+        android:adjustViewBounds="true"
+        android:importantForAccessibility="no"
+        android:visibility="visible" />
+    <ImageView
+        android:id="@+id/meru_mala_dark"
+        android:layout_width="wrap_content"
+        android:layout_height="12dp"
+        android:layout_marginTop="8dp"
+        android:adjustViewBounds="true"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+</LinearLayout>

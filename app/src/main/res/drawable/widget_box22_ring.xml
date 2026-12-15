@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An open task's tick in the Tasks widget: a 1.5 dp ring, 6 dp corners (board 2). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="22dp" android:height="22dp" android:viewportWidth="22" android:viewportHeight="22">
+    <path android:pathData="M6,0.75H16A5.25,5.25 0 0,1 21.25,6V16A5.25,5.25 0 0,1 16,21.25H6A5.25,5.25 0 0,1 0.75,16V6A5.25,5.25 0 0,1 6,0.75Z" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" />
+</vector>
