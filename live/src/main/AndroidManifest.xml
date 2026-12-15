@@ -12,6 +12,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Updates itself from GitHub releases (it isn't on Play). Android asks the user first. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Only to tell Wi-Fi from mobile data, so a 24 MB update isn't fetched on data unasked. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- The phone's calendar, only once the user allows it in Settings: read it, and add events to it. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
@@ -45,6 +49,7 @@
             android:exported="false" />
         <service android:name=".LiveService" android:exported="false"
             android:foregroundServiceType="microphone|shortService" />
+        <receiver android:name=".UpdateReceiver" android:exported="false" />
         <receiver android:name=".LiveWidget" android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

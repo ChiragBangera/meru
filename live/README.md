@@ -24,7 +24,16 @@ Each release lists the APK's SHA-256 and its signing certificate
 Meru only lets in an app signed with that certificate, so a modified copy simply won't
 connect. To check a download yourself: `apksigner verify --print-certs MeruLive-<version>.apk`.
 
-Updates are published the same way; install the new APK over the old one.
+**Updates** (0.1.2 and later): Meru Live checks this repository's releases when you open
+it, at most every 12 hours, and downloads a newer version by itself on Wi-Fi (on mobile
+data it asks first). Before installing, it checks the file is Meru Live, newer, and signed
+with the same key as the app you have; anything else is deleted. Tap **Update to …** on
+the main screen. The first time, Android asks you to allow installs from Meru Live; after
+that, Android 12 and later can let it update without asking. More options → Check for
+updates checks now. If you have 0.1.0 or 0.1.1, install 0.1.2 by hand once.
+
+Each release must attach the app as `MeruLive-<version>.apk` (the updater looks for that
+name, on this repository's releases only).
 
 ## What it does
 
