@@ -1,0 +1,455 @@
+package com.chiraglabs.meru.live
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** Where lookups go: the real web (WebSearch) or fixed pages for the evals. */
+interface Web {
+    fun search(query: String, need: String): JSONObject
+    fun readPage(url: String, need: String): JSONObject
+}
+
+/**
+ * The assistant itself: its instructions, its actions, and how they run. One copy, used by
+ * the live voice screen and by the evals, so a passing eval means the same thing on the phone.
+ *
+ * Everything here is re-read on every turn of a session (Gemini Live re-reads its whole context
+ * each reply), so it stays short: behaviour only, no examples, no topics, no named sites.
+ */
+object Brain {
+    /** Actions that change Meru. A reply that claims a change with none of these is caught. */
+    val WRITES = setOf(
+        "check_habit", "add_count", "log_minutes", "tick_step", "add_habit", "update_habit", "start_timer", "stop_timer",
+        "add_task", "update_task", "complete_task", "tick_checklist_item", "add_events", "update_event", "undo",
+    )
+
+    fun instructions(language: String, now: LocalDateTime, zone: ZoneId, meru: MeruPort): String = """
+        You are Meru, the voice assistant in Meru, a habit and task app.${if (meru is FakeMeru) " The data is pretend; treat it as real." else ""}
+        The user speaks $language; reply in it. If what you heard is unclear or in another language, ask them to say it again.
+        Speak like a warm, relaxed friend, in one or two short sentences. Never read out ids. Let the user finish; a pause isn't the end.
+        Ask one thing at a time and wait.
+
+        Acting:
+        - Pass the ids below, never retyped data. Look things up only when you need to.
+        - Report what the tool's `say` says. Only say something changed when a `say` reports it; never say you'll do something later.
+          If no tool can do it, say so.
+        - A tool error or `needs_answer` tells you what to ask or which tool to use. If the user says that was wrong, call undo.
+        - The user's request is their yes: don't ask again. Ask first only when it was your idea.
+        - Habit and task actions take `said`: the user's own words for the thing. Never put it on a different habit than the one named;
+          if none fits, say so and offer to create it (add_habit, with what they did as done_today).
+        - Starting something now: start_timer. Stopping: stop_timer (it logs the time itself). An amount: add_count or log_minutes.
+          Done: check_habit, or tick_step for a step of a habit. Something they have to do ("remind me to…"): add_task. Items inside
+          a task: tick_checklist_item. A calendar event is something that happens at a time, not a to-do.
+        - Dates and times you pass are worked out from now, below. A reminder is never a start time, and never assume one:
+          use the reminder the user asked for, or ask.
+
+        Looking up:
+        - Answer from what you know when it doesn't change; search for anything that changes or is recent. Say a few words first.
+        - Query: what and when, with month and year. `need`: what a useful answer must contain.
+        - Dated results come back as a list id: add them with add_events from_list and pick. The app already reads a page when
+          something is missing. If start times still aren't found, ask before adding without them.
+
+        Now: ${now.format(DateTimeFormatter.ofPattern("EEE d MMM yyyy, HH:mm", Locale.ENGLISH))} ($zone).
+        ${meru.brief()}
+    """.trimIndent()
+
+    /**
+     * The actions. [real]: a session on the user's own Meru, where events are Meru tasks or
+     * phone-calendar entries, so there's no event store to change: update_event is left out
+     * (it would only ever answer "use update_task"), which keeps every turn smaller.
+     */
+    fun tools(real: Boolean = false): JSONArray {
+        fun fn(name: String, desc: String, props: JSONObject = JSONObject(), required: List<String> = emptyList()) = JSONObject()
+            .put("name", name).put("description", desc)
+            .put("parameters", JSONObject().put("type", "OBJECT").put("properties", props).put("required", JSONArray(required)))
+        fun str(desc: String) = JSONObject().put("type", "STRING").put("description", desc)
+        fun num(desc: String) = JSONObject().put("type", "NUMBER").put("description", desc)
+        fun bool(desc: String) = JSONObject().put("type", "BOOLEAN").put("description", desc)
+        fun strs(desc: String) = JSONObject().put("type", "ARRAY").put("description", desc).put("items", JSONObject().put("type", "STRING"))
+        val habit = str("Habit id")
+        val task = str("Task id")
+        val said = str("The user's words for it")
+        val off = bool("false to undo it")
+        val remindAt = str("For an event with no start time: HH:MM on the day, or none. Only as the user chose")
+        val remindBefore = num("Minutes before, if asked")
+        return JSONArray()
+            .put(fn("get_today", "Full detail of today."))
+            .put(fn("get_stats", "How habits went, as Meru's Effort page shows it.", JSONObject().put("span", str("week, month or year")).put("habit", str("Habit id, for one"))))
+            .put(fn("find", "Find by words.", JSONObject().put("query", str("Words")), listOf("query")))
+            .put(fn("check_habit", "Habit done today.", JSONObject().put("habit", habit).put("said", said).put("done", off), listOf("habit", "said")))
+            .put(fn("add_count", "Add to a count habit; negative corrects.", JSONObject().put("habit", habit).put("said", said).put("amount", num("How many")), listOf("habit", "said", "amount")))
+            .put(fn("log_minutes", "Log minutes done.", JSONObject().put("habit", habit).put("said", said).put("minutes", num("Minutes")), listOf("habit", "said", "minutes")))
+            .put(fn("tick_step", "Tick a habit's step.", JSONObject().put("habit", habit).put("said", said).put("step", str("Number or words")).put("done", off), listOf("habit", "said", "step")))
+            .put(
+                fn(
+                    "add_habit", "New habit. Count and minutes need a daily target from the user.",
+                    JSONObject().put("title", str("Name")).put("kind", str("check, count or minutes")).put("target", num("Daily target"))
+                        .put("unit", str("What a count counts")).put("how_often", str("In words; default every day"))
+                        .put("steps", strs("Optional steps")).put("done_today", num("Already done today"))
+                        .put("not_a_step", bool("Only if the user wants it apart from a step of that name")),
+                    listOf("title", "kind"),
+                ),
+            )
+            .put(
+                fn(
+                    "update_habit", "Change a habit.",
+                    JSONObject().put("habit", habit).put("title", str("New name")).put("target", num("Daily target"))
+                        .put("unit", str("Unit")).put("how_often", str("In words")).put("add_steps", strs("Steps")),
+                    listOf("habit"),
+                ),
+            )
+            .put(fn("start_timer", "Start the focus timer.", JSONObject().put("for", str("Habit or task id")).put("said", said).put("minutes", num("Planned minutes, if said")), listOf("for", "said")))
+            .put(fn("stop_timer", "Stop the timer; it logs the time itself.", JSONObject().put("minutes", num("Only if they say how long"))))
+            .put(
+                fn(
+                    "add_task", "New task.",
+                    JSONObject().put("title", str("Short title")).put("due_date", str("YYYY-MM-DD")).put("due_time", str("HH:MM"))
+                        .put("priority", str("high, medium or low")).put("checklist", strs("Items inside it"))
+                        .put("repeat", str("In words")).put("notes", str("Note")),
+                    listOf("title"),
+                ),
+            )
+            .put(
+                fn(
+                    "update_task", "Change a task.",
+                    JSONObject().put("task", task).put("title", str("Title")).put("due_date", str("YYYY-MM-DD")).put("due_time", str("HH:MM"))
+                        .put("priority", str("high, medium or low")).put("stage", str("next, doing, waiting or done"))
+                        .put("repeat", str("In words, or none")).put("notes", str("Note")).put("add_checklist", strs("Items")),
+                    listOf("task"),
+                ),
+            )
+            .put(fn("complete_task", "Task done.", JSONObject().put("task", task).put("said", said), listOf("task", "said")))
+            .put(fn("tick_checklist_item", "Tick a checklist item.", JSONObject().put("task", task).put("said", said).put("item", str("Number or words")).put("done", off), listOf("task", "said", "item")))
+            .put(
+                fn(
+                    "add_events", "Add events: from_list for looked-up ones; events only for up to 3 the user told you.",
+                    JSONObject()
+                        .put("from_list", str("List id"))
+                        .put("pick", str("all, first N, or row numbers"))
+                        .put("confirmed", bool("true when the user asked for these"))
+                        .put("without_times_ok", bool("true only after the user agreed to add them without start times"))
+                        .put("remind_at", remindAt).put("remind_before", remindBefore)
+                        .put(
+                            "events", JSONObject().put("type", "ARRAY").put(
+                                "items", JSONObject().put("type", "OBJECT").put(
+                                    "properties", JSONObject()
+                                        .put("title", str("Title")).put("date", str("YYYY-MM-DD"))
+                                        .put("start_time", str("HH:MM, or leave out")).put("time_zone", str("IANA zone, if not the user's"))
+                                        .put("repeat", str("yearly, or leave out")),
+                                ).put("required", JSONArray(listOf("title", "date"))),
+                            ),
+                        ),
+                ),
+            )
+            .apply { if (!real) put(
+                fn(
+                    "update_event", "Change or remove an event.",
+                    JSONObject().put("event", str("Event id")).put("title", str("Title")).put("date", str("YYYY-MM-DD"))
+                        .put("start_time", str("HH:MM")).put("time_zone", str("IANA zone, if not the user's"))
+                        .put("remind_at", remindAt).put("remind_before", remindBefore).put("delete", bool("true to remove it")),
+                    listOf("event"),
+                ),
+            ) }
+            .put(fn("undo", "Undo your last change."))
+            .put(fn("web_search", "Look something up; dated results come back as a list id.", JSONObject().put("query", str("What and when")).put("need", str("What the answer must contain")), listOf("query", "need")))
+            .put(fn("read_page", "Read one web page.", JSONObject().put("url", str("https URL")).put("need", str("What to pick out")), listOf("url", "need")))
+    }
+}
+
+/**
+ * Runs the assistant's actions: Meru's go to the pretend Meru, lookups become lists it holds.
+ * What goes back to the model is kept small, because it is re-read on every later turn.
+ */
+class Tools(
+    private val meru: MeruPort,
+    private val web: Web?,
+    private val note: (String) -> Unit = {},
+    /** What the user actually said lately, newest last (empty: no check). */
+    private val heard: () -> List<String> = { emptyList() },
+    /**
+     * Looked-up lists and calendar events. With the pretend Meru it is the pretend Meru itself;
+     * with the real one it checks events (dates, times, duplicates, reminders) before they are
+     * saved in Meru as timed tasks, or in the phone's calendar.
+     */
+    private val desk: FakeMeru = (meru as? FakeMeru) ?: FakeMeru(),
+    /** The phone's calendar, when the user allowed it in Settings. Only used with the real Meru. */
+    private val calendar: CalendarStore? = null,
+) {
+    private val real = meru !== desk
+    /**
+     * Who made each change, newest last, so undo goes to the right place: "meru", "desk",
+     * "both:<n tasks>", or "cal:<event ids>;<n reminder tasks>".
+     */
+    private val writers = ArrayDeque<String>()
+    /** Where events went this session, once the user said: "meru" or "calendar". */
+    private var destination: String? = null
+
+    private val calendarOn get() = real && calendar?.available() == true
+
+    fun run(name: String, args: JSONObject): JSONObject = when (name) {
+        "add_habit" -> userAskedForHabit(args) ?: tracked(name, meru.call(name, args, heard()))
+        "get_today" -> meru.call(name, args, heard()).also { r ->
+            // Meru Live reads both: Meru's day and, when allowed, the phone's calendar.
+            if (calendarOn) r.put("phone_calendar", JSONArray(calendar!!.upcoming(7, 8).map { e ->
+                "${e.title}: ${e.start.toLocalDate()}" + if (e.allDay) " all day" else " ${e.start.toLocalTime().withSecond(0).withNano(0)}"
+            }))
+        }
+        "add_events", "update_event" -> events(name, args)
+        "undo" -> undo()
+        "web_search" -> {
+            val w = web ?: return JSONObject().put("error", "no web here")
+            val q = args.optString("query").trim()
+            if (q.isEmpty()) return JSONObject().put("error", "no query")
+            val need = args.optString("need").ifBlank { q }
+            note("→ searching: $q")
+            val r = w.search(q, need)
+            if (r.has("error")) r else small(secondLook(w, need, r, desk.keepList(need, r.optString("answer"))))
+        }
+        "read_page" -> {
+            val w = web ?: return JSONObject().put("error", "no web here")
+            val url = args.optString("url").trim()
+            if (!url.startsWith("https://")) return JSONObject().put("error", "need a full https URL")
+            note("→ reading: $url")
+            val r = w.readPage(url, args.optString("need").ifBlank { "the main facts" })
+            desk.pageRead()
+            if (r.has("error")) r else small(desk.keepList(args.optString("need"), r.optString("answer"), fromPage = true).put("via", url))
+        }
+        else -> tracked(name, meru.call(name, args, heard()))
+    }
+
+    /**
+     * When a lookup comes back with something missing, the app reads the most relevant result
+     * page once itself, before the assistant answers: no choice left to the model, no extra
+     * search credit. Pages that need a login are skipped; a page that won't open moves on.
+     */
+    private fun secondLook(w: Web, need: String, search: JSONObject, kept: JSONObject): JSONObject {
+        val sources = search.optJSONArray("sources") ?: JSONArray()
+        val first = kept.put("via", search.optString("via"))
+        val missing = kept.has("missing") || (!kept.has("list") && kept.optString("answer").let { it.contains("MISSING") || it.startsWith("NOT FOUND") })
+        if (!missing || sources.length() == 0) return first
+        val urls = (0 until sources.length()).mapNotNull { sources.optJSONObject(it)?.optString("url") }
+            .filter { u -> u.startsWith("https://") && NEEDS_LOGIN.none { u.contains(it) } }
+        for (url in urls.take(2)) {
+            note("→ reading: $url")
+            val page = w.readPage(url, need)
+            if (page.has("error")) continue
+            desk.pageRead()
+            val better = desk.keepList(need, page.optString("answer"), fromPage = true)
+            val untimed = { o: JSONObject -> if (o.has("list")) o.optInt("without_time") else Int.MAX_VALUE }
+            val found = better.has("list") && (!first.has("list") || untimed(better) < untimed(first))
+            val answered = !better.has("list") && !first.has("list") && !better.optString("answer").let { it.contains("MISSING") || it.startsWith("NOT FOUND") }
+            if (found || answered) return better.put("via", url)
+            return first.put("also_read", host(url)).put("still_missing", better.optString("missing").ifBlank { better.optString("answer").take(160) })
+        }
+        return first
+    }
+
+    /** What the model keeps re-reading: no source lists, short links, no repeated rows. */
+    private fun small(o: JSONObject): JSONObject {
+        o.remove("sources")
+        o.optString("via").takeIf { it.startsWith("http") }?.let { o.put("via", host(it)) }
+        if (o.optInt("rows") in 1..3) o.remove("last")
+        return o
+    }
+
+    private fun host(url: String) = url.substringAfter("://").substringBefore("/")
+
+    private fun tracked(name: String, r: JSONObject): JSONObject {
+        if (name in Brain.WRITES && r.optBoolean("ok")) { writers.addLast(if (real) "meru" else "desk"); while (writers.size > 30) writers.removeFirst() }
+        return r
+    }
+
+    /**
+     * Events are checked by the desk (past dates, duplicates, missing times, reminders the user
+     * chose). With the real Meru, the ones added are then saved in Meru as timed tasks: a start
+     * time becomes the due time; with no start time, the reminder they chose becomes it.
+     */
+    private fun events(name: String, args: JSONObject): JSONObject {
+        if (real && name == "update_event") {
+            return JSONObject().put("error", "saved events change where they are: Meru ones with update_task (the task ids add_events gave), phone calendar ones in the calendar app")
+        }
+        // Where they go is the user's call, read from their own words (no extra field the model
+        // re-reads every turn), else what they chose earlier this session, else ask once when
+        // both are on. Without the calendar allowed, Meru.
+        val asked = args.optString("to").trim().lowercase().ifEmpty { saidWhere() }
+        val dest = if (!real) "desk" else when {
+            asked.startsWith("cal") || asked.contains("phone") -> if (calendarOn) "calendar" else
+                return JSONObject().put("error", "the phone calendar isn't turned on: the user can allow it in Meru Live's Settings. Or add them to Meru.")
+            asked.startsWith("meru") -> "meru"
+            destination != null -> destination!!
+            calendarOn -> return JSONObject().put("needs_answer", true)
+                .put("say", "Ask the user once: Meru (as tasks) or the phone calendar? Then call add_events again.")
+            else -> "meru"
+        }
+        val r = desk.call(name, args)
+        if (!r.optBoolean("ok")) return r
+        if (!real) { writers.addLast("desk"); return r }
+        if (dest == "calendar") return toCalendar(r)
+        destination = "meru"
+        val added = (0 until (r.optJSONArray("ids")?.length() ?: 0)).mapNotNull { i -> r.getJSONArray("ids").optString(i) }
+        val events = desk.snapshot().events.filter { it.id in added }
+        val tasks = mutableListOf<String>()
+        val problems = mutableListOf<String>()
+        events.forEach { e ->
+            val a = JSONObject().put("title", e.title).put("due_date", e.date.toString())
+            (e.time ?: e.remindAt)?.let { a.put("due_time", it.toString()) }
+            listOfNotNull(e.note.ifBlank { null }, e.endDate?.let { "until $it" }).takeIf { it.isNotEmpty() }?.let { a.put("notes", it.joinToString(", ")) }
+            if (e.yearly) a.put("repeat", "every year")
+            var t = meru.call("add_task", a, heard())
+            if (!t.optBoolean("ok") && e.yearly) t = meru.call("add_task", a.apply { remove("repeat") }, heard())
+            if (t.optBoolean("ok")) tasks += t.optString("id") else problems += "${e.title}: ${t.optString("error")}"
+        }
+        writers.addLast("both:${tasks.size}")
+        val before = events.any { it.remindBefore != null }
+        return JSONObject().put("ok", tasks.isNotEmpty())
+            .put("say", r.optString("say") + " Saved in Meru as ${if (tasks.size == 1) "a task" else "${tasks.size} tasks"}" +
+                (if (before) "; Meru reminds at the start time (a reminder before isn't in Meru yet)" else "") + ".")
+            .put("task_ids", JSONArray(tasks))
+            .apply { if (problems.isNotEmpty()) put("problems", JSONArray(problems)) }
+    }
+
+    /** "calendar" or "meru" if the user just named one, newest words first. */
+    private fun saidWhere(): String {
+        for (w in heard().takeLast(2).asReversed()) {
+            val t = w.lowercase()
+            val cal = Regex("""\bcalendar\b""").containsMatchIn(t)
+            val meru = Regex("""\b(meru|miru|tasks?)\b""").containsMatchIn(t)
+            if (cal && !meru) return "calendar"
+            if (meru && !cal) return "meru"
+        }
+        return ""
+    }
+
+    /**
+     * Saved in the phone's calendar. A timed event keeps any "minutes before" reminder. Android's
+     * calendars can't remind at a set time on an all-day event, so that reminder becomes a small
+     * Meru task at the time the user chose.
+     */
+    private fun toCalendar(r: JSONObject): JSONObject {
+        val cal = calendar ?: return JSONObject().put("error", "the phone calendar isn't available")
+        val added = (0 until (r.optJSONArray("ids")?.length() ?: 0)).mapNotNull { i -> r.getJSONArray("ids").optString(i) }
+        val events = desk.snapshot().events.filter { it.id in added }
+        val ids = mutableListOf<Long>()
+        val problems = mutableListOf<String>()
+        var reminders = 0
+        events.forEach { e ->
+            val id = cal.add(CalendarAdd(e.title, e.date, e.time, e.endDate, e.yearly, e.note, e.remindBefore))
+            if (id == null) { problems += "${e.title}: the phone calendar refused it"; return@forEach }
+            ids += id
+            val at = e.remindAt
+            if (e.time == null && at != null) {
+                val t = meru.call("add_task", JSONObject().put("title", "Reminder: ${e.title}").put("due_date", e.date.toString()).put("due_time", at.toString()), heard())
+                if (t.optBoolean("ok")) reminders++ else problems += "${e.title}: no reminder (${t.optString("error")})"
+            }
+        }
+        if (ids.isEmpty()) {
+            desk.call("undo", JSONObject())
+            return JSONObject().put("error", "nothing was saved in the phone calendar").put("problems", JSONArray(problems))
+        }
+        destination = "calendar"
+        writers.addLast("cal:${ids.joinToString(",")};$reminders")
+        val at = events.firstNotNullOfOrNull { it.remindAt }
+        return JSONObject().put("ok", true)
+            .put("say", r.optString("say") + " Saved in the phone calendar" +
+                (if (reminders > 0 && at != null) "; Meru will remind you at ${at} on the day, as phone calendars can't for all-day events" else "") + ".")
+            .apply { if (problems.isNotEmpty()) put("problems", JSONArray(problems)) }
+    }
+
+    private fun undo(): JSONObject {
+        val who = writers.removeLastOrNull() ?: return if (real) meru.call("undo", JSONObject()) else desk.call("undo", JSONObject())
+        return when {
+            who == "desk" -> desk.call("undo", JSONObject())
+            who == "meru" -> meru.call("undo", JSONObject())
+            who.startsWith("cal:") -> {
+                val ids = who.removePrefix("cal:").substringBefore(";").split(",").mapNotNull { it.toLongOrNull() }
+                val tasks = who.substringAfter(";").toIntOrNull() ?: 0
+                val gone = ids.count { calendar?.remove(it) == true }
+                repeat(tasks) { meru.call("undo", JSONObject()) }
+                desk.call("undo", JSONObject())
+                JSONObject().put("ok", true).put("say", "Undone: $gone event${if (gone == 1) "" else "s"} removed from the phone calendar.")
+            }
+            else -> {
+                val n = who.substringAfter(":").toIntOrNull() ?: 0
+                repeat(n) { meru.call("undo", JSONObject()) }
+                desk.call("undo", JSONObject())
+                JSONObject().put("ok", true).put("say", "Undone: the $n task${if (n == 1) "" else "s"} just added.")
+            }
+        }
+    }
+
+    /**
+     * A new habit only when the user asked for one, with the target they gave. Checked against
+     * their own words, not the model's account of them (eval 15 Dec: "I did 15 squats" became a
+     * Squats habit with a target of 50 nobody said).
+     */
+    private fun userAskedForHabit(a: JSONObject): JSONObject? {
+        val words = heard()
+        if (words.isEmpty()) return null
+        if (!CONSENT.containsMatchIn(words.last().lowercase())) {
+            return JSONObject().put("error", "the user hasn't asked for a new habit. Ask them first, and for its daily target if it's counted or timed.")
+        }
+        val kind = a.optString("kind").lowercase()
+        if (kind == "count" || kind == "minutes") {
+            val target = a.optDouble("target", 0.0)
+            val said = words.flatMap { numbers(it) }
+            if (target > 0 && target !in said) {
+                return JSONObject().put("error", "the user didn't say a daily target of ${FakeMeru.num(target)}. Ask them how many a day.")
+            }
+            val done = a.optDouble("done_today", 0.0)
+            if (done > 0 && done !in said) return JSONObject().put("error", "the user didn't say they did ${FakeMeru.num(done)}. Leave done_today out or ask.")
+        }
+        return null
+    }
+
+    companion object {
+        /** Sites that show nothing without a login or a full browser; reading them only burns tokens. */
+        private val CONSENT = Regex("\\b(yes|yeah|yep|sure|ok|okay|please|create|make|add|new|start|track|set (it )?up|go ahead|do it|habit)\\b")
+        private val SMALL = listOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+            "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
+        private val TENS = mapOf("twenty" to 20, "thirty" to 30, "forty" to 40, "fifty" to 50, "sixty" to 60, "seventy" to 70, "eighty" to 80, "ninety" to 90)
+
+        /** Numbers in what someone said: "25", "twenty five", "a hundred", "half an hour". */
+        fun numbers(text: String): List<Double> {
+            val t = text.lowercase().replace('-', ' ')
+            val out = Regex("\\d+(\\.\\d+)?").findAll(t).map { it.value.toDouble() }.toMutableList()
+            val w = t.split(Regex("[^a-z]+"))
+            w.forEachIndexed { i, x ->
+                SMALL.indexOf(x).takeIf { it >= 0 }?.let { if (i == 0 || w[i - 1] !in TENS) out += it.toDouble() }
+                TENS[x]?.let { tens -> out += (tens + (SMALL.indexOf(w.getOrNull(i + 1) ?: "").takeIf { it in 1..9 } ?: 0)).toDouble() }
+                if (x == "hundred") out += 100.0
+                if (x == "dozen") out += 12.0
+            }
+            if (Regex("half an hour").containsMatchIn(t)) out += 30.0
+            if (Regex("\\b(an|one) hour\\b").containsMatchIn(t)) out += 60.0
+            return out
+        }
+
+        val NEEDS_LOGIN = listOf("instagram.com", "facebook.com", "youtube.com", "tiktok.com", "x.com/", "twitter.com", "linkedin.com", "threads.net")
+    }
+}
+
+/**
+ * "I've added…", "I'll set a reminder…": a statement (not a question) that something was or will
+ * be changed. Checked only when nothing was saved since the user spoke. English wording only.
+ */
+object Claims {
+    private val CLAIM = Regex(
+        "\\b(i've|i have|i just|i'll|i will|i'm going to|i am going to|has been|have been|is now|are now)\\s+(\\w+\\s+){0,2}?" +
+            "(add|log|set|creat|updat|mark|remov|chang|fix|schedul|sav|mov|tick|start|stop|put|delet|made|make|turn|record|book|noted)",
+    )
+    /** "I've got Sam's birthday down": counts as a claim too. */
+    private val DOWN = Regex("\\b(i've|i have) got .{1,40} down\\b")
+
+    private val NOT = Regex("\\b(not|never|no)\\b")
+
+    fun found(reply: String): Boolean = reply.replace('\u2019', '\'').split(Regex("(?<=[.!?])\\s+")).any { sentence ->
+        // "I have not added…" is the opposite of a claim.
+        !sentence.trim().endsWith("?") && sentence.lowercase().let { s ->
+            CLAIM.findAll(s).any { m -> !NOT.containsMatchIn(m.value) } || DOWN.containsMatchIn(s)
+        }
+    }
+}

@@ -22,4 +22,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "Meru"
 include(":app")
+// Meru Live: the optional voice companion. A separate app, so Meru keeps no internet access.
+include(":live")
 include(":baselineprofile")

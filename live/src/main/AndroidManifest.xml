@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Meru Live holds the internet access so that Meru never needs it. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- "To my ear": the screen goes dark against your face, like a phone call. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- A session keeps running from the widget, or with the screen off, in a microphone service. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The phone's calendar, only once the user allows it in Settings: read it, and add events to it. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <!-- Meru's voice door. Signature level: granted only when this app is signed with Meru's key. -->
+    <uses-permission android:name="com.chiraglabs.meru.permission.VOICE" />
+
+    <!-- Lets this app see Meru's voice door (Android 11+ hides other apps by default). -->
+    <queries>
+        <provider android:authorities="com.chiraglabs.sadhana.voice" />
+        <provider android:authorities="com.chiraglabs.sadhana.dev.voice" />
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/live_launcher"
+        android:label="@string/app_name"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity-alias
+            android:name=".WidgetEntry"
+            android:targetActivity=".MainActivity"
+            android:exported="false" />
+        <service android:name=".LiveService" android:exported="false"
+            android:foregroundServiceType="microphone|shortService" />
+        <receiver android:name=".LiveWidget" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/live_widget" />
+        </receiver>
+    </application>
+</manifest>

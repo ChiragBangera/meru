@@ -1,0 +1,441 @@
+package com.chiraglabs.meru.live
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import androidx.compose.runtime.*
+import kotlinx.coroutines.*
+import org.json.JSONObject
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+/**
+ * One per process (see [Live]): the app screen and the widget show the same session, and a
+ * foreground service keeps it running when the app isn't open. Only the existing Tools and
+ * MeruPort implementations perform writes.
+ */
+internal class LiveCall(context: Context) {
+    private val host = context.applicationContext
+    private val main = Handler(Looper.getMainLooper())
+    /** The app screen, while it's open: keep it awake during a session. */
+    var screen: ((Boolean) -> Unit)? = null
+    /** Started from the widget: leaving the app doesn't end it. */
+    var fromWidget = false
+        private set
+    /** Hold-to-talk: the mic sends only while the button is held. */
+    var holdMode by mutableStateOf(false)
+        private set
+    val prefs = host.getSharedPreferences("meru_live", 0)
+    var options by mutableStateOf(LiveSettings.load(prefs))
+    var chat by mutableStateOf(Conversation())
+    var typing by mutableStateOf(false)
+        private set
+    var muted by mutableStateOf(false)
+        private set
+    var active by mutableStateOf(false)
+        private set
+    var demo by mutableStateOf(false)
+        private set
+    var sending by mutableStateOf(false)
+        private set
+    var undoing by mutableStateOf(false)
+        private set
+    private val scope = MainScope()
+    private val fake = FakeMeru()
+    private var tools: Tools? = null
+    private var socket: LiveSession? = null
+    @Volatile private var audio: CallAudio? = null
+    @Volatile private var transmit = false
+    @Volatile private var generation = 0
+    private var lock: PowerManager.WakeLock? = null
+    private var job: Job? = null
+    private var queued: String? = null
+    private var ready = false
+    private var toolBusy by mutableStateOf(false)
+    private var quiet = QuietTimer(0)
+    private var goodbye = false
+    private var playing by mutableStateOf(false)
+
+    val configured get() = options.accepted && prefs.contains("sealed.key")
+    val canUndo get() = !sending && !undoing && !toolBusy && tools != null && chat.lastChange >= 0
+    val phase get() = when {
+        active && playing -> Phase.Speaking
+        muted && chat.phase == Phase.Listening -> Phase.Muted
+        else -> chat.phase
+    }
+    fun volume() = if (transmit) audio?.level ?: 0f else 0f
+
+    fun start(text: String? = null, widget: Boolean = false) {
+        if (active || undoing || !configured) return
+        fromWidget = widget
+        holdMode = false
+        val settings = options
+        val current = ++generation
+        // Dev builds keep each session's log on the phone (adb pull); release builds never log.
+        if (devBuild) TestLog.file = host.getExternalFilesDir(null)?.let { dir ->
+            java.io.File(dir, "live-" + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".log")
+        }
+        chat = Conversation().apply { phase = Phase.Connecting }
+        active = true
+        muted = false
+        demo = false
+        ready = false
+        goodbye = false
+        queued = text
+        sending = text != null
+        tools = null
+        quiet = QuietTimer(SystemClock.elapsedRealtime())
+        screen?.invoke(true)
+        job = scope.launch {
+            try {
+                val port = if (settings.pretend) fake else {
+                    val (real, why) = withContext(Dispatchers.IO) { RealMeru.find(host) }
+                    real ?: return@launch end(why)
+                }
+                val (key, tavily, instructions) = withContext(Dispatchers.IO) {
+                    Triple(LiveKeys.read(prefs, "key"), LiveKeys.read(prefs, "tavily"),
+                        Brain.instructions(settings.language, LocalDateTime.now(), ZoneId.systemDefault(), port) +
+                            (if (settings.pretend) "" else PhoneCalendar(host).brief().let { if (it.isEmpty()) "" else "\n$it" }))
+                }
+                if (key.isBlank()) return@launch end("Enter your Gemini key in Settings.")
+                val events = CallEvents(current)
+                lateinit var session: LiveSession
+                // The phone's calendar joins only with the real Meru, and only once allowed in Settings.
+                val calendar = if (settings.pretend) null else PhoneCalendar(host).takeIf { it.available() }
+                val engine = Tools(port, WebSearch(key, tavily), note = events::progress, heard = { session.heard() }, calendar = calendar)
+                tools = engine
+                session = LiveSession(
+                    key, settings.model, settings.voice, instructions, Brain.tools(real = !settings.pretend), false,
+                    { name, args ->
+                        synchronized(engine) {
+                            if (generation != current) JSONObject().put("error", "session ended")
+                            else {
+                                events.working()
+                                engine.run(name, args)
+                            }
+                        }
+                    },
+                    { if (current == generation) audio else null }, events, settings.waitMs,
+                    isWrite = { name, result -> name in Brain.WRITES && result.optBoolean("ok") },
+                    claimCheck = settings.language == "English", latinOnly = settings.language == "English",
+                )
+                socket = session
+                if (!typing && !openAudio()) return@launch end("Microphone unavailable. You can still type.")
+                session.start()
+                while (isActive && active) {
+                    delay(125)
+                    playing = audio?.speaking == true
+                    if (!playing && goodbye) { end(); break }
+                    if (quiet.expired(SystemClock.elapsedRealtime(), if (transmit) audio?.lastVoiceAt ?: 0L else 0L,
+                            playing || toolBusy || undoing)) {
+                        end(if (ready) null else "Couldn’t connect. Check your network and try again.")
+                        break
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                end("Couldn’t start Meru Live. Check your keys and audio settings.")
+            }
+        }
+    }
+
+    private inner class CallEvents(private val id: Int) : LiveEvents {
+        private fun post(block: () -> Unit) {
+            main.post {
+                if (generation == id && active) {
+                    quiet.touch(SystemClock.elapsedRealtime())
+                    block()
+                }
+            }
+        }
+        override fun status(text: String) = post {
+            when {
+                text.startsWith("Connecting") || text.startsWith("Reconnecting") -> { ready = false; chat.phase = Phase.Connecting }
+                text.contains("cut in") -> { chat.phase = Phase.Listening; sending = false }
+                text == "Speaking" -> chat.phase = Phase.Speaking
+            }
+        }
+        override fun ready() = post {
+            ready = true
+            chat.phase = Phase.Listening
+            queued?.let { queued = null; send(it) }
+        }
+        override fun you(text: String, newTurn: Boolean) = post { chat.speech(true, text, newTurn) }
+        override fun gemini(text: String, newTurn: Boolean) = post { chat.speech(false, text, newTurn) }
+        override fun geminiCut(heard: String) = post { chat.cut(heard) }
+        override fun latency(fromLastWordMs: Long?, fromServerEndMs: Long?) = Unit
+        override fun tokens(total: Int) = Unit
+        override fun processed(total: Long) = post { chat.tokens = total }
+        override fun searched(queries: String) = progress(queries)
+        fun progress(message: String) = post {
+            chat.phase = Phase.Working
+            chat.caption = if ("reading:" in message) "Reading " + message.substringAfter("://").substringBefore("/")
+                else "Looking up " + message.substringAfter("searching: ")
+        }
+        fun working() = post { toolBusy = true; chat.phase = Phase.Working }
+        override fun tool(name: String, args: JSONObject, result: JSONObject) = post {
+            toolBusy = false
+            chat.result(name, result)
+            if (result.has("error") && name in Brain.WRITES) chat.error = result.optString("error").take(200)
+            else if (result.optBoolean("ok")) chat.error = null
+        }
+        override fun claimCaught(reply: String) = post {
+            chat.phase = Phase.Working
+            chat.caption = "Checking what was saved…"
+        }
+        override fun idle(reply: String) = post {
+            sending = false
+            chat.finishReply(reply)
+            goodbye = socket?.heard()?.lastOrNull()?.trim()?.trimEnd('.', '!')?.lowercase() in
+                setOf("bye", "goodbye", "bye meru", "goodbye meru")
+        }
+        override fun ended(reason: String) = post {
+            end(if (reason.contains("1000")) null else "Connection ended. Check your network, key and model.")
+        }
+    }
+
+    fun composing() {
+        quiet.touch(SystemClock.elapsedRealtime())
+    }
+
+    fun sendText(text: String) {
+        val words = text.trim()
+        if (words.isEmpty() || sending || undoing || demo) return
+        if (!active) start(words)
+        else if (ready) send(words)
+        else { queued = words; sending = true }
+    }
+
+    private fun send(words: String) {
+        quiet.touch(SystemClock.elapsedRealtime())
+        if (audio?.speaking == true) socket?.localBargeIn()
+        chat.speech(true, words, true)
+        chat.phase = Phase.Working
+        chat.reminderChoice = false
+        sending = true
+        socket?.sendText(words)
+    }
+
+    fun undo() {
+        if (!canUndo) return
+        val engine = tools ?: return
+        quiet.touch(SystemClock.elapsedRealtime())
+        val target = chat.lastChange
+        val conversation = chat
+        undoing = true
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    synchronized(engine) {
+                        if (conversation.lastChange != target) null else engine.run("undo", JSONObject())
+                    }
+                }
+                if (result?.optBoolean("ok") == true) {
+                    conversation.result("undo", result)
+                    if (!active) updateWidget()
+                }
+                else conversation.error = "Couldn’t undo this change. Check Meru."
+            } catch (_: Exception) {
+                conversation.error = "Couldn’t reach Meru to undo."
+            } finally { undoing = false }
+        }
+    }
+
+    fun showTranscript() {
+        typing = true
+        closeAudio()
+    }
+
+    fun showVoice() {
+        typing = false
+        if (audio == null) muted = false
+        if (active && !demo && socket != null && audio == null && !openAudio()) {
+            typing = true
+            chat.error = "Microphone unavailable. You can still type."
+        }
+    }
+
+    fun toggleMute() {
+        quiet.touch(SystemClock.elapsedRealtime())
+        muted = !muted
+        transmit = !muted && audio != null
+        // A tap after holding switches to hands-free.
+        if (!muted) holdMode = false
+    }
+
+    /** The mic is held: start a session if none, and send the mic while it's held. */
+    fun holdStart() {
+        quiet.touch(SystemClock.elapsedRealtime())
+        if (!active) start()
+        if (!active) return
+        holdMode = true
+        muted = false
+        transmit = audio != null
+    }
+
+    /** Let go: stop sending, and tell Google the speech is over so Meru answers now. */
+    fun holdEnd() {
+        if (!holdMode) return
+        quiet.touch(SystemClock.elapsedRealtime())
+        muted = true
+        transmit = false
+        socket?.endAudio()
+    }
+
+    /** You are talking right now (heard in the last moment), for the widget's colour. */
+    fun hearingYou() = transmit && audio?.let { SystemClock.elapsedRealtime() - it.lastVoiceAt < 700 } == true
+
+    private fun openAudio(): Boolean {
+        if (host.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
+        val session = socket ?: return false
+        return runCatching {
+            val channel = CallAudio(host, { if (transmit) session.sendMic(it) },
+                { if (transmit) session.localBargeIn() }, options.route, options.boost)
+            audio = channel
+            channel.start()
+            transmit = !muted
+            proximity()
+            true
+        }.getOrElse { closeAudio(); false }
+    }
+
+    fun route(value: String) {
+        val am = host.getSystemService(AudioManager::class.java)
+        if (audio != null) {
+            val devices = am.availableCommunicationDevices
+            val preferred = when (value) {
+                "speaker" -> listOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+                "earpiece" -> listOf(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
+                else -> listOf(AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET,
+                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+            }
+            val target = preferred.firstNotNullOfOrNull { type -> devices.firstOrNull { it.type == type } }
+            if (target == null || !runCatching { am.setCommunicationDevice(target) }.getOrDefault(false)) {
+                chat.error = "That audio output is unavailable."
+                return
+            }
+        }
+        options = options.copy(route = value).also { it.save(prefs) }
+        proximity()
+    }
+
+    private fun proximity() {
+        lock?.let { if (it.isHeld) it.release() }
+        lock = null
+        if (audio != null && options.route == "earpiece") {
+            val pm = host.getSystemService(PowerManager::class.java)
+            val flag = PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK
+            if (pm.isWakeLockLevelSupported(flag)) lock = runCatching {
+                pm.newWakeLock(flag, "meru:ear").apply { acquire(30 * 60 * 1000L) }
+            }.getOrNull()
+        }
+    }
+
+    private fun closeAudio() {
+        transmit = false
+        playing = false
+        val old = audio
+        audio = null
+        proximity()
+        old?.stop()
+    }
+
+    private fun updateWidget() {
+        if (!demo && !options.pretend) {
+            val count = chat.saved.size
+            scope.launch(Dispatchers.IO) { runCatching { LiveWidget.updateCount(host.applicationContext, count) } }
+        }
+    }
+
+    fun reset() {
+        end()
+        demo = false
+        tools = null
+        chat = Conversation()
+    }
+
+    /** Local walkthrough. Never creates a socket, touches real data or requests the mic. */
+    fun preview() {
+        if (active || undoing) return
+        demo = true
+        ready = false
+        active = true
+        typing = false
+        chat = Conversation()
+        val desk = FakeMeru()
+        val engine = Tools(desk, null)
+        tools = engine
+        job = scope.launch {
+            chat.speech(true, "I just drank two glasses of water", true)
+            delay(3600)
+            chat.phase = Phase.Working
+            delay(1000)
+            val result = engine.run("add_count", JSONObject().put("habit", "h2").put("said", "water").put("amount", 2))
+            chat.result("add_count", result)
+            val water = desk.snapshot().habits.first { it.id == "h2" }
+            val left = FakeMeru.num(water.target - water.amount)
+            chat.speech(false, if (result.optBoolean("ok")) "Logged. $left more glasses to go." else "Nothing changed.", true)
+            delay(4100)
+            chat.speech(true, "Add tomorrow’s running club meet.", true)
+            delay(2500)
+            chat.phase = Phase.Working
+            delay(1100)
+            val event = JSONObject().put("title", "Running club").put("date", java.time.LocalDate.now().plusDays(1).toString())
+            val args = JSONObject().put("events", org.json.JSONArray().put(event))
+            chat.result("add_events", engine.run("add_events", args))
+            val question = "There’s no start time. Add it to Meru anyway?"
+            chat.speech(false, question, true)
+            chat.finishReply(question)
+            demoEvent = args
+        }
+    }
+
+    private var demoEvent: JSONObject? = null
+
+    fun answerReminder(time: String?) {
+        val reply = when (time) {
+            null -> "Don’t add it."
+            "none" -> "Add without start times and with no reminder."
+            else -> "Add without start times and remind me at $time on the day."
+        }
+        if (!demo) { sendText(reply); return }
+        val args = demoEvent ?: return
+        demoEvent = null
+        chat.speech(true, reply, true)
+        chat.reminderChoice = false
+        val answer = if (time == null) "No events added." else {
+            val result = tools!!.run("add_events", args.put("remind_at", time).put("without_times_ok", true))
+            chat.result("add_events", result)
+            result.optString("say", "No events added.")
+        }
+        chat.speech(false, if (answer.startsWith("Added")) "Added for tomorrow." else answer, true)
+        job = scope.launch { delay(3200); end() }
+    }
+
+    fun end(error: String? = null) {
+        if (!active) return
+        generation++
+        job?.cancel()
+        job = null
+        active = false
+        muted = false
+        sending = false
+        toolBusy = false
+        queued = null
+        socket?.stop()
+        socket = null
+        closeAudio()
+        if (ready) updateWidget()
+        chat.end()
+        chat.error = error
+        screen?.invoke(false)
+    }
+}
