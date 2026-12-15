@@ -1,0 +1,89 @@
+package com.chiraglabs.meru.live
+
+import androidx.compose.runtime.*
+import org.json.JSONObject
+
+internal enum class Phase(val label: String) {
+    Ready("Meru Live"), Connecting("Connecting…"), Listening("Listening"), Working("Working"),
+    Speaking("Speaking"), Asking("Your turn"), Muted("Mic muted"), Done("Session ended")
+}
+
+internal data class Turn(val user: Boolean, val text: String, val change: Boolean = false, val undone: Boolean = false)
+
+/** Presentation only. The action return value is authoritative, including a successful no-op. */
+internal class Conversation {
+    var phase by mutableStateOf(Phase.Ready)
+    var caption by mutableStateOf("")
+    var tokens by mutableLongStateOf(0L)
+    var reminderChoice by mutableStateOf(false)
+    var question by mutableStateOf(false)
+    val turns = mutableStateListOf<Turn>()
+    val saved get() = turns.filter { it.change && !it.undone }
+    val lastChange get() = turns.indexOfLast { it.change && !it.undone }
+    var receiptVisible by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+
+    fun speech(user: Boolean, words: String, fresh: Boolean) {
+        if (fresh && user) {
+            question = false
+            receiptVisible = false
+            error = null
+        }
+        val last = turns.lastOrNull()
+        if (!fresh && last != null && last.user == user && !last.change) {
+            turns[turns.lastIndex] = last.copy(text = last.text + words)
+        } else turns.add(Turn(user, words.trimStart()))
+        caption = turns.last().text
+        phase = if (user) Phase.Listening else Phase.Speaking
+    }
+
+    fun cut(heard: String) {
+        val index = turns.indexOfLast { !it.user && !it.change }
+        if (index >= 0) turns[index] = turns[index].copy(text = heard.trim() + " —")
+        phase = Phase.Listening
+        caption = ""
+        question = false
+    }
+
+    fun result(name: String, result: JSONObject) {
+        if (name == "add_events") reminderChoice = result.optBoolean("needs_answer")
+        if (!result.optBoolean("ok") || name !in Brain.WRITES) return
+        val text = result.optString("say").trim()
+        if (name == "undo") {
+            val i = lastChange
+            if (i >= 0) turns[i] = turns[i].copy(undone = true)
+            receiptVisible = false
+            caption = text
+            return
+        }
+        if (text.isEmpty() || text.contains("nothing changed", ignoreCase = true)) return
+        val problems = result.optJSONArray("problems")
+        val detail = if (problems == null || problems.length() == 0) text else
+            text + "\n" + (0 until problems.length()).joinToString("\n") { problems.optString(it) }
+        turns.add(Turn(false, detail, change = true))
+        receiptVisible = true
+    }
+
+    fun finishReply(reply: String) {
+        question = reminderChoice || reply.trimEnd().endsWith('?') || reply.trimEnd().endsWith('？')
+        if (reply.isNotBlank()) caption = reply
+        phase = if (question) Phase.Asking else Phase.Listening
+    }
+
+    fun end() {
+        phase = Phase.Done
+        question = false
+        reminderChoice = false
+        caption = ""
+    }
+}
+
+internal class QuietTimer(start: Long) {
+    private var last = start
+    fun touch(now: Long) { last = maxOf(last, now) }
+    fun expired(now: Long, lastVoice: Long, busy: Boolean): Boolean {
+        touch(lastVoice)
+        if (busy) touch(now)
+        return now - last >= 30_000
+    }
+}

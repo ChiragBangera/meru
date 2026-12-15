@@ -48,12 +48,15 @@ def add(title, due=None, all_day=False, priority=1, pinned=False, notes="", tag=
         return None
     now = midnight(TODAY - timedelta(days=7))
     # Room v23 (Meru 0.2): a task with its reminder off starts Quiet.
-    has_nudge = "nudge" in [r[1] for r in c.execute("PRAGMA table_info(tasks)")]
+    cols = [r[1] for r in c.execute("PRAGMA table_info(tasks)")]
+    has_nudge = "nudge" in cols
+    # Room v24 (Meru 0.6): lists that never close; seeded tasks are ordinary ones.
+    has_never_ends = "neverEnds" in cols
     c.execute(
         "INSERT INTO tasks(title, notes, dueAt, allDay, priority, done, sortOrder, createdAt, updatedAt, completedAt,"
         " checklistJson, isPinned, reminderEnabled, stage, durationMinutes, recurrence, recurAfterDays"
-        + (", nudge" if has_nudge else "") + ")"
-        " VALUES (?,?,?,?,?,?,0,?,?,?,?,?,?,?,NULL,?,?" + (",?" if has_nudge else "") + ")",
+        + (", nudge" if has_nudge else "") + (", neverEnds" if has_never_ends else "") + ")"
+        " VALUES (?,?,?,?,?,?,0,?,?,?,?,?,?,?,NULL,?,?" + (",?" if has_nudge else "") + (",0" if has_never_ends else "") + ")",
         (title, notes, due, int(all_day), priority, int(done_at is not None), now, done_at or now, done_at,
          checklist(items) if items else "[]", int(pinned), int(remind), 3 if done_at else stage, rule, after)
         + ((1 if remind else 0,) if has_nudge else ()),

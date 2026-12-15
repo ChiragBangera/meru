@@ -52,8 +52,8 @@ android {
         // Android 12 and up only (17 Nov 2026): older phones keep the version they have.
         minSdk = 31
         targetSdk = 36
-        versionCode = 25
-        versionName = "0.6.2"
+        versionCode = 26
+        versionName = "0.7.0"
         // The dev app's own tools (Meru's test clock and trace), debuggable or not.
         buildConfigField("boolean", "DEV", "false")
     }

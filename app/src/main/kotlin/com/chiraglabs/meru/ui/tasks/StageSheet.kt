@@ -77,7 +77,7 @@ fun StageSheet(
         ) {
             Text(
                 if (isNew) {
-                    "A new column on Your stages, just before Done. Tap a card to move it on, or hold and drag it here."
+                    "A new column on Your stages, just before Done. Hold and drag a card here."
                 } else if (stage.id == STAGE_DONE) {
                     "Moving a card here completes the task. Done is always the last column."
                 } else {

@@ -1,3 +1,2 @@
-• The Tasks widget shows a red overdue count when only overdue tasks are due.
-• A pinned Task widget keeps its due-date label current when the date changes.
-• Checklist items can be edited from Tasks, Edit task, and the pinned Task widget.
+• New: Meru Live, a free companion app. Talk to it to tick habits, log counts and minutes, and add tasks. Find it in Settings → Meru Live. It goes online with your own Google key; Meru itself stays offline.
+• Board view: a tap on a card opens it. Only a drag moves it.

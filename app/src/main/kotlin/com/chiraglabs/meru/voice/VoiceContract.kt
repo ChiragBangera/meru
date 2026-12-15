@@ -1,0 +1,47 @@
+package com.chiraglabs.meru.voice
+
+/**
+ * The connection between Meru and Meru Live, its optional voice companion. Meru Live holds
+ * the internet access; Meru keeps none. Meru Live calls Meru's [VoiceProvider] with
+ * `ContentResolver.call(authority, action, argsJson, extras)` and gets back JSON.
+ *
+ * Only Meru Live may call it ([PERMISSION]; Android checks the caller's signing certificate).
+ * Keep this file in step with Meru Live's copy.
+ */
+object VoiceContract {
+    /**
+     * Granted by Android only to an app signed with Meru's own key, or with the one other
+     * certificate Meru names (the key that signs the Meru Live APK): see the manifest.
+     */
+    const val PERMISSION = "com.chiraglabs.meru.permission.VOICE"
+
+    /** Meru's provider authority is its application id + this (".voice"). */
+    const val AUTHORITY_SUFFIX = ".voice"
+
+    /** Bundle key of the answer: a JSON object as text. */
+    const val RESULT = "json"
+
+    /** Bundle key of what the user actually said lately (newest last), for the checks that need their own words. */
+    const val HEARD = "heard"
+
+    /** Version of this contract; bump when an action's meaning changes. */
+    const val VERSION = 1
+
+    const val BRIEF = "brief"
+    const val GET_TODAY = "get_today"
+    /** How habits went over the last 7 days, 30 days or this year: the Effort page's numbers. */
+    const val GET_STATS = "get_stats"
+    const val FIND = "find"
+    const val CHECK_HABIT = "check_habit"
+    const val ADD_COUNT = "add_count"
+    const val LOG_MINUTES = "log_minutes"
+    const val TICK_STEP = "tick_step"
+    const val ADD_HABIT = "add_habit"
+    const val UPDATE_HABIT = "update_habit"
+    const val ADD_TASK = "add_task"
+    const val UPDATE_TASK = "update_task"
+    const val COMPLETE_TASK = "complete_task"
+    const val TICK_CHECKLIST_ITEM = "tick_checklist_item"
+    const val UNDO = "undo"
+    const val VERSION_CALL = "version"
+}

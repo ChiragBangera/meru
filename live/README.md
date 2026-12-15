@@ -1,0 +1,166 @@
+# Meru Live
+
+Meru Live is the voice companion to [Meru](../README.md). You talk (or type), and it
+makes the change in Meru: ticks a habit, logs a count or minutes, adds a task, puts an
+event on your calendar, or tells you how your week went.
+
+It is a separate app on purpose. Meru has no internet permission and keeps it. Meru Live
+is the only part that goes online, only during a session you start, and only with your
+own API key.
+
+## Get it
+
+Meru Live is published here, not on Google Play. You need
+[Meru](https://play.google.com/store/apps/details?id=com.chiraglabs.sadhana) 0.7.0 or
+later first.
+
+1. Download `MeruLive-<version>.apk` from the
+   [latest release](https://github.com/ChiragBangera/meru/releases/latest).
+2. Open it. Android asks once to allow installs from your browser.
+3. Open Meru Live and follow Setup below.
+
+Each release lists the APK's SHA-256 and its signing certificate
+(`0e:a3:51:31:09:7b:ac:98:5f:a5:81:21:0a:16:5d:25:79:69:1d:87:28:2e:2a:59:0b:f8:27:d0:37:2d:6e:ac`).
+Meru only lets in an app signed with that certificate, so a modified copy simply won't
+connect. To check a download yourself: `apksigner verify --print-certs MeruLive-<version>.apk`.
+
+Updates are published the same way; install the new APK over the old one.
+
+## What it does
+
+- **Habits**: "I drank two glasses of water", "did 20 minutes of reading", "done with
+  the journal step". The change lands on the habit you named, never a similar one.
+- **Tasks**: "remind me to call the plumber tomorrow at 10", "got the milk" (ticks that
+  checklist item, not the whole shopping task), "the report is done".
+- **Events**: "add this season's race weekends". It looks them up, keeps only dates it
+  found written in a source, and asks before adding anything without a start time.
+  Events go to Meru as tasks, or to your phone's calendar once you allow it.
+- **How it went**: "how was my week?", "how much did I read this month?". The answers
+  come from the same calculation as Meru's Effort page, so the numbers match.
+- **Undo**: every saved change shows on screen with Undo, newest first.
+
+## Using it
+
+- **The mic**: tap for a hands-free conversation (tap again to mute). Or press and hold,
+  talk, and let go: Meru answers straight away and the mic stays off between holds.
+- **The widget**: one tap starts a session without opening the app; tap again to end.
+  The ring moves and changes colour with the session: amber while it listens, cream
+  while you talk, gold while it speaks, violet when it asks you something, green when
+  done. A home-screen widget only receives taps (the launcher keeps long presses), so
+  hold-to-talk lives in the app.
+- **Where you hear it**: automatic (headphones first, then speaker), speaker, or "to my
+  ear" like a phone call, with the screen blanking against your face.
+- **Typing**: the keyboard button opens the transcript; type instead of talking.
+- **Ending**: tap End, or stop talking: a session closes itself after 30 seconds of
+  quiet, so it never sits there using your quota.
+- **Try offline demo**: a walkthrough with sample data. No key, no microphone, no network.
+
+A session runs in a foreground service with a small notification and an End button. That
+is what keeps it going from the widget or with the screen off (Android 17 silences
+background audio without one).
+
+## Setup
+
+1. Install or update Meru (0.7.0 or later) first, then Meru Live.
+2. In Meru Live, open Settings (a red dot marks it until this is done).
+3. Paste a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey).
+   Optionally add a [Tavily](https://app.tavily.com) key for better web search; without
+   one, lookups use Wikipedia.
+4. Optionally allow the phone calendar.
+
+You can also reach Meru Live from Meru: Settings → Meru Live.
+
+## How it connects to Meru
+
+Meru exposes one door for Meru Live: a content provider that accepts `call()` and nothing
+else (no tables to query). It is guarded by a permission that Android grants only to
+apps signed with Meru's own key, or with the one certificate Meru names: the key that
+signs the Meru Live APK (Android 12's `knownSigner`, listed in
+`app/src/main/res/values/voice_certs.xml`). Every other app is refused. Meru checks that
+permission on every call, because Android doesn't apply a provider's permission to
+`call()` by itself.
+
+Meru Live checks the other side before it sends anything: the app answering must have
+Meru's package name and Meru's signature (Google's Play signature for Meru, or the same
+key as Meru Live for a dev pair). So a look-alike app can't receive what you say.
+
+The door carries actions, not raw data: "add 2 to this habit", "read today", "how did
+the last 7 days go". Meru does the work with its own code and answers in a few words.
+
+No key is in this repository. Meru on Play is signed by Google; the Meru Live key stays
+with the developer. Publishing the certificates above is safe: a certificate says who
+signed an app, it can't be used to sign one. If you build the apps yourself, sign both
+with the same key of your own (or add your Meru Live certificate to Meru's list), or
+Meru won't let your Meru Live in.
+
+## The checks
+
+The model decides what to do; the app checks it before anything is saved. These checks
+are code, not prompt wording, and each one comes from a real mistake seen in testing:
+
+- The words you used must match the habit or task being changed.
+- A new habit needs you to have asked for one, and a target number you actually said.
+- A step goes to the step; a named checklist item is ticked rather than the whole task.
+- Times that have already passed are refused, and no reminder time is ever assumed.
+- Looked-up dates are kept only when the date is written in the source.
+- Lists from a lookup are added by reference, so the model can't retype or invent rows.
+- A reply that claims a change no action made is caught and corrected.
+
+The instructions given to the model describe behaviour only: no example topics, no
+named websites, nothing from the tests.
+
+## Your data and keys
+
+During a session, Meru Live sends your voice or text, a short summary of your day, the
+results of its actions and, if allowed, your calendar's next 7 days to Google's Gemini
+API under your key. Lookups send search terms to Tavily or Wikipedia. Your keys are
+encrypted with Android Keystore and leave the phone only to the service they belong to.
+The conversation is held in memory for the session and not saved. There are no
+accounts, analytics or servers of ours. Full policy: [docs/PRIVACY.md](../docs/PRIVACY.md).
+
+Gemini Live re-reads the whole conversation on every reply, so long sessions cost more
+than several short ones. More options shows the tokens the current session has used.
+
+## Build and test
+
+JDK 21 and the Android SDK from the parent project. From the repository root:
+
+```sh
+./gradlew :live:testFastUnitTest :app:testDebugUnitTest --tests 'com.chiraglabs.meru.voice.*'
+./gradlew :app:assembleDebug :live:assembleFast
+adb install -r app/build/outputs/apk/debug/app-debug.apk    # Meru (dev), first
+adb install -r live/build/outputs/apk/fast/live-fast.apk    # Meru Live (dev)
+```
+
+Install Meru first so its permission exists when Meru Live asks for it. The dev builds
+of both are signed with your local debug key, so they pair with each other.
+
+- **Unit tests** cover the checks above, routing between Meru, the calendar and undo,
+  and the conversation state, against a pretend Meru.
+- **Evals** (dev builds: More options → Developer checks) run 20 typed conversations
+  through the real model and check what was actually saved. They use your key.
+- Neither covers audio: before a release, try every output, interrupting, the earpiece,
+  denying the mic, leaving the app mid-session and a dropped connection on a real phone.
+
+Dev builds can log sessions to a file on the phone for debugging; release builds log
+nothing.
+
+## Code map
+
+| File | What it is |
+| --- | --- |
+| `Brain.kt` | The instructions, the actions the model can call, and `Tools`, which runs them and applies the checks. Used by the phone and the evals alike. |
+| `LiveSession.kt` | The Gemini Live connection: audio in and out, interruptions, the claim and language checks. |
+| `MeruPort.kt` | The door into Meru, and finding the right Meru. |
+| `FakeMeru.kt` | A pretend Meru for tests and evals; also checks events before they're saved. |
+| `PhoneCalendar.kt` | The phone's calendar through `CalendarContract`. |
+| `WebSearch.kt`, `Grounding.kt` | Lookups, and keeping only dates the source actually states. |
+| `LiveCall.kt`, `Live.kt`, `LiveService.kt` | The session: one per process, held by a foreground service. |
+| `VoiceScreen.kt`, `VoiceRing.kt`, `HoldMic.kt`, `SettingsPanel.kt` | The screens, the animated ring and the mic. |
+| `LiveWidget.kt` | The home-screen widget and its animated frames. |
+| `Audio.kt`, `Haptics.kt` | Microphone, playback and echo handling; what you feel. |
+
+## License
+
+Part of Meru, under the [GNU General Public License v3.0](../LICENSE). The bundled
+Manrope font is under the [SIL Open Font License](../licenses/fonts/Manrope-OFL.txt).

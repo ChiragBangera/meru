@@ -253,13 +253,8 @@ fun TasksScreen(
                     is24 = is24,
                     scroll = boardScroll,
                     onMode = { vm.setBoardMode(it) },
-                    onTap = { row ->
-                        if (boardMode == com.chiraglabs.meru.settings.TaskBoardMode.STAGES) {
-                            moveToStage(row, TaskBoard.nextStage(row, stages))
-                        } else {
-                            editingId = row.task.id
-                        }
-                    },
+                    // A tap opens the task in every mode; only a drag moves it.
+                    onTap = { row -> editingId = row.task.id },
                     onDrop = { row, col ->
                         when (val t = col.target) {
                             is BoardTarget.Stage -> moveToStage(row, t.id)

@@ -28,14 +28,40 @@ go to a file you keep.
 - **Backup**: export and restore to a file, and automatic copies to a folder
   you pick.
 
+## Meru Live (optional)
+
+Meru Live is a separate companion app you talk to: "I drank two glasses of
+water", "remind me to call the plumber tomorrow at 10", "how was my week?". It
+makes the change in Meru, or answers from the same numbers as the Effort page.
+
+It is separate so that Meru never needs the internet. Meru Live goes online
+only during a session you start, with your own Gemini API key; there are no
+accounts or servers of ours. Meru lets it in through a single door that Android
+opens only to Meru Live, recognised by its signing certificate. Meru Live is
+published as an APK on this repository's
+[releases](https://github.com/ChiragBangera/meru/releases/latest), not on Play;
+Meru links to it from Settings → Meru Live. Details, and how it is kept safe:
+[live/README.md](live/README.md).
+Privacy policy for both apps: [docs/PRIVACY.md](docs/PRIVACY.md).
+
+## Repository
+
+| Folder | What's there |
+| --- | --- |
+| `app/` | Meru |
+| `live/` | Meru Live |
+| `baselineprofile/` | Startup profile and benchmarks |
+| `scripts/` | Sample data for the dev app |
+| `docs/` | Privacy policy |
+
 ## Build
 
 Requirements: JDK 17 or newer and the Android SDK (compileSdk 36). Meru runs on
 Android 12 (API 31) and later.
 
 ```sh
-./gradlew assembleDebug        # the dev app (".dev" id), installs beside a Play copy
-./gradlew testDebugUnitTest    # unit, Robolectric and Room migration tests
+./gradlew :app:assembleDebug       # the dev app (".dev" id), installs beside a Play copy
+./gradlew :app:testDebugUnitTest   # unit, Robolectric and Room migration tests
 ```
 
 A release build needs your own signing key: put `keyAlias`, `keyPassword` and
@@ -45,7 +71,9 @@ them the release build is unsigned. Publishing to Play (the `play { }` block)
 needs a `play-service-account.json` of your own; it is never needed to build.
 
 If you publish your own build, please change `applicationId` in
-`app/build.gradle.kts` and use your own name and icon (see Name and icon below).
+`app/build.gradle.kts` (and `live/build.gradle.kts`) and use your own name and
+icon (see Name and icon below). Meru and Meru Live only pair when both are
+signed with the same key.
 
 Dev data: `scripts/seed_dev_*.py` fill the dev app's database with sample
 habits and tasks; each script's header says how to run it.
@@ -63,7 +91,8 @@ habits and tasks; each script's header says how to run it.
 Kotlin, Jetpack Compose (Material 3), Room (database v24, schemas in
 `app/schemas/`, every migration kept and tested from v15), DataStore and
 WorkManager. Widgets are plain RemoteViews. The code lives in
-`com.chiraglabs.meru`.
+`com.chiraglabs.meru`; Meru Live's in `com.chiraglabs.meru.live`, and Meru's
+side of the connection in `com.chiraglabs.meru.voice`.
 
 ## License
 

@@ -1,0 +1,15 @@
+<resources>
+    <color name="live_ink">#100E0C</color>
+    <string name="type_short">Type</string>
+    <string name="type_prompt">Type instead</string>
+    <string name="summary_empty">Tap to talk</string>
+    <string name="last_session">Last session</string>
+    <plurals name="saved_changes">
+        <item quantity="one">%d change saved</item>
+        <item quantity="other">%d changes saved</item>
+    </plurals>
+    <string name="app_name">Meru Live</string>
+    <string name="widget_description">Talk to Meru from your home screen. Tap to start, tap again to end.</string>
+    <string name="talk">Talk to Meru</string>
+    <string name="type">Type to Meru</string>
+</resources>

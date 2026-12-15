@@ -90,11 +90,7 @@ class TaskBoardTest {
     }
 
     @Test
-    fun `a tap moves a card on and Done goes back to the first stage`() {
-        assertEquals(1L, TaskBoard.nextStage(rows[3], DEFAULT_STAGES))
-        assertEquals(2L, TaskBoard.nextStage(rows[0], DEFAULT_STAGES))
-        assertEquals(STAGE_DONE, TaskBoard.nextStage(rows[9], DEFAULT_STAGES))
-        assertEquals(0L, TaskBoard.nextStage(rows[10], DEFAULT_STAGES))
+    fun `a task in a deleted stage sits in Next`() {
         // A task in a stage that was deleted sits in Next.
         val gone = row(12, "Orphan", stage = 7)
         assertEquals(listOf(4L, 5L, 6L, 7L, 8L, 12L, 9L), TaskBoard.columns(rows + gone, DEFAULT_STAGES, TaskBoardMode.STAGES, TaskListFilter(), TaskSortMode.DUE_DATE, today, zone)[0].cards.map { it.task.id })

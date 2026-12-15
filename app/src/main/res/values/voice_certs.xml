@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+    Who may use Meru's voice door (com.chiraglabs.meru.permission.VOICE), besides apps signed
+    with Meru's own key: the SHA-256 of the certificate that signs the Meru Live APK published
+    on GitHub. Meru on Play is signed by Google, so a matching signature alone can't cover an
+    APK released outside Play; Android 12's knownSigner names the one certificate it trusts.
+    Change this only together with Meru Live's release key.
+    -->
+    <string-array name="voice_known_certs" translatable="false">
+        <item>0ea35131097bac985fa581210a165d2579691d87282e2a590bf827d0372d6eac</item>
+    </string-array>
+</resources>
