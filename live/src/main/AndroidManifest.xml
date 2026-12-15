@@ -14,6 +14,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Updates itself from GitHub releases (it isn't on Play). Android asks the user first. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Lets Android skip "Do you want to update this app?" when Meru Live updates itself
+         (it must already be the app that installed itself). Without it, Android always asks. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Only to tell Wi-Fi from mobile data, so a 24 MB update isn't fetched on data unasked. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- The phone's calendar, only once the user allows it in Settings: read it, and add events to it. -->
