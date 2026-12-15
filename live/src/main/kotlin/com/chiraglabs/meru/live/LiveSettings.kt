@@ -79,7 +79,9 @@ internal data class LiveSettings(
         fun load(p: SharedPreferences) = LiveSettings(
             model = p.getString("model", null).orEmpty().ifBlank { "gemini-4-live" },
             voice = p.getString("voice", "Kore").orEmpty(),
-            language = p.getString("language", "English").orEmpty(),
+            // English only (16 Dec 2026): other languages broke the app's own checks, which read
+            // the user's words in English. A language saved by 0.1.0–0.1.2 is ignored.
+            language = "English",
             waitMs = p.getInt("wait", 1200), boost = p.getBoolean("boost", false),
             pretend = BuildConfig.BUILD_TYPE != "release" && p.getBoolean("pretend", false),
             accepted = p.getBoolean("accepted", false), route = p.getString("route", "auto").orEmpty(),

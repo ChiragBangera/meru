@@ -123,7 +123,7 @@ internal class LiveCall(context: Context) {
                     },
                     { if (current == generation) audio else null }, events, settings.waitMs,
                     isWrite = { name, result -> name in Brain.WRITES && result.optBoolean("ok") },
-                    claimCheck = settings.language == "English", latinOnly = settings.language == "English",
+                    claimCheck = true, latinOnly = true,
                 )
                 socket = session
                 if (!typing && !openAudio()) return@launch end("Microphone unavailable. You can still type.")
@@ -183,8 +183,9 @@ internal class LiveCall(context: Context) {
         override fun tool(name: String, args: JSONObject, result: JSONObject) = post {
             toolBusy = false
             chat.result(name, result)
-            if (result.has("error") && name in Brain.WRITES) chat.error = result.optString("error").take(200)
-            else if (result.optBoolean("ok")) chat.error = null
+            // An action's error is written for the model ("the user hasn't asked…"), which says what
+            // went wrong in plain words; showing it on screen confused people (16 Dec 2026).
+            if (result.optBoolean("ok")) chat.error = null
         }
         override fun claimCaught(reply: String) = post {
             chat.phase = Phase.Working
