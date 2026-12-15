@@ -1,0 +1,54 @@
+# Privacy policy: Meru and Meru Live
+
+Effective 16 December 2026. Meru and Meru Live are open source; the code that does
+everything described here is in this repository.
+
+## Meru
+
+Meru has no internet permission. Your habits, tasks, notes and settings stay on your
+phone. There are no accounts, no analytics, no ads and no servers of ours. Backups go to
+a file or folder you choose. Android's own device backup may copy app data to your Google
+account if you have that turned on in Android settings.
+
+If you install Meru Live, Meru lets it, and only it, read your day and make the changes
+you ask for. Android enforces this: it checks the signing certificate of the app asking.
+
+## Meru Live
+
+Meru Live is a separate, optional app that you talk or type to. It goes online, but only
+to the services below, and only during a session you start. We (the developers) receive
+nothing: there are no accounts, no analytics, no ads and no servers of ours.
+
+**Sent to Google (Gemini API), with your own API key, during a session:**
+- your voice (streamed while the microphone is on) or the text you type;
+- a short summary of your day in Meru (habits, tasks and their progress) and, if you
+  allowed it, the titles and times of your phone calendar's events for the next 7 days;
+- the results of what Meru Live does for you (for example "2 glasses of water logged");
+- when you ask it to look something up, short excerpts of the pages it reads.
+
+Google handles this data under its own terms for the Gemini API, which you accept when
+you create your key: <https://ai.google.dev/gemini-api/terms>.
+
+**Sent to Tavily (if you add a Tavily key) or Wikipedia:** the search terms for things
+you ask Meru Live to look up. Tavily's terms: <https://www.tavily.com/terms>.
+
+**Kept on your phone only:**
+- your API keys, encrypted with Android Keystore; they are sent only to the service they
+  belong to;
+- the conversation, which is kept in memory for the current session and not saved;
+- the number of changes saved in the last session, shown on the widget (no names or words).
+
+**Microphone:** used only during a session you start, from the app or its widget. A
+notification shows while a session runs, with a button to end it.
+
+**Phone calendar:** off until you allow it in Settings. Then Meru Live reads the next 7
+days and adds the events you ask for. Turn it off in Android's app settings at any time.
+
+**Your choices:** remove your keys in Meru Live's Settings, revoke permissions in
+Android settings, or uninstall the app. Nothing remains with us, because we never had it.
+
+Meru Live is not directed at children under 13.
+
+## Contact
+
+chiraglabscontact@gmail.com
