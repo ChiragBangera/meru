@@ -216,6 +216,10 @@ fun SettingsScreen(
             }
         }
 
+        // ── MERU LIVE ── (16 Dec 2026: the voice companion shouldn't be hidden.)
+        SectionLabel("Meru Live")
+        AppPanel { MeruLiveRow() }
+
         // ── YOUR DAY ──
         SectionLabel("Your day")
         AppPanel {

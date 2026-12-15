@@ -17,6 +17,15 @@
     <!-- Meru 0.4, optional: which app is in front, only while a bloom waits (Settings › Meru › Notice app switches). -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
+    <!-- Meru Live, the optional voice companion, may call Meru's voice door. Signature level:
+         only an app signed with Meru's own key ever gets it. Meru itself still has no internet. -->
+    <permission
+        android:name="com.chiraglabs.meru.permission.VOICE"
+        android:label="Talk to Meru"
+        android:description="@string/voice_permission_description"
+        android:protectionLevel="signature|knownSigner"
+        android:knownCerts="@array/voice_known_certs" />
+
     <!-- Meru 0.4: Tuck in these apps lists the apps you can open, and the home screen is a pause. -->
     <queries>
         <intent>
@@ -64,6 +73,13 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Meru Live's door: call() only, checked against the VOICE permission on every call. -->
+        <provider
+            android:name=".voice.VoiceProvider"
+            android:authorities="${applicationId}.voice"
+            android:exported="true"
+            android:permission="com.chiraglabs.meru.permission.VOICE" />
 
         <activity
             android:name=".MainActivity"
