@@ -144,6 +144,7 @@ internal fun VoiceScreen(call: LiveCall, talk: () -> Unit, panel: (Sheet) -> Uni
             }
             chat.error?.let { Text(it, color = Color(0xffffab9d), fontSize = 14.sp, textAlign = TextAlign.Center) }
             if (phase == Phase.Ready && !call.configured) TextButton(onClick = call::preview) { Text("Try offline demo") }
+            if (phase == Phase.Ready || done) UpdatePill()
         }
 
         Row(Modifier.padding(top = 36.dp, bottom = 40.dp).widthIn(max = 480.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(27.dp, Alignment.CenterHorizontally),
@@ -270,5 +271,20 @@ internal fun Transcript(call: LiveCall, talk: () -> Unit, settings: () -> Unit) 
                 else Round(LiveIcons.ArrowUpward, "Send", color = if (call.sending) Dim else Gold, tint = Ink, action = ::send)
             }
         }
+    }
+}
+
+/** A newer Meru Live from GitHub: get it, or install it once it's downloaded and checked. */
+@Composable
+private fun UpdatePill() {
+    val context = LocalContext.current
+    when (val s = Updater.state) {
+        is Updater.State.Available -> FilledTonalButton(onClick = { Updater.download(context, s.release) }) {
+            Text("Download update ${s.release.version} (${s.release.size / 1_000_000} MB)")
+        }
+        is Updater.State.Downloading -> Note("Downloading update ${s.release.version}… ${s.percent}%")
+        is Updater.State.Ready -> Button(onClick = { Updater.install(context) }) { Text("Update to ${s.release.version}") }
+        Updater.State.Installing -> Note("Installing the update…")
+        else -> Unit
     }
 }

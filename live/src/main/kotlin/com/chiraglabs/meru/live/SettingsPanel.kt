@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -32,7 +33,7 @@ internal fun SettingsPanel(call: LiveCall, start: Boolean, close: () -> Unit) {
             .onFailure { error = "Re-enter your keys to replace the unreadable copy." }
         ready = true
     }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().nestedScroll(KeepSheetStill).verticalScroll(rememberScrollState()).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Heading(if (call.configured) "Settings" else "Set up Meru Live")
         Note("Meru stays offline. During a session, Meru Live sends your voice or text, today’s summary and action results to Google. Web searches send search terms to Tavily or Wikipedia. Google reads relevant page excerpts.")
         if (devBuild) Note("Development build. Diagnostic tools can log conversation details on this device.")
@@ -118,4 +119,18 @@ private fun CalendarRow() {
             ask.launch(arrayOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR))
         }) { Text("Allow") }
     }
+}
+
+/**
+ * Settings scrolls inside a sheet that can also be dragged. A hard upward scroll past the end
+ * used to be handed on to the sheet, which tried to move and snapped back (jitter). Keep that
+ * leftover here; pulling down from the top still reaches the sheet, so it still closes.
+ */
+private val KeepSheetStill = object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+    override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset,
+        source: androidx.compose.ui.input.nestedscroll.NestedScrollSource) =
+        if (available.y < 0) available.copy(x = 0f) else androidx.compose.ui.geometry.Offset.Zero
+
+    override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity) =
+        if (available.y < 0) available.copy(x = 0f) else androidx.compose.ui.unit.Velocity.Zero
 }
