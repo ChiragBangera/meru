@@ -13,7 +13,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
-import java.util.Locale
 
 @Composable
 internal fun SettingsPanel(call: LiveCall, start: Boolean, close: () -> Unit) {
@@ -49,8 +48,6 @@ internal fun SettingsPanel(call: LiveCall, start: Boolean, close: () -> Unit) {
             label = { Text("Tavily key for web search (optional)") }, visualTransformation = PasswordVisualTransformation())
         TextButton(onClick = { browser.openUri("https://app.tavily.com") }) { Text("Get a free Tavily key (1,000 searches a month)") }
         CalendarRow()
-        Choices("I speak", options.language, (listOf("English", "Hindi", "Kannada") +
-            androidx.compose.ui.platform.LocalConfiguration.current.locales[0].getDisplayLanguage(Locale.ENGLISH)).distinct()) { options = options.copy(language = it) }
         Choices("Voice", options.voice, listOf("Kore", "Zephyr", "Puck", "Charon", "Aoede")) { options = options.copy(voice = it) }
         TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced settings" else "Advanced settings") }
         if (advanced) {

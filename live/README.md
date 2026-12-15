@@ -60,6 +60,9 @@ name, on this repository's releases only).
 - **Where you hear it**: automatic (headphones first, then speaker), speaker, or "to my
   ear" like a phone call, with the screen blanking against your face.
 - **Typing**: the keyboard button opens the transcript; type instead of talking.
+- **English only**: Meru Live listens and replies in English. If it hears another language,
+  it asks you to say it again in English. The checks that keep it honest read your words,
+  and they only understand English.
 - **Ending**: tap End, or stop talking: a session closes itself after 30 seconds of
   quiet, so it never sits there using your quota.
 - **Try offline demo**: a walkthrough with sample data. No key, no microphone, no network.
