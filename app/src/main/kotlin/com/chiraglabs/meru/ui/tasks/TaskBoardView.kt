@@ -91,8 +91,8 @@ internal fun boardDot(key: String): Color = when (key) {
 
 /**
  * The Board (TasksBoard board): Your stages · By date · By priority, the line
- * under them, then the columns in sunken wells. Tap a card on Your stages to
- * move it on; hold and drag any card to another column; hold and let go where
+ * under them, then the columns in sunken wells. Tap a card to open it; hold
+ * and drag any card to another column; hold and let go where
  * it is to open it.
  */
 @Composable
@@ -279,12 +279,6 @@ private fun BoardWell(
             )
         }
         column.cards.forEach { row ->
-            val next = if (mode == TaskBoardMode.STAGES) {
-                val id = TaskBoard.nextStage(row, stages)
-                stages.firstOrNull { it.id == id }?.name
-            } else {
-                null
-            }
             val lifted = drag.dragging?.task?.id == row.task.id
             Box(
                 Modifier
@@ -304,7 +298,7 @@ private fun BoardWell(
                     due = TaskBoard.cardDue(row, state.today, is24, TaskBoard.showsWaitingNote(mode, row, stages)),
                     level = Elevation.E1,
                     onClick = { onTap(row) },
-                    clickLabel = next?.let { "Move to $it" } ?: "Edit",
+                    clickLabel = "Edit",
                 )
             }
         }

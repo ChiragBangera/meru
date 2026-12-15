@@ -50,7 +50,7 @@ data class BoardColumn(
 object TaskBoard {
     /** The line under Your stages · By date · By priority. */
     fun modeNote(mode: TaskBoardMode): String = when (mode) {
-        TaskBoardMode.STAGES -> "Columns you name. Tap a card to move it on, or hold and drag it anywhere."
+        TaskBoardMode.STAGES -> "Columns you name. Tap a card to open it, or hold and drag it anywhere."
         TaskBoardMode.DATE -> "Columns by when it is due. Dragging a card changes its date."
         TaskBoardMode.PRIORITY -> "Columns by priority. Dragging a card changes its priority."
     }
@@ -111,13 +111,6 @@ object TaskBoard {
     /** By date: a task finished today sits in Today, whatever its date was. */
     private fun dateColumn(row: TaskUi, today: LocalDate, zone: ZoneId): DueBucket =
         if (row.task.done) DueBucket.TODAY else TaskList.bucket(row.task, today, zone)
-
-    /** Tap a card on Your stages: on to the next column; Done goes back to the first. */
-    fun nextStage(row: TaskUi, stages: List<StageEntity>): Long {
-        val order = Stages.ordered(stages)
-        val i = order.indexOfFirst { it.id == Stages.of(row.task, stages) }
-        return order[(i + 1).mod(order.size)].id
-    }
 
     /** True when dropping [row] on [column] would change nothing. */
     fun sameColumn(row: TaskUi, column: BoardColumn, stages: List<StageEntity>, today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Boolean =
