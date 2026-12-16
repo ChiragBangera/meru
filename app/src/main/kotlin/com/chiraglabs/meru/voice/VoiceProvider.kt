@@ -29,7 +29,8 @@ class VoiceProvider : ContentProvider() {
         if (ctx.checkCallingPermission(VoiceContract.PERMISSION) != PackageManager.PERMISSION_GRANTED) {
             throw SecurityException("Meru Live only")
         }
-        if (method == VoiceContract.VERSION_CALL) return answer(JSONObject().put("version", VoiceContract.VERSION))
+        if (method == VoiceContract.VERSION_CALL) return answer(JSONObject().put("version", VoiceContract.VERSION)
+            .put("actions", org.json.JSONArray(VoiceContract.ACTIONS)))
         val args = runCatching { JSONObject(arg ?: "{}") }.getOrElse { return answer(JSONObject().put("error", "arguments must be JSON")) }
         val heard = extras?.getStringArrayList(VoiceContract.HEARD).orEmpty()
         return answer(runBlocking { actions.call(method, args, heard) })

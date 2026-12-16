@@ -72,6 +72,7 @@ class FakeMeru(
     private val onChange: () -> Unit = {},
 ) : MeruPort {
     override val label = "pretend Meru"
+    override val actions = setOf("report")
 
     override fun call(name: String, args: JSONObject, heard: List<String>): JSONObject = call(name, args)
 
@@ -117,6 +118,7 @@ class FakeMeru(
     fun call(name: String, a: JSONObject): JSONObject = when (name) {
         "get_today" -> today()
         "get_stats" -> stats(a.optString("span"), a.optString("habit"))
+        "report" -> report(a)
         "find" -> find(a.optString("query"), a.optString("kind"))
         "check_habit" -> checkHabit(a.optString("habit"), a.optBoolean("done", true), a.optString("said"))
         "add_count" -> addCount(a.optString("habit"), a.optDouble("amount", 1.0), a.optString("said"))
@@ -134,6 +136,22 @@ class FakeMeru(
         "update_event" -> updateEvent(a)
         "undo" -> undoLast()
         else -> err("unknown tool $name")
+    }
+
+    /** Pretend history for report, shaped like Meru's answer (the real numbers come from Meru's Reports). */
+    private fun report(a: JSONObject): JSONObject = synchronized(lock) {
+        val measure = a.optString("measure")
+        if (measure !in listOf("times", "amount", "consistency", "streak", "days", "log", "tasks_done", "sessions", "plan")) return err("unknown measure")
+        val about = a.optString("about")
+        val hs = state.habits.filter { about.isBlank() || about == "habits" || about == "everything" || it.id == about || it.title.contains(about, true) }
+        if (hs.isEmpty() && measure != "tasks_done" && measure != "log") return JSONObject().put("ok", true).put("answer", JSONArray(listOf("Nothing in Meru is called \"$about\".")))
+        val lines = when (measure) {
+            "times" -> hs.map { "${it.title}: usually 13:20 (middle of 5 days), earliest 13:05, latest 13:45" }
+            "amount" -> hs.map { "${it.title}: ${num(it.target * 5)} ${it.unit.ifBlank { "times" }} on 5 days" }
+            "tasks_done" -> listOf("3 tasks finished: 2 on time, 1 late", "Open now: ${state.tasks.count { !it.done }}")
+            else -> hs.map { "${it.title}: kept 5 of 7 planned days, missed 2" }
+        }
+        JSONObject().put("ok", true).put("range", "Last 7 days").put("basis", "pretend data").put("answer", JSONArray(lines))
     }
 
     /** Pretend history: steady, so tests can count on it. Shaped like Meru's own answer. */

@@ -65,6 +65,7 @@ class VoiceActions(
                 VoiceContract.BRIEF -> JSONObject().put("brief", brief())
                 VoiceContract.GET_TODAY -> today()
                 VoiceContract.GET_STATS -> stats(args.optString("span"), args.optString("habit"))
+                VoiceContract.REPORT -> Reports(reportData(), now(), zone).run(args)
                 VoiceContract.FIND -> find(args.optString("query"))
                 VoiceContract.CHECK_HABIT -> checkHabit(args.optString("habit"), args.optBoolean("done", true), args.optString("said"))
                 VoiceContract.ADD_COUNT -> addCount(args.optString("habit"), args.optDouble("amount", 1.0), args.optString("said"))
@@ -83,6 +84,13 @@ class VoiceActions(
     }
 
     // ---------------------------------------------------------------- reading
+
+    /** Read once per question; the engine never sees the database itself. */
+    private suspend fun reportData() = ReportData(
+        habits = repo.allHabits.first(), completions = repo.completions.first(), sessions = repo.effortSessions.first(),
+        counts = repo.countEvents.first(), tasks = db.taskDao().observeAll().first(), taskDone = repo.taskCompletions.first(),
+        tags = repo.tags.first(), taskTags = repo.taskTagCrossRefs.first(), moments = repo.moments.first(), book = repo.planBook.first(),
+    )
 
     /**
      * How it went over a span, in the words the Effort page uses: built by [EffortModel], the

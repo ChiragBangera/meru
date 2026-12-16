@@ -111,7 +111,7 @@ internal class LiveCall(context: Context) {
                 val engine = Tools(port, WebSearch(key, tavily), note = events::progress, heard = { session.heard() }, calendar = calendar)
                 tools = engine
                 session = LiveSession(
-                    key, settings.model, settings.voice, instructions, Brain.tools(real = !settings.pretend), false,
+                    key, settings.model, settings.voice, instructions, Brain.tools(real = !settings.pretend, report = settings.pretend || "report" in port.actions), false,
                     { name, args ->
                         synchronized(engine) {
                             if (generation != current) JSONObject().put("error", "session ended")
@@ -123,7 +123,7 @@ internal class LiveCall(context: Context) {
                     },
                     { if (current == generation) audio else null }, events, settings.waitMs,
                     isWrite = { name, result -> name in Brain.WRITES && result.optBoolean("ok") },
-                    claimCheck = true, latinOnly = true,
+                    claimCheck = true, latinOnly = true, numberCheck = true,
                 )
                 socket = session
                 if (!typing && !openAudio()) return@launch end("Microphone unavailable. You can still type.")

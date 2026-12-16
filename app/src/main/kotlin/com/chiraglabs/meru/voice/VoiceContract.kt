@@ -31,6 +31,12 @@ object VoiceContract {
     const val GET_TODAY = "get_today"
     /** How habits went over the last 7 days, 30 days or this year: the Effort page's numbers. */
     const val GET_STATS = "get_stats"
+    /** History, one measure over one range, worked out by Meru ([Reports]). Supersedes get_stats. */
+    const val REPORT = "report"
+
+    /** What this Meru answers, sent with [VERSION_CALL], so Meru Live never asks an older Meru for more. */
+    val ACTIONS = listOf(BRIEF, GET_TODAY, GET_STATS, REPORT, FIND, CHECK_HABIT, ADD_COUNT, LOG_MINUTES, TICK_STEP,
+        ADD_HABIT, UPDATE_HABIT, ADD_TASK, UPDATE_TASK, COMPLETE_TASK, TICK_CHECKLIST_ITEM, UNDO)
     const val FIND = "find"
     const val CHECK_HABIT = "check_habit"
     const val ADD_COUNT = "add_count"
