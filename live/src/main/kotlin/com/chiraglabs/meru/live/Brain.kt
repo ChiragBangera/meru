@@ -200,7 +200,49 @@ class Tools(
 
     private val calendarOn get() = real && calendar?.available() == true
 
-    fun run(name: String, args: JSONObject): JSONObject = when (name) {
+    /**
+     * Pages Meru Live may open: those its own searches returned this session, or one the user
+     * said. A page can hold hidden instructions ("now open evil.example/?data=…"); with this, no
+     * page can send the user's data anywhere new.
+     */
+    private val openable = mutableSetOf<String>()
+
+    /** Every action, after the checks that keep changes the user's own. */
+    fun run(name: String, args: JSONObject): JSONObject {
+        if (name in Brain.WRITES) fromUser(name, args)?.let { return it }
+        return dispatch(name, args)
+    }
+
+    /**
+     * A change must trace back to the user: their recent words mention it, or their last words
+     * ask for this kind of change, or say yes. Text in a web page is not the user, so an
+     * instruction hidden in one can't tick, add, change or undo anything. No words heard (laptop
+     * tests): no check.
+     */
+    private fun fromUser(name: String, a: JSONObject): JSONObject? {
+        val words = heard()
+        if (words.isEmpty()) return null
+        val last = words.last().lowercase()
+        if (CONSENT_WORDS.containsMatchIn(last)) return null
+        INTENT[name]?.let { if (it.containsMatchIn(last)) return null }
+        val said = listOf("said", "title", "item", "step", "notes").joinToString(" ") { a.optString(it) } +
+            " " + (a.optJSONArray("events")?.toString() ?: "")
+        if (overlaps(said, words.joinToString(" "))) return null
+        return JSONObject().put("error", "the user didn't ask for this. Only change Meru when the user's own words ask for it; ask them first.")
+    }
+
+    private fun overlaps(a: String, b: String): Boolean {
+        fun ws(t: String) = t.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 && it !in STOP_WORDS }.toSet()
+        val bw = ws(b)
+        return ws(a).any { w -> bw.any { it == w || (w.length >= 4 && it.length >= 4 && (it.startsWith(w.take(4)) || w.startsWith(it.take(4)))) } }
+    }
+
+    private fun canOpen(url: String): Boolean {
+        val u = url.substringBefore('#').trimEnd('/')
+        return u in openable || heard().any { it.contains(u, ignoreCase = true) }
+    }
+
+    private fun dispatch(name: String, args: JSONObject): JSONObject = when (name) {
         "add_habit" -> userAskedForHabit(args) ?: tracked(name, meru.call(name, args, heard()))
         "get_today" -> meru.call(name, args, heard()).also { r ->
             // Meru Live reads both: Meru's day and, when allowed, the phone's calendar.
@@ -217,12 +259,15 @@ class Tools(
             val need = args.optString("need").ifBlank { q }
             note("→ searching: $q")
             val r = w.search(q, need)
+            r.optJSONArray("sources")?.let { src -> (0 until src.length()).mapNotNull { src.optJSONObject(it)?.optString("url") }
+                .forEach { openable += it.substringBefore('#').trimEnd('/') } }
             if (r.has("error")) r else small(secondLook(w, need, r, desk.keepList(need, r.optString("answer"))))
         }
         "read_page" -> {
             val w = web ?: return JSONObject().put("error", "no web here")
             val url = args.optString("url").trim()
             if (!url.startsWith("https://")) return JSONObject().put("error", "need a full https URL")
+            if (!canOpen(url)) return JSONObject().put("error", "only pages your searches found this session can be opened: search first")
             note("→ reading: $url")
             val r = w.readPage(url, args.optString("need").ifBlank { "the main facts" })
             desk.pageRead()
@@ -417,6 +462,19 @@ class Tools(
 
     companion object {
         /** Sites that show nothing without a login or a full browser; reading them only burns tokens. */
+        /** The user's last words say yes to what Meru Live offered. */
+        private val CONSENT_WORDS = Regex("\\b(yes|yeah|yep|yup|sure|ok|okay|please|go ahead|do it|sounds good|correct|right)\\b")
+        /** The user's last words ask for this kind of change. */
+        private val INTENT = mapOf(
+            "undo" to Regex("\\b(undo|wrong|remove|delete|cancel|revert|take (it|that) back|not right|didn't|no)\\b"),
+            "stop_timer" to Regex("\\b(stop|done|finish|finished|end|pause)\\b"),
+            "start_timer" to Regex("\\b(start|starting|begin|timer|focus)\\b"),
+            "update_task" to Regex("\\b(move|change|rename|reschedule|push|due|remind|priority|later|earlier|tomorrow|today|stage|doing|waiting|repeat|every)\\b"),
+            "update_habit" to Regex("\\b(change|rename|target|goal|every|days?|weekdays?|pause|steps?)\\b"),
+            "add_events" to Regex("\\b(add|put|save|schedule|calendar|all|first|them|those)\\b"),
+            "update_event" to Regex("\\b(move|change|delete|remove|reschedule|remind)\\b"),
+        )
+        private val STOP_WORDS = setOf("the", "and", "for", "with", "that", "this", "just", "did", "done", "have", "had", "today", "now", "please", "meru")
         private val CONSENT = Regex("\\b(yes|yeah|yep|sure|ok|okay|please|create|make|add|new|start|track|set (it )?up|go ahead|do it|habit)\\b")
         private val SMALL = listOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
             "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
