@@ -219,7 +219,7 @@ object ReminderPolicy {
             val date = java.time.Instant.ofEpochMilli(task.dueAt).atZone(zoneId).toLocalDate()
             date.atTime(9, 0).atZone(zoneId).toInstant().toEpochMilli()
         } else {
-            task.dueAt
+            task.dueAt - (task.remindBefore ?: 0).coerceIn(0, 24 * 60) * 60_000L
         }
     }
 

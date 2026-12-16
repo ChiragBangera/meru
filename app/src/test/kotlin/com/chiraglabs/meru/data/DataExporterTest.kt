@@ -169,6 +169,15 @@ class DataExporterTest {
     }
 
     @Test
+    fun `a reminder some minutes early survives a backup, and old backups keep at-the-time`() {
+        val early = TaskEntity(id = 3L, title = "Dentist", dueAt = 1_800_000_000_000L, reminderEnabled = true, remindBefore = 10)
+        val atTime = TaskEntity(id = 4L, title = "Call", dueAt = 1_800_000_000_000L, reminderEnabled = true)
+        val parsed = DataExporter.parseJson(DataExporter.toJson(ExportPayload(habits = emptyList(), sessions = emptyList(), tasks = listOf(early, atTime))))
+        assertEquals(10, parsed.tasks.first { it.id == 3L }.remindBefore)
+        assertEquals(null, parsed.tasks.first { it.id == 4L }.remindBefore)
+    }
+
+    @Test
     fun `csv export neutralizes formula-leading values`() {
         val task = TaskEntity(
             id = 1L,

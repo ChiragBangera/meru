@@ -133,7 +133,8 @@ class BrainTest {
         // About 4 characters a token: keep the fixed part near 2,500 tokens. Raised from 10,000 to 10,100
         // on 17 Dec 2026 for report (it replaced get_stats and answers every question about the past);
         // the pretend Meru's brief here also carries 38 characters a real session doesn't.
-        assertTrue("instructions ${instructions.length} + tools ${tools.length} chars", instructions.length + tools.length < 10_100)
+        // 10,200 since 17 Dec 2026: add_task and update_task take remind_before (default 10 minutes early).
+        assertTrue("instructions ${instructions.length} + tools ${tools.length} chars", instructions.length + tools.length < 10_200)
     }
 
     @Test fun everyEvalCaseHasAUniqueName() {

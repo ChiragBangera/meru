@@ -387,6 +387,7 @@ class VoiceActions(
             title = title, dueAt = dueAt, allDay = allDay, priority = priority(a.optString("priority"), 1),
             checklistJson = encodeChecklist(strings(a.optJSONArray("checklist")).map { ChecklistItem(it) }),
             notes = a.optString("notes").trim(), reminderEnabled = dueAt != null && !allDay,
+            remindBefore = if (dueAt != null && !allDay) before(a, dueAt, null) else null,
             createdAt = now(), updatedAt = now(),
         )
         val repeatWords = a.optString("repeat").trim()
@@ -399,7 +400,7 @@ class VoiceActions(
         val saved = db.taskDao().getById(id) ?: t
         val items = decodeChecklist(saved.checklistJson).size
         return ok(
-            "Added \"$title\", ${whenOf(saved)}" + (TaskRepeat.words(saved)?.let { ", repeats $it" } ?: "") +
+            "Added \"$title\", ${whenOf(saved)}" + (TaskRepeat.words(saved)?.let { ", repeats $it" } ?: "") + reminderWords(saved) +
                 (if (saved.priority != 1) ", ${priorityName(saved.priority)} priority" else "") + (if (items > 0) ", with $items checklist items" else "") + ".",
         ).put("id", "t$id")
     }
@@ -411,7 +412,14 @@ class VoiceActions(
         a.optString("title").trim().takeIf { it.isNotEmpty() && it != t.title }?.let { u = u.copy(title = it); changed += "renamed to \"$it\"" }
         if (a.has("due_date") || a.has("due_time")) {
             val (d, allDay) = due(a, keep = t) ?: return miss!!
-            u = u.copy(dueAt = d, allDay = allDay, reminderEnabled = d != null && !allDay); changed += "due ${whenOf(u)}"
+            u = u.copy(dueAt = d, allDay = allDay, reminderEnabled = d != null && !allDay,
+                remindBefore = if (d != null && !allDay) before(a, d, t.remindBefore) else null)
+            changed += "due ${whenOf(u)}" + reminderWords(u)
+        }
+        if (a.has("remind_before") && !a.has("due_date") && !a.has("due_time")) {
+            val d = u.dueAt
+            if (d == null || u.allDay) return err("\"${u.title}\" has no due time to remind before. Ask for one.")
+            u = u.copy(remindBefore = before(a, d, t.remindBefore), reminderEnabled = true); changed += reminderWords(u).removePrefix(", ")
         }
         a.optString("priority").takeIf { it.isNotBlank() }?.let { u = u.copy(priority = priority(it, t.priority)); changed += "${priorityName(u.priority)} priority" }
         a.optString("notes").trim().takeIf { it.isNotEmpty() }?.let { u = u.copy(notes = it); changed += "note saved" }
@@ -550,6 +558,26 @@ class VoiceActions(
 
     private fun localDate(ms: Long): LocalDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
 
+    /**
+     * Minutes before a timed due time to remind. What the user said ([a] remind_before, 0 = at the
+     * time), else what the task had, else 10: something at 3 reminds at 2:50 unless told otherwise.
+     * Too close to now to remind earlier: at the time.
+     */
+    private fun before(a: JSONObject, due: Long, had: Int?): Int {
+        val asked = if (a.has("remind_before")) a.optInt("remind_before", DEFAULT_BEFORE).coerceIn(0, 24 * 60) else null
+        val m = asked ?: had ?: DEFAULT_BEFORE
+        return if (due - m * 60_000L <= now()) 0 else m
+    }
+
+    /** ", I'll remind you at 14:50 (10 minutes before)", for the voice to say. */
+    private fun reminderWords(t: TaskEntity): String {
+        val due = t.dueAt ?: return ""
+        if (t.allDay || !t.reminderEnabled) return ""
+        val m = t.remindBefore ?: 0
+        val at = LocalTime.ofInstant(Instant.ofEpochMilli(due - m * 60_000L), zone).format(DateTimeFormatter.ofPattern("HH:mm"))
+        return if (m == 0) ", reminder at $at" else ", reminder at $at ($m minutes before)"
+    }
+
     private fun whenOf(t: TaskEntity): String {
         val at = t.dueAt ?: return "no date"
         val d = localDate(at)
@@ -614,6 +642,9 @@ class VoiceActions(
     private fun err(msg: String) = JSONObject().put("error", msg)
 
     companion object {
+        /** Minutes before a timed task or event that Meru reminds, unless the user says otherwise. */
+        const val DEFAULT_BEFORE = 10
+
         private val STOP = setOf(
             "the", "a", "an", "my", "to", "for", "of", "and", "habit", "task", "i", "did", "do", "done", "went", "go", "some", "today",
             "just", "finished", "made", "make", "got", "had", "have", "it", "this", "that", "with", "on", "in", "at",

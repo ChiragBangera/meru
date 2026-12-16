@@ -26,7 +26,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         StageEntity::class,
         SavedLinkEntity::class,
     ],
-    version = 24,
+    version = 25,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -676,6 +676,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v25: a task can remind some minutes before its due time. Every task so far: at the time (null). */
+        val MIGRATION_24_25 = object : Migration(24, 25) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `tasks` ADD COLUMN `remindBefore` INTEGER")
+            }
+        }
+
         private fun seedStages(db: SupportSQLiteDatabase) {
             DEFAULT_STAGES.forEach { s ->
                 db.execSQL(
@@ -711,6 +718,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_21_22,
                 MIGRATION_22_23,
                 MIGRATION_23_24,
+                MIGRATION_24_25,
             )
         }
 

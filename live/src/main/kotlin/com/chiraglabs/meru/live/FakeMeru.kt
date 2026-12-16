@@ -46,6 +46,8 @@ data class Task(
     val id: String, val title: String, val dueDate: LocalDate? = null, val dueTime: LocalTime? = null,
     val priority: Int = 1, val stage: Stage = Stage.NEXT, val checklist: List<CheckItem> = emptyList(),
     val repeat: String = "", val notes: String = "", val minutes: Int = 0,
+    /** Minutes before the due time to remind; null without a time. Meru's default: 10. */
+    val remindBefore: Int? = null,
 ) {
     val done: Boolean get() = stage == Stage.DONE
 }
@@ -313,14 +315,23 @@ class FakeMeru(
             "t${nextTask++}", title, date, time, priority(a.optString("priority"), 1),
             checklist = strings(a.optJSONArray("checklist")).map { s -> CheckItem(s) },
             repeat = a.optString("repeat").trim(), notes = a.optString("notes").trim(),
+            remindBefore = if (time != null) (if (a.has("remind_before")) a.optInt("remind_before").coerceIn(0, 24 * 60) else DEFAULT_BEFORE) else null,
         )
         state = state.copy(tasks = state.tasks + t)
         ok(
-            "Added \"${t.title}\", ${human(t.dueDate, t.dueTime)}" +
+            "Added \"${t.title}\", ${human(t.dueDate, t.dueTime)}" + taskReminder(t) +
                 (if (t.repeat.isNotBlank()) ", repeats ${t.repeat}" else "") +
                 (if (t.priority != 1) ", ${priorityName(t.priority)} priority" else "") +
                 (if (t.checklist.isNotEmpty()) ", with ${t.checklist.size} checklist items" else "") + ".",
         ).put("id", t.id)
+    }
+
+    /** As Meru says it: ", reminder at 14:50 (10 minutes before)". */
+    private fun taskReminder(t: Task): String {
+        val at = t.dueTime ?: return ""
+        val m = t.remindBefore ?: 0
+        val when_ = at.minusMinutes(m.toLong()).format(DateTimeFormatter.ofPattern("HH:mm"))
+        return if (m == 0) ", reminder at $when_" else ", reminder at $when_ ($m minutes before)"
     }
 
     private fun updateTask(a: JSONObject): JSONObject = write("change task") {
@@ -390,7 +401,8 @@ class FakeMeru(
             remindWords.isEmpty() || remindWords == "none" -> null
             else -> clock(remindWords) ?: return@write err("remind_at must be HH:MM or none")
         }
-        val before = a.optInt("remind_before", 0).takeIf { it > 0 }
+        // Timed events remind 10 minutes before unless the user said otherwise (0 = at the start).
+        val before = if (a.has("remind_before")) a.optInt("remind_before", DEFAULT_BEFORE).coerceIn(0, 24 * 60) else DEFAULT_BEFORE
         if (listId.isNotEmpty()) {
             val list = lists[listId] ?: return@write err("no list $listId (lists: ${lists.keys.joinToString().ifBlank { "none yet" }})")
             val rows = pickRows(list.rows, a.optString("pick").ifBlank { "all" }) ?: return@write err("pick must be 'all', 'first N', 'next N' or numbers like '1,3,5'")
@@ -789,6 +801,8 @@ class FakeMeru(
     private fun err(msg: String) = JSONObject().put("error", msg)
 
     companion object {
+        /** Minutes before a timed task or event that Meru reminds, as Meru does (VoiceActions.DEFAULT_BEFORE). */
+        const val DEFAULT_BEFORE = 10
         private val STOP = setOf(
             "the", "a", "an", "my", "to", "for", "of", "and", "habit", "task", "i", "did", "do", "done", "went", "go", "some", "today",
             "just", "finished", "made", "make", "got", "had", "have", "it", "this", "that", "with", "on", "in", "at",

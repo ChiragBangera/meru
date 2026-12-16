@@ -172,6 +172,7 @@ object DataExporter {
             o.put("updatedAt", formatIso(t.updatedAt))
             o.put("stage", t.stage)
             o.put("durationMinutes", t.durationMinutes ?: JSONObject.NULL)
+            o.put("remindBefore", t.remindBefore ?: JSONObject.NULL)
             o.put("recurrence", t.recurrence ?: JSONObject.NULL)
             o.put("recurAfterDays", t.recurAfterDays ?: JSONObject.NULL)
             o.put("nudge", t.nudge)
@@ -713,6 +714,7 @@ object DataExporter {
                 createdAt = parseMillis(o, "createdAt"),
                 updatedAt = optMillis(o, "updatedAt") ?: parseMillis(o, "createdAt"),
                 durationMinutes = optIntOrNull(o, "durationMinutes"),
+                remindBefore = optIntOrNull(o, "remindBefore"),
                 recurrence = if (!o.has("recurrence") || o.isNull("recurrence")) null else o.optString("recurrence"),
                 recurAfterDays = optIntOrNull(o, "recurAfterDays"),
                 neverEnds = o.optBoolean("neverEnds", false),

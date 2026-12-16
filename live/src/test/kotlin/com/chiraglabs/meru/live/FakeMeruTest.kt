@@ -186,4 +186,13 @@ class FakeMeruTest {
         assertTrue(say(call("update_habit", "habit" to "squats", "target" to 50)).contains("target 50 squats a day"))
         assertTrue(call("update_habit", "habit" to "h4", "target" to 3).getString("error").contains("no target"))
     }
+
+    @Test fun timedThingsRemindTenMinutesEarlyUnlessToldOtherwise() {
+        val m = FakeMeru()
+        val d = java.time.LocalDate.now().plusDays(2).toString()
+        assertTrue(m.call("add_task", JSONObject().put("title", "Dentist").put("due_date", d).put("due_time", "15:00")).getString("say").contains("reminder at 14:50 (10 minutes before)"))
+        assertTrue(m.call("add_task", JSONObject().put("title", "Call").put("due_date", d).put("due_time", "09:00").put("remind_before", 0)).getString("say").contains("reminder at 09:00"))
+        val ev = JSONArray().put(JSONObject().put("title", "Match").put("date", d).put("start_time", "18:00"))
+        assertTrue(m.call("add_events", JSONObject().put("events", ev)).getString("say").contains("reminder 10 min before"))
+    }
 }

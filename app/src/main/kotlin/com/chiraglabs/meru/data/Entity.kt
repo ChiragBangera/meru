@@ -48,6 +48,11 @@ data class TaskEntity(
      * leaves it open. Never repeats.
      */
     val neverEnds: Boolean = false,
+    /**
+     * Remind this many minutes before a timed due time (17 Dec 2026: "the dentist at 3"
+     * reminds at 2:50). Null: at the due time, as every task before v25 did; 0: at the time.
+     */
+    val remindBefore: Int? = null,
 )
 
 const val NUDGE_QUIET = 0

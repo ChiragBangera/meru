@@ -45,8 +45,8 @@ object Brain {
           Done: check_habit, or tick_step for a step of a habit. Something they have to do ("remind me to…"): add_task. Items inside
           a task: tick_checklist_item. A calendar event is something that happens at a time, not a to-do.
         - The past: report. Say its range; use only its numbers.
-        - Dates and times you pass are worked out from now, below. A reminder is never a start time, and never assume one:
-          use the reminder the user asked for, or ask.
+        - Dates and times you pass are worked out from now, below. A reminder is never a start time; for
+          untimed things, ask which reminder.
 
         Looking up:
         - Answer from what you know when it doesn't change; search for anything that changes or is recent. Say a few words first.
@@ -73,10 +73,10 @@ object Brain {
         fun strs(desc: String) = JSONObject().put("type", "ARRAY").put("description", desc).put("items", JSONObject().put("type", "STRING"))
         val habit = str("Habit id")
         val task = str("Task id")
-        val said = str("The user's words for it")
+        val said = str("The user's own words")
         val off = bool("false to undo it")
-        val remindAt = str("For an event with no start time: HH:MM on the day, or none. Only as the user chose")
-        val remindBefore = num("Minutes before, if asked")
+        val remindAt = str("Untimed event: HH:MM on the day, or none, as the user chose")
+        val remindBefore = num("Minutes before; 0 = at the time")
         return JSONArray()
             .put(fn("get_today", "Full detail of today."))
             .apply {
@@ -119,7 +119,7 @@ object Brain {
                     "add_task", "New task.",
                     JSONObject().put("title", str("Short title")).put("due_date", str("YYYY-MM-DD")).put("due_time", str("HH:MM"))
                         .put("priority", str("high, medium or low")).put("checklist", strs("Items inside it"))
-                        .put("repeat", str("In words")).put("notes", str("Note")),
+                        .put("repeat", str("In words")).put("notes", str("Note")).put("remind_before", remindBefore),
                     listOf("title"),
                 ),
             )
@@ -128,7 +128,8 @@ object Brain {
                     "update_task", "Change a task.",
                     JSONObject().put("task", task).put("title", str("Title")).put("due_date", str("YYYY-MM-DD")).put("due_time", str("HH:MM"))
                         .put("priority", str("high, medium or low")).put("stage", str("next, doing, waiting or done"))
-                        .put("repeat", str("In words, or none")).put("notes", str("Note")).put("add_checklist", strs("Items")),
+                        .put("repeat", str("In words, or none")).put("notes", str("Note")).put("add_checklist", strs("Items"))
+                        .put("remind_before", remindBefore),
                     listOf("task"),
                 ),
             )
@@ -141,7 +142,7 @@ object Brain {
                         .put("from_list", str("List id"))
                         .put("pick", str("all, first N, or row numbers"))
                         .put("confirmed", bool("true when the user asked for these"))
-                        .put("without_times_ok", bool("true only after the user agreed to add them without start times"))
+                        .put("without_times_ok", bool("true only once the user agreed to no start times"))
                         .put("remind_at", remindAt).put("remind_before", remindBefore)
                         .put(
                             "events", JSONObject().put("type", "ARRAY").put(
@@ -165,7 +166,7 @@ object Brain {
                 ),
             ) }
             .put(fn("undo", "Undo your last change."))
-            .put(fn("web_search", "Look something up; dated results come back as a list id.", JSONObject().put("query", str("What and when")).put("need", str("What the answer must contain")), listOf("query", "need")))
+            .put(fn("web_search", "Look something up; dated results return a list id.", JSONObject().put("query", str("What and when")).put("need", str("What the answer must contain")), listOf("query", "need")))
             .put(fn("read_page", "Read one web page.", JSONObject().put("url", str("https URL")).put("need", str("What to pick out")), listOf("url", "need")))
     }
 }
@@ -352,6 +353,8 @@ class Tools(
         events.forEach { e ->
             val a = JSONObject().put("title", e.title).put("due_date", e.date.toString())
             (e.time ?: e.remindAt)?.let { a.put("due_time", it.toString()) }
+            // A start time keeps the reminder chosen for it; a time chosen for an untimed event is the reminder itself.
+            if (e.time != null) e.remindBefore?.let { a.put("remind_before", it) } else if (e.remindAt != null) a.put("remind_before", 0)
             listOfNotNull(e.note.ifBlank { null }, e.endDate?.let { "until $it" }).takeIf { it.isNotEmpty() }?.let { a.put("notes", it.joinToString(", ")) }
             if (e.yearly) a.put("repeat", "every year")
             var t = meru.call("add_task", a, heard())
@@ -359,10 +362,8 @@ class Tools(
             if (t.optBoolean("ok")) tasks += t.optString("id") else problems += "${e.title}: ${t.optString("error")}"
         }
         writers.addLast("both:${tasks.size}")
-        val before = events.any { it.remindBefore != null }
         return JSONObject().put("ok", tasks.isNotEmpty())
-            .put("say", r.optString("say") + " Saved in Meru as ${if (tasks.size == 1) "a task" else "${tasks.size} tasks"}" +
-                (if (before) "; Meru reminds at the start time (a reminder before isn't in Meru yet)" else "") + ".")
+            .put("say", r.optString("say") + " Saved in Meru as ${if (tasks.size == 1) "a task" else "${tasks.size} tasks"}.")
             .put("task_ids", JSONArray(tasks))
             .apply { if (problems.isNotEmpty()) put("problems", JSONArray(problems)) }
     }
