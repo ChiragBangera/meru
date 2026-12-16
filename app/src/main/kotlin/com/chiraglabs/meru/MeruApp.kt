@@ -55,6 +55,8 @@ class MeruApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // Meru Live inside Meru: voice reaches this Meru's data directly (no voice door, no update of its own).
+        com.chiraglabs.meru.live.LiveHost.findMeru = { com.chiraglabs.meru.voice.LocalMeru(this) to "Connected to Meru." }
         com.chiraglabs.meru.notifications.NotifChannels.ensure(this)
         // Meru's bead hides while one of the app's own screens is in front.
         com.chiraglabs.meru.meru.AppInFront.register(this)

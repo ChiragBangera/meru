@@ -5,17 +5,21 @@ everything described here is in this repository.
 
 ## Meru
 
-Meru has no internet permission. Your habits, tasks, notes and settings stay on your
-phone. There are no accounts, no analytics, no ads and no servers of ours. Backups go to
+Your habits, tasks, notes and settings stay on your phone. There are no accounts, no
+analytics, no ads and no servers of ours. Meru itself sends nothing anywhere; the only part
+that goes online is Meru Live (below), built into Meru since 0.8.0, and only during a voice
+session you start. Backups go to
 a file or folder you choose. Android's own device backup may copy app data to your Google
 account if you have that turned on in Android settings.
 
-If you install Meru Live, Meru lets it, and only it, read your day and make the changes
-you ask for. Android enforces this: it checks the signing certificate of the app asking.
+Meru Live, built in or as the separate app, reads your day and makes the changes you ask
+for. The separate app gets in only because Android checks its signing certificate; no
+other app can.
 
 ## Meru Live
 
-Meru Live is a separate, optional app that you talk or type to. It goes online, but only
+Meru Live is the optional voice companion you talk or type to: built into Meru (off until
+you set it up with your key), or as a separate app. It goes online, but only
 to the services below, and only during a session you start. We (the developers) receive
 nothing: there are no accounts, no analytics, no ads and no servers of ours.
 

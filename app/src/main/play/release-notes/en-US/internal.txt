@@ -1,2 +1,3 @@
-• New: Meru Live, a free companion app. Talk to it to tick habits, log counts and minutes, and add tasks. Find it in Settings → Meru Live. It goes online with your own Google key; Meru itself stays offline.
-• Board view: a tap on a card opens it. Only a drag moves it.
+• Meru Live is now part of Meru: talk to tick habits, log, add tasks, and ask "how was my week?". Settings → Meru Live, or add its widget. Off until you add your own free Google key.
+• Timed tasks remind you 10 minutes early by default.
+• Say "good night" and "good morning" to track sleep.

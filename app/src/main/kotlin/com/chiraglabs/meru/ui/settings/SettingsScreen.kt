@@ -425,7 +425,7 @@ fun SettingsScreen(
             Icon(Diya, contentDescription = null, tint = InkSaffron.SaffronDeep, modifier = Modifier.size(36.dp))
             Text("The effort is the reward.", style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.ExtraBold), color = ink, modifier = Modifier.padding(top = 6.dp))
             Text(
-                "Everything stays on this device. No accounts, no cloud, no tracking.",
+                "Everything stays on this device; only Meru Live, when you use it, goes online. No accounts, no cloud, no tracking.",
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
                 color = ink2,
                 textAlign = TextAlign.Center,

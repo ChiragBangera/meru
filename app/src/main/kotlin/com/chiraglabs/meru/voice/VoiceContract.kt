@@ -13,7 +13,8 @@ object VoiceContract {
      * Granted by Android only to an app signed with Meru's own key, or with the one other
      * certificate Meru names (the key that signs the Meru Live APK): see the manifest.
      */
-    const val PERMISSION = "com.chiraglabs.meru.permission.VOICE"
+    /** com.chiraglabs.meru.permission.VOICE; the dev app declares VOICE_DEV so both can be installed together. */
+    val PERMISSION: String = com.chiraglabs.meru.BuildConfig.VOICE_PERMISSION
 
     /** Meru's provider authority is its application id + this (".voice"). */
     const val AUTHORITY_SUFFIX = ".voice"

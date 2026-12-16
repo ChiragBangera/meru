@@ -34,7 +34,7 @@ internal fun SettingsPanel(call: LiveCall, start: Boolean, close: () -> Unit) {
     }
     Column(Modifier.fillMaxWidth().nestedScroll(KeepSheetStill).verticalScroll(rememberScrollState()).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Heading(if (call.configured) "Settings" else "Set up Meru Live")
-        Note("Meru stays offline. During a session, Meru Live sends your voice or text, today’s summary and action results to Google. Web searches send search terms to Tavily or Wikipedia. Google reads relevant page excerpts.")
+        Note("Meru’s data stays on this phone. Only during a session you start, Meru Live sends your voice or text, today’s summary and action results to Google, with your key. Web searches send search terms to Tavily or Wikipedia. Google reads relevant page excerpts.")
         if (devBuild) Note("Development build. Diagnostic tools can log conversation details on this device.")
         Row {
             TextButton(onClick = { browser.openUri("https://ai.google.dev/gemini-api/terms") }) { Text("Google terms") }

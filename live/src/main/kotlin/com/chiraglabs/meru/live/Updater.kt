@@ -55,7 +55,7 @@ internal object Updater {
     /** The checked file, kept so an interrupted install can be tapped again. */
     private var ready: State.Ready? = null
 
-    val enabled get() = BuildConfig.BUILD_TYPE == "release"
+    val enabled get() = LiveHost.selfUpdate && BuildConfig.BUILD_TYPE == "release"
 
     /** On opening the app: check if it's been a while, and fetch on Wi-Fi. */
     fun maybeCheck(context: Context) {
@@ -66,6 +66,8 @@ internal object Updater {
     }
 
     /** "Check for updates": now, and download even on mobile data. */
+    // ACCESS_NETWORK_STATE is checked before isActiveNetworkMetered is read (see canSee below).
+    @android.annotation.SuppressLint("MissingPermission")
     fun check(context: Context, manual: Boolean = true) {
         if (!enabled || job?.isActive == true || state is State.Installing) return
         val app = context.applicationContext
@@ -73,8 +75,10 @@ internal object Updater {
             state = State.Checking
             val found = runCatching { latest() }.getOrElse { state = State.Failed("Couldn't reach GitHub."); return@launch }
             app.getSharedPreferences("meru_live", 0).edit().putLong("update_checked", System.currentTimeMillis()).apply()
-            if (found == null || !newer(found.version, BuildConfig.VERSION_NAME)) { state = State.UpToDate; return@launch }
-            val metered = app.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: true
+            if (found == null || !newer(found.version, LiveHost.version(app))) { state = State.UpToDate; return@launch }
+            // The separate app declares ACCESS_NETWORK_STATE; without it, assume mobile data and ask first.
+            val canSee = app.checkSelfPermission(android.Manifest.permission.ACCESS_NETWORK_STATE) == PackageManager.PERMISSION_GRANTED
+            val metered = if (!canSee) true else app.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: true
             if (manual || !metered) download(app, found) else state = State.Available(found)
         }
     }

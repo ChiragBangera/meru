@@ -146,7 +146,7 @@ class LiveWidget : AppWidgetProvider() {
                     R.layout.widget_large -> {
                         setTextViewText(R.id.label, if (resting) context.getString(R.string.talk) else "Tap to end")
                         if (!resting) {
-                            setTextViewText(R.id.last, context.getString(R.string.app_name))
+                            setTextViewText(R.id.last, context.getString(R.string.live_name))
                             setTextViewText(R.id.summary, look.label(count))
                         } else if (count >= 0) {
                             setTextViewText(R.id.last, context.getString(R.string.last_session))

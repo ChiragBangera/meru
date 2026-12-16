@@ -95,7 +95,7 @@ internal class LiveCall(context: Context) {
         job = scope.launch {
             try {
                 val port = if (settings.pretend) fake else {
-                    val (real, why) = withContext(Dispatchers.IO) { RealMeru.find(host) }
+                    val (real, why) = withContext(Dispatchers.IO) { LiveHost.findMeru(host) }
                     real ?: return@launch end(why)
                 }
                 val (key, tavily, instructions) = withContext(Dispatchers.IO) {

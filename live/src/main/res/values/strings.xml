@@ -8,7 +8,7 @@
         <item quantity="one">%d change saved</item>
         <item quantity="other">%d changes saved</item>
     </plurals>
-    <string name="app_name">Meru Live</string>
+    <string name="live_name">Meru Live</string>
     <string name="widget_description">Talk to Meru from your home screen. Tap to start, tap again to end.</string>
     <string name="talk">Talk to Meru</string>
     <string name="type">Type to Meru</string>

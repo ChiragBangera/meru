@@ -1,58 +1,17 @@
 plugins {
-    alias(libs.plugins.android.application)
+    alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 
-import java.io.FileInputStream
-import java.util.Properties
-
-// The same key as Meru: Meru's voice door only opens to an app signed like Meru.
-val keystorePropertiesFile = rootProject.file("keystore.properties")
-val keystoreProperties = Properties()
-if (keystorePropertiesFile.exists()) {
-    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
-}
-
+// Meru Live: the voice companion, as a library. Meru includes it (voice inside Meru, released
+// on Play), and live-app/ wraps it as the separate GitHub app for anyone who wants it apart.
 android {
     namespace = "com.chiraglabs.meru.live"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.chiraglabs.meru.live"
         minSdk = 31
-        targetSdk = 36
-        versionCode = 5
-        versionName = "0.1.4"
-    }
-
-    signingConfigs {
-        create("release") {
-            if (keystorePropertiesFile.exists()) {
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
-                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile", "meru-release-key.jks"))
-                storePassword = keystoreProperties.getProperty("storePassword")
-            }
-        }
-    }
-
-    buildTypes {
-        debug {
-            // Pairs with Meru's dev app: both carry the debug key, so the voice door opens.
-            applicationIdSuffix = ".dev"
-            versionNameSuffix = "-dev"
-        }
-        // Release-speed audio and UI on the debug key, so it still pairs with Meru's dev app.
-        create("fast") {
-            initWith(getByName("debug"))
-            isDebuggable = false
-            signingConfig = signingConfigs.getByName("debug")
-        }
-        release {
-            isMinifyEnabled = false
-            if (keystorePropertiesFile.exists()) signingConfig = signingConfigs.getByName("release")
-        }
     }
 
     compileOptions {
@@ -65,12 +24,14 @@ android {
         buildConfig = true
     }
 
-    // Keep the original test console available only in the two dev builds.
-    listOf("debug", "fast").forEach { variant ->
-        sourceSets.getByName(variant) {
-            java.srcDir("src/dev/kotlin")
-            manifest.srcFile("src/dev/AndroidManifest.xml")
-        }
+    // The original test console, in debug builds only.
+    sourceSets.getByName("debug") {
+        java.srcDir("src/dev/kotlin")
+        manifest.srcFile("src/dev/AndroidManifest.xml")
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = false
     }
 
     lint {
