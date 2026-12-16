@@ -119,7 +119,8 @@ class ReportsTest {
         // 12 times sorted: 13:00 … 13:25, 13:30 … 14:30. Median of an even count: (13:25 + 13:30) / 2 = 13:27.
         // The entry typed in later is left out of the times and said so.
         val o = report("about" to "lunch", "measure" to "times", "range" to "last_30_days")
-        assertEquals(listOf("Lunch: usually 13:27 (middle of 12 days), earliest 13:00, latest 14:30 (1 logged later, times not known)"), lines(o))
+        // The habit page's words: done by 14:00 on 3 days in 4 (index 9 of 12 sorted), then the middle and the ends.
+        assertEquals(listOf("Lunch: usually done by 14:00; middle 13:27 over 12 days, earliest 13:00, latest 14:30 (1 logged later, times not known)"), lines(o))
         assertEquals("when it was checked off", o.getString("means"))
         assertTrue(o.getString("range"), o.getString("range").startsWith("Last 30 days (Tue 17 Nov – Wed 16 Dec)"))
     }
@@ -136,7 +137,7 @@ class ReportsTest {
 
     @Test fun bedtimesEitherSideOfMidnightStayTogether() {
         // 23:40, 00:20, 23:50: 40 minutes apart, not 23 hours. Typical 23:50.
-        assertEquals(listOf("Sleep: usually 23:50 (middle of 3 days), earliest 23:40, latest 00:20"),
+        assertEquals(listOf("Sleep: usually done by 00:20; middle 23:50 over 3 days, earliest 23:40, latest 00:20"),
             lines(report("about" to "sleep", "measure" to "times", "range" to "last_7_days")))
     }
 
@@ -158,7 +159,8 @@ class ReportsTest {
     }
 
     @Test fun aRunningTotalCountsCorrections() {
-        assertEquals(listOf("Water: 4 glasses on 1 day, 4 a day"), lines(report("about" to "water", "measure" to "amount", "range" to "today")))
+        // As the habit page puts it: 3 of the 5 glasses came at 11:00, so "mostly 11:00".
+        assertEquals(listOf("Water: 4 glasses on 1 day, 4 a day; mostly 11:00"), lines(report("about" to "water", "measure" to "amount", "range" to "today")))
     }
 
     @Test fun consistencyUsesTheSameDaysAsTheScreens() {

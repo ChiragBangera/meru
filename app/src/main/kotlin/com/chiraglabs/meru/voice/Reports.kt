@@ -232,7 +232,8 @@ internal class Reports(private val d: ReportData, private val now: Long, private
         for (h in about.habits) {
             val (moments, later) = firstTimes(h, s)
             moments.forEach { sources += it.source }
-            out.line(timeLine(h.title, moments, s, later, by))
+            val windows = scores(h).days.associate { date(it.day) to it.window }
+            out.line(timeLine(h.title, moments, s, later, by, page = pageWords(moments, windows)))
             out.count(moments.size)
         }
         if (about.tasks) {
@@ -246,7 +247,28 @@ internal class Reports(private val d: ReportData, private val now: Long, private
         if (about.habits.isEmpty() && !about.tasks) out.line("Nothing to look at.")
     }
 
-    private fun timeLine(title: String, ms: List<Moment>, s: Span, later: Int, by: String, perDay: Boolean = true): String {
+    /**
+     * The habit page's own words for the same days (HabitPageText): check-offs are "usually done
+     * by" the time 3 in 4 days were done by; starts are "usually" the middle half. Days outside a
+     * planned window are counted apart, as the page does. So the voice and the page agree.
+     */
+    private fun pageWords(ms: List<Moment>, windows: Map<LocalDate, com.chiraglabs.meru.data.PlanWindow?>): String? {
+        if (ms.size < 3) return null
+        val inside = ms.filter { m -> windows[m.date]?.let { w -> m.minute in w.startMinute..w.endMinute } ?: true }
+        val outside = ms.size - inside.size
+        if (inside.isEmpty()) return "all $outside outside the planned time"
+        val rotate = typicalOf(inside.map { it.minute }).let { t -> t.lo > t.hi }
+        val xs = inside.map { if (rotate) (it.minute + 720) % 1440 else it.minute }.sorted()
+        val back = { m: Int -> if (rotate) (m + 720) % 1440 else m }
+        val checked = inside.count { it.source == "checked off" } * 2 >= inside.size
+        val words = if (checked) "usually done by ${hm(back(xs[(xs.size * 3 / 4).coerceAtMost(xs.size - 1)]))}" else {
+            val lo = back(xs[xs.size / 4]); val hi = back(xs[(xs.size * 3 / 4).coerceAtMost(xs.size - 1)])
+            if (lo == hi) "usually at ${hm(lo)}" else "usually ${hm(lo)}–${hm(hi)}"
+        }
+        return words + if (outside > 0) " ($outside outside the planned time)" else ""
+    }
+
+    private fun timeLine(title: String, ms: List<Moment>, s: Span, later: Int, by: String, perDay: Boolean = true, page: String? = null): String {
         val tail = if (later > 0) " ($later logged later, times not known)" else ""
         val unit = if (perDay) "days" else "times"
         return when {
@@ -255,7 +277,8 @@ internal class Reports(private val d: ReportData, private val now: Long, private
             ms.size < 3 -> "$title: only ${ms.size} ${if (ms.size == 1) "time" else "times"}: ${ms.joinToString(", ") { "${it.date.format(SHORT)} ${hm(it.minute)}" }}$tail"
             else -> {
                 val t = typical(ms.map { it.minute })
-                val base = "$title: usually ${hm(t.median)} (middle of ${ms.size} $unit), earliest ${hm(t.lo)}, latest ${hm(t.hi)}$tail"
+                val base = if (page != null) "$title: $page; middle ${hm(t.median)} over ${ms.size} $unit, earliest ${hm(t.lo)}, latest ${hm(t.hi)}$tail"
+                    else "$title: usually ${hm(t.median)} (middle of ${ms.size} $unit), earliest ${hm(t.lo)}, latest ${hm(t.hi)}$tail"
                 if (by == "weekday") base + "; " + byWeekday(ms) else base
             }
         }
@@ -389,10 +412,25 @@ internal class Reports(private val d: ReportData, private val now: Long, private
             out.line(when (h.trackingMode) {
                 TrackingMode.DONE.ordinal -> "${h.title}: done on ${active.size} ${plural(active.size, "day")}"
                 TrackingMode.MINUTES.ordinal -> "${h.title}: ${duration(total)} on ${active.size} ${plural(active.size, "day")}" + goal(h, s)
-                else -> "${h.title}: ${num(total)} $unit on ${active.size} ${plural(active.size, "day")}, ${num(Math.round(total / active.size * 10) / 10.0)} a day" + goal(h, s)
+                else -> "${h.title}: ${num(total)} $unit on ${active.size} ${plural(active.size, "day")}, ${num(Math.round(total / active.size * 10) / 10.0)} a day" + goal(h, s) + mostly(h, s)
             })
         }
         if (about.tasks) out.line("For tasks, ask with measure tasks_done.")
+    }
+
+    /**
+     * The habit page's count line (HabitPageText.logSentence): the tightest stretch of the day
+     * holding 60% of the entries, in whole hours. Counts logged later don't count: their time isn't known.
+     */
+    private fun mostly(h: HabitEntity, s: Span): String {
+        val minutes = d.counts.filter { it.habitId == h.id && it.amount > 0 && s.has(date(it.day)) && date(it.createdAt) == date(it.day) }
+            .flatMap { c -> List(c.amount.toInt().coerceIn(1, 50)) { minuteOf(c.createdAt) } }.sorted()
+        if (minutes.size < 3) return ""
+        val need = Math.ceil(minutes.size * 0.6).toInt().coerceAtLeast(1)
+        val start = (0..minutes.size - need).minByOrNull { minutes[it + need - 1] - minutes[it] } ?: 0
+        val loH = minutes[start] / 60
+        val hiH = (minutes[start + need - 1] + 59) / 60
+        return "; mostly " + if (hiH <= loH) hm(loH * 60) else "${hm(loH * 60)}–${hm(hiH * 60)}"
     }
 
     private fun goal(h: HabitEntity, s: Span): String {
