@@ -26,6 +26,9 @@ class Repository(
     private val stageDao: StageDao? = null,
     /** Links saved for a practice. Null in legacy test fakes. */
     private val savedLinkDao: SavedLinkDao? = null,
+    /** The day log and notes (Room v25). Null in legacy test fakes. */
+    private val dayLogDao: DayLogDao? = null,
+    private val noteDao: NoteDao? = null,
     /** Shares the tables screens watch ([watched]); null in tests and one-shot readers. */
     shareScope: CoroutineScope? = null,
 ) {
@@ -40,6 +43,8 @@ class Repository(
         planDao = db.planDao(),
         stageDao = db.stageDao(),
         savedLinkDao = db.savedLinkDao(),
+        dayLogDao = db.dayLogDao(),
+        noteDao = db.noteDao(),
         shareScope = shareScope,
     )
 
@@ -1843,8 +1848,19 @@ class Repository(
             weeklyFocus = planDao?.getAllWeeklyFocus(),
             stages = stageDao?.getAll(),
             savedLinks = savedLinkDao?.getAll(),
+            dayLog = dayLogDao?.getAll(),
+            notes = noteDao?.getAll(),
         )
     }
+
+    // ── The day log and notes (Room v25) ─────────────────────────────
+
+    val dayLog: Flow<List<DayLogEntity>> get() = dayLogDao?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    val notes: Flow<List<NoteEntity>> get() = noteDao?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    suspend fun addDayLog(entry: DayLogEntity): Long = dayLogDao?.insert(entry) ?: 0L
+    suspend fun deleteDayLog(id: Long) { dayLogDao?.delete(id) }
+    suspend fun addNote(note: NoteEntity): Long = noteDao?.insert(note) ?: 0L
+    suspend fun deleteNote(id: Long) { noteDao?.delete(id) }
 
     // ── Saved for a practice (Room v22) ──────────────────────────────
 
@@ -1989,6 +2005,9 @@ class Repository(
                 dao.clearAll()
                 dao.insertAll(payload.savedLinks.orEmpty())
             }
+            // The day log and notes stand on their own: a file from before format 13 leaves the device's as they are.
+            payload.dayLog?.let { log -> dayLogDao?.let { dao -> dao.clearAll(); dao.insertAll(log) } }
+            payload.notes?.let { notes -> noteDao?.let { dao -> dao.clearAll(); dao.insertAll(notes) } }
         }
     }
 }

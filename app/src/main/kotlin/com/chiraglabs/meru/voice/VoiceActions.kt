@@ -3,6 +3,9 @@ package com.chiraglabs.meru.voice
 import com.chiraglabs.meru.data.AppDatabase
 import com.chiraglabs.meru.data.ChecklistItem
 import com.chiraglabs.meru.data.CountBehavior
+import com.chiraglabs.meru.data.DayLogEntity
+import com.chiraglabs.meru.data.DayLogKind
+import com.chiraglabs.meru.data.NoteEntity
 import com.chiraglabs.meru.data.DayRows
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
@@ -59,12 +62,15 @@ class VoiceActions(
     private val undo = ArrayDeque<Pair<String, suspend () -> Unit>>()
 
     /** One action. [args] as the model sent them; [heard] = what the user actually said lately, newest last. */
-    suspend fun call(name: String, args: JSONObject, heard: List<String> = emptyList()): JSONObject = lock.withLock {
-        runCatching {
+    suspend fun call(name: String, rawArgs: JSONObject, heard: List<String> = emptyList()): JSONObject = lock.withLock {
+        // No text argument is longer than a long note; an error that echoes one stays small too.
+        val args = JSONObject().apply { rawArgs.keys().forEach { k -> val v = rawArgs.opt(k); put(k, if (v is String && v.length > MAX_TEXT) v.take(MAX_TEXT) else v) } }
+        val out = runCatching {
             when (name) {
                 VoiceContract.BRIEF -> JSONObject().put("brief", brief())
                 VoiceContract.GET_TODAY -> today()
                 VoiceContract.GET_STATS -> stats(args.optString("span"), args.optString("habit"))
+                VoiceContract.REPORT -> Reports(reportData(), now(), zone).run(args)
                 VoiceContract.FIND -> find(args.optString("query"))
                 VoiceContract.CHECK_HABIT -> checkHabit(args.optString("habit"), args.optBoolean("done", true), args.optString("said"))
                 VoiceContract.ADD_COUNT -> addCount(args.optString("habit"), args.optDouble("amount", 1.0), args.optString("said"))
@@ -77,12 +83,24 @@ class VoiceActions(
                 VoiceContract.COMPLETE_TASK -> completeTask(args.optString("task"), args.optString("said"))
                 VoiceContract.TICK_CHECKLIST_ITEM -> tickItem(args.optString("task"), args.optString("item"), args.optBoolean("done", true), args.optString("said"))
                 VoiceContract.UNDO -> undoLast()
+                VoiceContract.LOG_DAY -> logDay(args)
+                VoiceContract.ADD_NOTE -> addNote(args)
                 else -> err("unknown action $name")
             }
-        }.getOrElse { err("Meru couldn't do that: ${it.message ?: it.javaClass.simpleName}") }
+        }.getOrElse { err("Meru couldn't do that: ${(it.message ?: it.javaClass.simpleName).take(200)}") }
+        // Everything Meru Live gets is re-read on every later turn: a runaway answer is refused, not sent.
+        if (out.toString().length > MAX_ANSWER) err("that answer would be too long; ask for less") else out
     }
 
     // ---------------------------------------------------------------- reading
+
+    /** Read once per question; the engine never sees the database itself. */
+    private suspend fun reportData() = ReportData(
+        habits = repo.allHabits.first(), completions = repo.completions.first(), sessions = repo.effortSessions.first(),
+        counts = repo.countEvents.first(), tasks = db.taskDao().observeAll().first(), taskDone = repo.taskCompletions.first(),
+        tags = repo.tags.first(), taskTags = repo.taskTagCrossRefs.first(), moments = repo.moments.first(), book = repo.planBook.first(),
+        dayLog = repo.dayLog.first(), notes = repo.notes.first(),
+    )
 
     /**
      * How it went over a span, in the words the Effort page uses: built by [EffortModel], the
@@ -379,6 +397,7 @@ class VoiceActions(
             title = title, dueAt = dueAt, allDay = allDay, priority = priority(a.optString("priority"), 1),
             checklistJson = encodeChecklist(strings(a.optJSONArray("checklist")).map { ChecklistItem(it) }),
             notes = a.optString("notes").trim(), reminderEnabled = dueAt != null && !allDay,
+            remindBefore = if (dueAt != null && !allDay) before(a, dueAt, null) else null,
             createdAt = now(), updatedAt = now(),
         )
         val repeatWords = a.optString("repeat").trim()
@@ -391,7 +410,7 @@ class VoiceActions(
         val saved = db.taskDao().getById(id) ?: t
         val items = decodeChecklist(saved.checklistJson).size
         return ok(
-            "Added \"$title\", ${whenOf(saved)}" + (TaskRepeat.words(saved)?.let { ", repeats $it" } ?: "") +
+            "Added \"$title\", ${whenOf(saved)}" + (TaskRepeat.words(saved)?.let { ", repeats $it" } ?: "") + reminderWords(saved) +
                 (if (saved.priority != 1) ", ${priorityName(saved.priority)} priority" else "") + (if (items > 0) ", with $items checklist items" else "") + ".",
         ).put("id", "t$id")
     }
@@ -403,7 +422,14 @@ class VoiceActions(
         a.optString("title").trim().takeIf { it.isNotEmpty() && it != t.title }?.let { u = u.copy(title = it); changed += "renamed to \"$it\"" }
         if (a.has("due_date") || a.has("due_time")) {
             val (d, allDay) = due(a, keep = t) ?: return miss!!
-            u = u.copy(dueAt = d, allDay = allDay, reminderEnabled = d != null && !allDay); changed += "due ${whenOf(u)}"
+            u = u.copy(dueAt = d, allDay = allDay, reminderEnabled = d != null && !allDay,
+                remindBefore = if (d != null && !allDay) before(a, d, t.remindBefore) else null)
+            changed += "due ${whenOf(u)}" + reminderWords(u)
+        }
+        if (a.has("remind_before") && !a.has("due_date") && !a.has("due_time")) {
+            val d = u.dueAt
+            if (d == null || u.allDay) return err("\"${u.title}\" has no due time to remind before. Ask for one.")
+            u = u.copy(remindBefore = before(a, d, t.remindBefore), reminderEnabled = true); changed += reminderWords(u).removePrefix(", ")
         }
         a.optString("priority").takeIf { it.isNotBlank() }?.let { u = u.copy(priority = priority(it, t.priority)); changed += "${priorityName(u.priority)} priority" }
         a.optString("notes").trim().takeIf { it.isNotEmpty() }?.let { u = u.copy(notes = it); changed += "note saved" }
@@ -463,6 +489,66 @@ class VoiceActions(
         val (label, back) = undo.removeLastOrNull() ?: return err("nothing to undo")
         back()
         return ok("Undone ($label).")
+    }
+
+    // ---------------------------------------------------------------- the day log and notes
+
+    /**
+     * Sleep, waking, a meal, snack or drink. The time is now, or the time the user gave ([a] at,
+     * HH:MM): a time later than now is yesterday's ("I slept at 11", said at 7). Saying the same
+     * kind twice within 10 minutes is one entry, so a repeated "good night" isn't two bedtimes.
+     */
+    private suspend fun logDay(a: JSONObject): JSONObject {
+        val kind = when (a.optString("kind").lowercase().trim()) {
+            "sleep" -> DayLogKind.SLEEP; "wake" -> DayLogKind.WAKE; "meal" -> DayLogKind.MEAL
+            "snack" -> DayLogKind.SNACK; "drink" -> DayLogKind.DRINK
+            else -> return err("kind must be sleep, wake, meal, snack or drink")
+        }
+        val given = a.optString("at").trim()
+        val at = if (given.isEmpty()) now() else {
+            val t = clock(given) ?: return err("at must be HH:MM")
+            var d = today.atTime(t).atZone(zone).toInstant().toEpochMilli()
+            if (d > now()) d = today.minusDays(1).atTime(t).atZone(zone).toInstant().toEpochMilli()
+            d
+        }
+        var label = a.optString("label").lowercase().trim().takeIf { it in MEALS }.orEmpty()
+        if (kind == DayLogKind.MEAL && label.isEmpty()) label = mealAt(at)
+        val what = a.optString("what").trim().take(200)
+        val all = repo.dayLog.first()
+        all.lastOrNull { it.kind == kind.ordinal && kotlin.math.abs(it.at - at) < 10 * 60_000L && it.label == label }?.let { same ->
+            return ok("Already logged ${dayWord(kind, label)} at ${hhmm(same.at)}; nothing changed.")
+        }
+        val id = repo.addDayLog(DayLogEntity(kind = kind.ordinal, at = at, label = label, what = what, timeGiven = given.isNotEmpty(), createdAt = now()))
+        remember("log ${kind.name.lowercase()}") { repo.deleteDayLog(id) }
+        val extra = when (kind) {
+            DayLogKind.WAKE -> all.lastOrNull { it.kind == DayLogKind.SLEEP.ordinal && it.at < at && at - it.at < 16 * 3_600_000L }
+                ?.let { s -> " after ${Reports.duration((at - s.at) / 60_000.0)} of sleep (asleep at ${hhmm(s.at)})" }.orEmpty()
+            else -> if (what.isNotEmpty()) ": $what" else ""
+        }
+        return ok("${dayWord(kind, label).replaceFirstChar { it.uppercase() }} logged at ${hhmm(at)}$extra.").put("id", "d$id")
+    }
+
+    private fun dayWord(kind: DayLogKind, label: String) = when (kind) {
+        DayLogKind.SLEEP -> "sleep"; DayLogKind.WAKE -> "waking"; DayLogKind.SNACK -> "a snack"; DayLogKind.DRINK -> "a drink"
+        DayLogKind.MEAL -> label.ifEmpty { "a meal" }
+    }
+
+    /** A meal with no name, named by its time; the voice says it back, so a wrong guess is heard and corrected. */
+    private fun mealAt(at: Long): String = Instant.ofEpochMilli(at).atZone(zone).hour.let { h ->
+        when { h < 11 -> "breakfast"; h < 16 -> "lunch"; else -> "dinner" }
+    }
+
+    private fun hhmm(ms: Long) = LocalTime.ofInstant(Instant.ofEpochMilli(ms), zone).format(DateTimeFormatter.ofPattern("HH:mm"))
+
+    private suspend fun addNote(a: JSONObject): JSONObject {
+        val text = a.optString("text").trim().take(1000)
+        if (text.isEmpty()) return err("no text")
+        val about = a.optString("about").trim()
+        val habitId = about.takeIf { it.startsWith("h") }?.let { habit(it)?.id ?: return miss!! }
+        val taskId = about.takeIf { it.startsWith("t") }?.let { task(it)?.id ?: return miss!! }
+        val id = repo.addNote(NoteEntity(text = text, habitId = habitId, taskId = taskId, createdAt = now()))
+        remember("add note") { repo.deleteNote(id) }
+        return ok("Noted.").put("id", "n$id")
     }
 
     private fun remember(label: String, back: suspend () -> Unit) {
@@ -542,6 +628,26 @@ class VoiceActions(
 
     private fun localDate(ms: Long): LocalDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
 
+    /**
+     * Minutes before a timed due time to remind. What the user said ([a] remind_before, 0 = at the
+     * time), else what the task had, else 10: something at 3 reminds at 2:50 unless told otherwise.
+     * Too close to now to remind earlier: at the time.
+     */
+    private fun before(a: JSONObject, due: Long, had: Int?): Int {
+        val asked = if (a.has("remind_before")) a.optInt("remind_before", DEFAULT_BEFORE).coerceIn(0, 24 * 60) else null
+        val m = asked ?: had ?: DEFAULT_BEFORE
+        return if (due - m * 60_000L <= now()) 0 else m
+    }
+
+    /** ", I'll remind you at 14:50 (10 minutes before)", for the voice to say. */
+    private fun reminderWords(t: TaskEntity): String {
+        val due = t.dueAt ?: return ""
+        if (t.allDay || !t.reminderEnabled) return ""
+        val m = t.remindBefore ?: 0
+        val at = LocalTime.ofInstant(Instant.ofEpochMilli(due - m * 60_000L), zone).format(DateTimeFormatter.ofPattern("HH:mm"))
+        return if (m == 0) ", reminder at $at" else ", reminder at $at ($m minutes before)"
+    }
+
     private fun whenOf(t: TaskEntity): String {
         val at = t.dueAt ?: return "no date"
         val d = localDate(at)
@@ -606,6 +712,12 @@ class VoiceActions(
     private fun err(msg: String) = JSONObject().put("error", msg)
 
     companion object {
+        /** Minutes before a timed task or event that Meru reminds, unless the user says otherwise. */
+        const val DEFAULT_BEFORE = 10
+        private const val MAX_TEXT = 1_000
+        private const val MAX_ANSWER = 8_000
+        private val MEALS = setOf("breakfast", "lunch", "dinner")
+
         private val STOP = setOf(
             "the", "a", "an", "my", "to", "for", "of", "and", "habit", "task", "i", "did", "do", "done", "went", "go", "some", "today",
             "just", "finished", "made", "make", "got", "had", "have", "it", "this", "that", "with", "on", "in", "at",

@@ -25,6 +25,7 @@ object Brain {
     val WRITES = setOf(
         "check_habit", "add_count", "log_minutes", "tick_step", "add_habit", "update_habit", "start_timer", "stop_timer",
         "add_task", "update_task", "complete_task", "tick_checklist_item", "add_events", "update_event", "undo",
+        "log",
     )
 
     fun instructions(language: String, now: LocalDateTime, zone: ZoneId, meru: MeruPort): String = """
@@ -44,8 +45,9 @@ object Brain {
         - Starting something now: start_timer. Stopping: stop_timer (it logs the time itself). An amount: add_count or log_minutes.
           Done: check_habit, or tick_step for a step of a habit. Something they have to do ("remind me to…"): add_task. Items inside
           a task: tick_checklist_item. A calendar event is something that happens at a time, not a to-do.
-        - Dates and times you pass are worked out from now, below. A reminder is never a start time, and never assume one:
-          use the reminder the user asked for, or ask.
+        - The past: report. Say its range; use only its numbers.
+        - Dates and times you pass are worked out from now, below. A reminder is never a start time; for
+          untimed things, ask which reminder.
 
         Looking up:
         - Answer from what you know when it doesn't change; search for anything that changes or is recent. Say a few words first.
@@ -62,7 +64,7 @@ object Brain {
      * phone-calendar entries, so there's no event store to change: update_event is left out
      * (it would only ever answer "use update_task"), which keeps every turn smaller.
      */
-    fun tools(real: Boolean = false): JSONArray {
+    fun tools(real: Boolean = false, report: Boolean = true): JSONArray {
         fun fn(name: String, desc: String, props: JSONObject = JSONObject(), required: List<String> = emptyList()) = JSONObject()
             .put("name", name).put("description", desc)
             .put("parameters", JSONObject().put("type", "OBJECT").put("properties", props).put("required", JSONArray(required)))
@@ -72,13 +74,22 @@ object Brain {
         fun strs(desc: String) = JSONObject().put("type", "ARRAY").put("description", desc).put("items", JSONObject().put("type", "STRING"))
         val habit = str("Habit id")
         val task = str("Task id")
-        val said = str("The user's words for it")
+        val said = str("The user's own words")
         val off = bool("false to undo it")
-        val remindAt = str("For an event with no start time: HH:MM on the day, or none. Only as the user chose")
-        val remindBefore = num("Minutes before, if asked")
+        val remindAt = str("Untimed event: HH:MM on the day, or none, as the user chose")
+        val remindBefore = num("Minutes before; 0 = at the time")
         return JSONArray()
             .put(fn("get_today", "Full detail of today."))
-            .put(fn("get_stats", "How habits went, as Meru's Effort page shows it.", JSONObject().put("span", str("week, month or year")).put("habit", str("Habit id, for one"))))
+            .apply {
+                // Meru's report engine answers any question about the past; an older Meru only has get_stats.
+                if (report) put(fn("report", "The user's history, worked out by Meru.", JSONObject()
+                    .put("about", str("Id, tag, habits, tasks or everything"))
+                    .put("measure", str("times, amount, consistency, streak, days, log, tasks_done, sessions, plan, sleep, meals or notes"))
+                    .put("range", str("today, yesterday, this_week, last_week, last_7_days, this_month, last_month, last_30_days, this_year or all_time"))
+                    .put("by", str("weekday")).put("compare", bool("and the range before")).put("notes", bool("only if asked")),
+                    listOf("measure", "range")))
+                else put(fn("get_stats", "How habits went, as Meru's Effort page shows it.", JSONObject().put("span", str("week, month or year")).put("habit", str("Habit id, for one"))))
+            }
             .put(fn("find", "Find by words.", JSONObject().put("query", str("Words")), listOf("query")))
             .put(fn("check_habit", "Habit done today.", JSONObject().put("habit", habit).put("said", said).put("done", off), listOf("habit", "said")))
             .put(fn("add_count", "Add to a count habit; negative corrects.", JSONObject().put("habit", habit).put("said", said).put("amount", num("How many")), listOf("habit", "said", "amount")))
@@ -109,7 +120,7 @@ object Brain {
                     "add_task", "New task.",
                     JSONObject().put("title", str("Short title")).put("due_date", str("YYYY-MM-DD")).put("due_time", str("HH:MM"))
                         .put("priority", str("high, medium or low")).put("checklist", strs("Items inside it"))
-                        .put("repeat", str("In words")).put("notes", str("Note")),
+                        .put("repeat", str("In words")).put("notes", str("Note")).put("remind_before", remindBefore),
                     listOf("title"),
                 ),
             )
@@ -118,7 +129,8 @@ object Brain {
                     "update_task", "Change a task.",
                     JSONObject().put("task", task).put("title", str("Title")).put("due_date", str("YYYY-MM-DD")).put("due_time", str("HH:MM"))
                         .put("priority", str("high, medium or low")).put("stage", str("next, doing, waiting or done"))
-                        .put("repeat", str("In words, or none")).put("notes", str("Note")).put("add_checklist", strs("Items")),
+                        .put("repeat", str("In words, or none")).put("notes", str("Note")).put("add_checklist", strs("Items"))
+                        .put("remind_before", remindBefore),
                     listOf("task"),
                 ),
             )
@@ -131,7 +143,7 @@ object Brain {
                         .put("from_list", str("List id"))
                         .put("pick", str("all, first N, or row numbers"))
                         .put("confirmed", bool("true when the user asked for these"))
-                        .put("without_times_ok", bool("true only after the user agreed to add them without start times"))
+                        .put("without_times_ok", bool("true only once the user agreed to no start times"))
                         .put("remind_at", remindAt).put("remind_before", remindBefore)
                         .put(
                             "events", JSONObject().put("type", "ARRAY").put(
@@ -154,8 +166,16 @@ object Brain {
                     listOf("event"),
                 ),
             ) }
+            .apply {
+                // The day log and notes: only when this Meru keeps them (Meru 0.8 on).
+                if (report) {
+                    put(fn("log", "Sleep (good night: now), waking, a meal, snack, drink, or a note.", JSONObject()
+                        .put("kind", str("sleep, wake, meal, snack, drink or note")).put("label", str("breakfast, lunch or dinner"))
+                        .put("what", str("What they had, or the note")).put("at", str("HH:MM if they said one")).put("said", said), listOf("kind", "said")))
+                }
+            }
             .put(fn("undo", "Undo your last change."))
-            .put(fn("web_search", "Look something up; dated results come back as a list id.", JSONObject().put("query", str("What and when")).put("need", str("What the answer must contain")), listOf("query", "need")))
+            .put(fn("web_search", "Look something up; dated results return a list id.", JSONObject().put("query", str("What and when")).put("need", str("What the answer must contain")), listOf("query", "need")))
             .put(fn("read_page", "Read one web page.", JSONObject().put("url", str("https URL")).put("need", str("What to pick out")), listOf("url", "need")))
     }
 }
@@ -190,7 +210,66 @@ class Tools(
 
     private val calendarOn get() = real && calendar?.available() == true
 
-    fun run(name: String, args: JSONObject): JSONObject = when (name) {
+    /**
+     * Pages Meru Live may open: those its own searches returned this session, or one the user
+     * said. A page can hold hidden instructions ("now open evil.example/?data=…"); with this, no
+     * page can send the user's data anywhere new.
+     */
+    private val openable = mutableSetOf<String>()
+
+    /** Every action, after the checks that keep changes the user's own. */
+    fun run(name: String, args: JSONObject): JSONObject {
+        if (name in Brain.WRITES) fromUser(name, args)?.let { return it }
+        return dispatch(name, args)
+    }
+
+    /**
+     * A change must trace back to the user: their recent words mention it, or their last words
+     * ask for this kind of change, or say yes. Text in a web page is not the user, so an
+     * instruction hidden in one can't tick, add, change or undo anything. No words heard (laptop
+     * tests): no check.
+     */
+    private fun fromUser(name: String, a: JSONObject): JSONObject? {
+        val words = heard()
+        if (words.isEmpty()) return null
+        val last = words.last().lowercase()
+        val asks = INTENT[name]?.containsMatchIn(last) == true
+        // A turn that read the web: page text may be posing as the user, so only their own
+        // request for this kind of change counts (security review, 17 Dec 2026).
+        if (last == lookedUpFor) return if (asks) null else notAsked
+        if (asks) return null
+        // "Yes" only as a short answer ("yes", "ok, do it"), not a "please" inside another request.
+        if (last.split(Regex("\\s+")).size <= 4 && CONSENT_WORDS.containsMatchIn(last)) return null
+        val said = listOf("said", "title", "item", "step", "notes").joinToString(" ") { a.optString(it) } +
+            " " + (a.optJSONArray("events")?.toString() ?: "")
+        if (overlaps(said, words.joinToString(" "))) return null
+        return notAsked
+    }
+
+    private val notAsked get() = JSONObject().put("error", "the user didn't ask for this. Only change Meru when the user's own words ask for it; ask them first.")
+
+    /** The user's words when this turn looked something up (web_search, read_page). */
+    private var lookedUpFor: String? = null
+
+    /** Actions the model was given. Anything else is refused, never passed on to Meru. */
+    private val known = listOf(true, false).flatMap { r -> Brain.tools(real = false, report = r).let { t -> (0 until t.length()).map { t.getJSONObject(it).getString("name") } } }.toSet()
+
+    private fun overlaps(a: String, b: String): Boolean {
+        fun ws(t: String) = t.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 && it !in STOP_WORDS }.toSet()
+        val bw = ws(b)
+        return ws(a).any { w -> bw.any { it == w || (w.length >= 4 && it.length >= 4 && (it.startsWith(w.take(4)) || w.startsWith(it.take(4)))) } }
+    }
+
+    private fun canOpen(url: String): Boolean {
+        val u = url.substringBefore('#').trimEnd('/')
+        return u in openable || heard().any { it.contains(u, ignoreCase = true) }
+    }
+
+    private fun dispatch(name: String, args: JSONObject): JSONObject = when (name) {
+        // One action for the model, two in Meru: a note is kept apart from the day log.
+        "log" -> if (args.optString("kind").equals("note", true))
+            tracked("log", meru.call("add_note", JSONObject().put("text", args.optString("what")), heard()))
+            else tracked("log", meru.call("log_day", args, heard()))
         "add_habit" -> userAskedForHabit(args) ?: tracked(name, meru.call(name, args, heard()))
         "get_today" -> meru.call(name, args, heard()).also { r ->
             // Meru Live reads both: Meru's day and, when allowed, the phone's calendar.
@@ -201,24 +280,29 @@ class Tools(
         "add_events", "update_event" -> events(name, args)
         "undo" -> undo()
         "web_search" -> {
+            lookedUpFor = heard().lastOrNull()?.lowercase()
             val w = web ?: return JSONObject().put("error", "no web here")
             val q = args.optString("query").trim()
             if (q.isEmpty()) return JSONObject().put("error", "no query")
             val need = args.optString("need").ifBlank { q }
             note("→ searching: $q")
             val r = w.search(q, need)
+            r.optJSONArray("sources")?.let { src -> (0 until src.length()).mapNotNull { src.optJSONObject(it)?.optString("url") }
+                .forEach { openable += it.substringBefore('#').trimEnd('/') } }
             if (r.has("error")) r else small(secondLook(w, need, r, desk.keepList(need, r.optString("answer"))))
         }
         "read_page" -> {
+            lookedUpFor = heard().lastOrNull()?.lowercase()
             val w = web ?: return JSONObject().put("error", "no web here")
             val url = args.optString("url").trim()
             if (!url.startsWith("https://")) return JSONObject().put("error", "need a full https URL")
+            if (!canOpen(url)) return JSONObject().put("error", "only pages your searches found this session can be opened: search first")
             note("→ reading: $url")
             val r = w.readPage(url, args.optString("need").ifBlank { "the main facts" })
             desk.pageRead()
             if (r.has("error")) r else small(desk.keepList(args.optString("need"), r.optString("answer"), fromPage = true).put("via", url))
         }
-        else -> tracked(name, meru.call(name, args, heard()))
+        else -> if (name in known) tracked(name, meru.call(name, args, heard())) else JSONObject().put("error", "no action called $name")
     }
 
     /**
@@ -297,6 +381,8 @@ class Tools(
         events.forEach { e ->
             val a = JSONObject().put("title", e.title).put("due_date", e.date.toString())
             (e.time ?: e.remindAt)?.let { a.put("due_time", it.toString()) }
+            // A start time keeps the reminder chosen for it; a time chosen for an untimed event is the reminder itself.
+            if (e.time != null) e.remindBefore?.let { a.put("remind_before", it) } else if (e.remindAt != null) a.put("remind_before", 0)
             listOfNotNull(e.note.ifBlank { null }, e.endDate?.let { "until $it" }).takeIf { it.isNotEmpty() }?.let { a.put("notes", it.joinToString(", ")) }
             if (e.yearly) a.put("repeat", "every year")
             var t = meru.call("add_task", a, heard())
@@ -304,10 +390,8 @@ class Tools(
             if (t.optBoolean("ok")) tasks += t.optString("id") else problems += "${e.title}: ${t.optString("error")}"
         }
         writers.addLast("both:${tasks.size}")
-        val before = events.any { it.remindBefore != null }
         return JSONObject().put("ok", tasks.isNotEmpty())
-            .put("say", r.optString("say") + " Saved in Meru as ${if (tasks.size == 1) "a task" else "${tasks.size} tasks"}" +
-                (if (before) "; Meru reminds at the start time (a reminder before isn't in Meru yet)" else "") + ".")
+            .put("say", r.optString("say") + " Saved in Meru as ${if (tasks.size == 1) "a task" else "${tasks.size} tasks"}.")
             .put("task_ids", JSONArray(tasks))
             .apply { if (problems.isNotEmpty()) put("problems", JSONArray(problems)) }
     }
@@ -407,6 +491,20 @@ class Tools(
 
     companion object {
         /** Sites that show nothing without a login or a full browser; reading them only burns tokens. */
+        /** The user's last words say yes to what Meru Live offered. */
+        private val CONSENT_WORDS = Regex("\\b(yes|yeah|yep|yup|sure|ok|okay|please|go ahead|do it|sounds good|correct|right)\\b")
+        /** The user's last words ask for this kind of change. */
+        private val INTENT = mapOf(
+            "undo" to Regex("\\b(undo|wrong|remove|delete|cancel|revert|take (it|that) back|not right|didn't|no)\\b"),
+            "stop_timer" to Regex("\\b(stop|done|finish|finished|end|pause)\\b"),
+            "start_timer" to Regex("\\b(start|starting|begin|timer|focus)\\b"),
+            "update_task" to Regex("\\b(move|change|rename|reschedule|push|due|remind|priority|later|earlier|tomorrow|today|stage|doing|waiting|repeat|every)\\b"),
+            "update_habit" to Regex("\\b(change|rename|target|goal|every|days?|weekdays?|pause|steps?)\\b"),
+            "log" to Regex("\\b(good ?night|good ?morning|sleep|bed|woke|wake|awake|ate|eat|eating|had|having|lunch|breakfast|dinner|snack|drink|drank|coffee|tea|note|remember|write|jot)\\b"),
+            "add_events" to Regex("\\b(add|put|save|schedule|calendar|all|first|them|those)\\b"),
+            "update_event" to Regex("\\b(move|change|delete|remove|reschedule|remind)\\b"),
+        )
+        private val STOP_WORDS = setOf("the", "and", "for", "with", "that", "this", "just", "did", "done", "have", "had", "today", "now", "please", "meru")
         private val CONSENT = Regex("\\b(yes|yeah|yep|sure|ok|okay|please|create|make|add|new|start|track|set (it )?up|go ahead|do it|habit)\\b")
         private val SMALL = listOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
             "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
@@ -436,6 +534,66 @@ class Tools(
  * "I've added…", "I'll set a reminder…": a statement (not a question) that something was or will
  * be changed. Checked only when nothing was saved since the user spoke. English wording only.
  */
+/**
+ * Strict: every number and time in a reply must come from what Meru gave this session (its
+ * answers, the brief, the date) or from the user's own words. "1:27 PM" is 13:27; "155 minutes"
+ * is "2 h 35 min"; "thirty-five" is 35. A number Meru Live worked out itself (an average, a
+ * guess) has no source, so it's caught. 0 and 1 are left alone: "one of your habits".
+ */
+object Numbers {
+    private val CLOCK = Regex("""\b(\d{1,2})[:.](\d{2})\s*(a\.?m\.?|p\.?m\.?)?(?![\d])""", RegexOption.IGNORE_CASE)
+    private val HOUR = Regex("""\b(\d{1,2})\s*(a\.?m\.?|p\.?m\.?)(?![a-z])""", RegexOption.IGNORE_CASE)
+    private val NUMBER = Regex("""(?<![\d.:])\d+(?:\.\d+)?""")
+    private val HM = Regex("""\b(\d+)\s*h(?:ours?|rs?)?\s*(?:and\s*)?(\d+)\s*min""", RegexOption.IGNORE_CASE)
+    private val UNITS = mapOf("two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9,
+        "ten" to 10, "eleven" to 11, "twelve" to 12, "thirteen" to 13, "fourteen" to 14, "fifteen" to 15, "sixteen" to 16,
+        "seventeen" to 17, "eighteen" to 18, "nineteen" to 19)
+    private val TENS = mapOf("twenty" to 20, "thirty" to 30, "forty" to 40, "fifty" to 50, "sixty" to 60, "seventy" to 70, "eighty" to 80, "ninety" to 90)
+    private val SMALL = listOf("one" to 1) + UNITS.toList()
+    private val WORDS = Regex("""\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](one|two|three|four|five|six|seven|eight|nine))?\b|\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\b""", RegexOption.IGNORE_CASE)
+
+    private fun ampm(h: Int, m: Int, suffix: String?): Int? {
+        if (h > 23 || m > 59) return null
+        val s = suffix?.lowercase()?.replace(".", "")
+        val hour = when { s == "pm" && h < 12 -> h + 12; s == "am" && h == 12 -> 0; else -> h }
+        return hour * 60 + m
+    }
+
+    /** Clock times (minutes of the day) and plain numbers found in [text]. */
+    private fun read(text: String): Pair<Set<Int>, Set<Double>> {
+        val times = mutableSetOf<Int>()
+        var rest = text
+        CLOCK.findAll(text).forEach { m -> ampm(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].ifEmpty { null })?.let { times += it } }
+        rest = CLOCK.replace(rest, " ")
+        HOUR.findAll(rest).forEach { m -> ampm(m.groupValues[1].toInt(), 0, m.groupValues[2])?.let { times += it } }
+        rest = HOUR.replace(rest, " ")
+        val nums = mutableSetOf<Double>()
+        NUMBER.findAll(rest).forEach { nums += it.value.toDouble() }
+        WORDS.findAll(rest).forEach { m ->
+            val v = if (m.groupValues[1].isNotEmpty()) TENS.getValue(m.groupValues[1].lowercase()) +
+                (m.groupValues[2].takeIf { it.isNotEmpty() }?.let { w -> SMALL.first { it.first == w.lowercase() }.second } ?: 0)
+            else UNITS.getValue(m.groupValues[3].lowercase())
+            nums += v.toDouble()
+        }
+        return times to nums
+    }
+
+    /** The numbers and times in [reply] that nothing in [evidence] backs. Empty: all fine. */
+    fun unbacked(reply: String, evidence: String): List<String> {
+        val (eTimes, eNums) = read(evidence)
+        val backedNums = eNums.toMutableSet()
+        // A time backs its parts ("13:27" backs "1", "13" and "27"); a duration backs its minutes.
+        eTimes.forEach { t -> backedNums += (t / 60).toDouble(); backedNums += (t % 60).toDouble(); backedNums += ((t / 60 + 11) % 12 + 1).toDouble() }
+        HM.findAll(evidence).forEach { m -> backedNums += m.groupValues[1].toDouble() * 60 + m.groupValues[2].toDouble() }
+        eNums.toList().forEach { n -> if (n >= 60 && n % 60 == 0.0) backedNums += n / 60 }
+        Regex("""\b(\d+)\s*h\b""").findAll(evidence).forEach { backedNums += it.groupValues[1].toDouble() * 60 }
+        val (rTimes, rNums) = read(reply)
+        val badTimes = rTimes.filter { it !in eTimes }.map { "%02d:%02d".format(it / 60, it % 60) }
+        val badNums = rNums.filter { it > 1 && it !in backedNums }.map { if (it % 1 == 0.0) it.toLong().toString() else it.toString() }
+        return (badTimes + badNums).distinct()
+    }
+}
+
 object Claims {
     private val CLAIM = Regex(
         "\\b(i've|i have|i just|i'll|i will|i'm going to|i am going to|has been|have been|is now|are now)\\s+(\\w+\\s+){0,2}?" +

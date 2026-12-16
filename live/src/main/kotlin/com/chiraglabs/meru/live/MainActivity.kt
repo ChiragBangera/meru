@@ -187,7 +187,7 @@ class MainActivity : ComponentActivity() {
                             Option(LiveIcons.Settings, "Settings") { sheet = Sheet.Settings }
                             Option(LiveIcons.PlayCircle, "Try offline demo") { dismiss(); call.preview() }
                             if (Updater.enabled) Option(LiveIcons.Replay, "Check for updates") { Updater.check(this@MainActivity) }
-                            if (Updater.enabled) Note(updateLine(Updater.state))
+                            if (Updater.enabled) Note(updateLine(Updater.state, LiveHost.version(this@MainActivity)))
                             if (devBuild) Option(LiveIcons.Science, "Developer checks") {
                                 if (!call.configured) sheet = Sheet.Settings else {
                                     dismiss()
@@ -211,10 +211,10 @@ class MainActivity : ComponentActivity() {
 }
 
 /** One line for the menu: where the update stands. */
-internal fun updateLine(s: Updater.State) = when (s) {
-    Updater.State.Idle -> "Version ${BuildConfig.VERSION_NAME}"
+internal fun updateLine(s: Updater.State, version: String) = when (s) {
+    Updater.State.Idle -> "Version $version"
     Updater.State.Checking -> "Checking GitHub…"
-    Updater.State.UpToDate -> "Version ${BuildConfig.VERSION_NAME} · up to date"
+    Updater.State.UpToDate -> "Version $version · up to date"
     is Updater.State.Available -> "Version ${s.release.version} is available (${s.release.size / 1_000_000} MB)"
     is Updater.State.Downloading -> "Downloading ${s.release.version}… ${s.percent}%"
     is Updater.State.Ready -> "Version ${s.release.version} is ready to install"

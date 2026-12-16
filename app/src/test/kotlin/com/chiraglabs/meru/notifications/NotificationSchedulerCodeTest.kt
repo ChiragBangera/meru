@@ -44,41 +44,6 @@ class NotificationSchedulerCodeTest {
     }
 
     @Test
-    fun `Meru's card and alarm sit outside every band`() {
-        val alarms = mutableSetOf(
-            NotificationScheduler.ROLLOVER_REQUEST_CODE,
-            NotificationScheduler.MORNING_REQUEST_CODE,
-            NotificationScheduler.DIGEST_REQUEST_CODE,
-            NotificationScheduler.EVENING_REQUEST_CODE,
-            NotificationScheduler.LOOK_BACK_REQUEST_CODE,
-        )
-        val notifs = mutableSetOf(
-            HabitNotifier.MORNING_ID, HabitNotifier.DIGEST_ID, HabitNotifier.EVENING_ID,
-            HabitNotifier.LOOK_BACK_ID, HabitNotifier.BACKUP_ID,
-            com.chiraglabs.meru.timer.SessionTimerService.FOCUS_NOTIFICATION_ID,
-            com.chiraglabs.meru.timer.SessionTimerService.COMPLETION_NOTIFICATION_ID,
-        )
-        for (id in ids) {
-            alarms += NotificationScheduler.alarmRequestCode(id)
-            alarms += NotificationScheduler.taskAlarmRequestCode(id)
-            alarms += NotificationScheduler.timerAlarmRequestCode(id)
-            alarms += NotificationScheduler.snoozeRequestCode(id)
-            notifs += NotificationScheduler.habitNotificationId(id)
-            notifs += NotificationScheduler.taskNotificationId(id)
-            for (index in 0 until NotificationScheduler.STEP_SLOTS) {
-                alarms += NotificationScheduler.alarmRequestCode(id, index, null)
-                alarms += NotificationScheduler.alarmRequestCode(id, null, index)
-                notifs += NotificationScheduler.habitNotificationId(id, index, null)
-                notifs += NotificationScheduler.habitNotificationId(id, null, index)
-            }
-        }
-        assertTrue(com.chiraglabs.meru.meru.Meru.ALARM_CODE !in alarms)
-        assertTrue(com.chiraglabs.meru.meru.MeruNotifier.CARD_ID !in notifs)
-        // Outside the habit, step, pacing and task notification bands (1.3B to 1.7B).
-        assertTrue(com.chiraglabs.meru.meru.MeruNotifier.CARD_ID !in 1_300_000_000 until 1_800_000_000)
-    }
-
-    @Test
     fun `step slots overflow instead of colliding with neighbouring habit ids`() {
         // Slot indexes are clamped, so an out-of-range index can never bleed
         // into the next id's block.

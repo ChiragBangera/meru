@@ -56,7 +56,6 @@ import com.chiraglabs.meru.notifications.NotifKind
 import com.chiraglabs.meru.notifications.NotifPrefs
 import com.chiraglabs.meru.notifications.NotificationScheduler
 import com.chiraglabs.meru.ui.components.AppPanel
-import com.chiraglabs.meru.ui.meru.meruHero
 import com.chiraglabs.meru.ui.components.AppRow
 import com.chiraglabs.meru.ui.components.MeruSwitch
 import com.chiraglabs.meru.ui.components.SectionLabel
@@ -73,7 +72,7 @@ import kotlinx.coroutines.launch
  * backup rows hidden until they exist, Focus timer shown as always on).
  */
 @Composable
-fun NotificationsPage(onBack: () -> Unit, onOpenMeru: () -> Unit = {}) {
+fun NotificationsPage(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { NotifPrefs(context) }
@@ -82,8 +81,6 @@ fun NotificationsPage(onBack: () -> Unit, onOpenMeru: () -> Unit = {}) {
     val master by prefs.master.collectAsState(initial = true)
     val moments by (context.applicationContext as MeruApp).repository.watched.moments.collectAsState(initial = DEFAULT_MOMENTS)
     val is24 = rememberIs24Hour()
-    // Meru on: its board ("Settings › Notifications, Meru on") replaces the kinds it handles.
-    val meruOn by remember { com.chiraglabs.meru.meru.MeruPrefs(context).on }.collectAsState(initial = remember { com.chiraglabs.meru.meru.MeruPrefs.isOnNow(context) })
 
     val nm = context.getSystemService(android.app.NotificationManager::class.java)
     val am = context.getSystemService(android.app.AlarmManager::class.java)
@@ -152,26 +149,18 @@ fun NotificationsPage(onBack: () -> Unit, onOpenMeru: () -> Unit = {}) {
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp).semantics { heading() },
         )
         Text(
-            if (meruOn) "Meru has your reminders now. What it doesn’t handle is here."
-            else "One nudge per moment, never repeated. Each switch here is also a channel in Android settings.",
+            "One nudge per moment, never repeated. Each switch here is also a channel in Android settings.",
             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 19.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp),
         )
 
-        if (meruOn) {
-            HandedToMeru(onOpenMeru)
-            SectionLabel("All")
-        } else {
-            Spacer(Modifier.height(16.dp))
-        }
+        Spacer(Modifier.height(16.dp))
         // One switch for all of it; the kinds below keep their own settings for when it's back on.
         AppPanel {
             SwitchRow(
                 title = "All notifications",
                 subtitle = when {
-                    meruOn && master -> "Off silences Meru’s card too. A running timer still shows its card."
-                    meruOn -> "Everything is off, Meru’s card too. A running timer still shows its card."
                     master -> "Meru can remind you · each kind below can still be off"
                     else -> "Everything is off. A running timer still shows its card."
                 },
@@ -184,25 +173,12 @@ fun NotificationsPage(onBack: () -> Unit, onOpenMeru: () -> Unit = {}) {
                         .filter { it.id != com.chiraglabs.meru.timer.SessionTimerService.FOCUS_NOTIFICATION_ID }
                         .forEach { n -> nm.cancel(n.id) }
                     NotificationScheduler(context).rescheduleAll()
-                    if (v) com.chiraglabs.meru.meru.Meru.refreshAsync(context)
                 }
             }
         }
 
         SectionLabel("Permissions")
-        if (meruOn) AppPanel {
-            MeruPermissionRow(allowed, if (allowed) "Notifications allowed" else "Notifications are off", if (allowed) "The card and its peeks can appear" else "Meru’s card can’t show until you allow them", divider = false) {
-                if (android.os.Build.VERSION.SDK_INT >= 33) permission.launch(android.Manifest.permission.POST_NOTIFICATIONS) else openAppSettings()
-            }
-            MeruPermissionRow(exact, if (exact) "Exact alarms on" else "Exact alarms are off", if (exact) "Firm items and timers arrive on the minute" else "Firm items and timers may land a few minutes late") {
-                context.startActivity(
-                    android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:" + context.packageName)),
-                )
-            }
-            MeruPermissionRow(dnd, "Do Not Disturb access", "So focus sessions can quiet other apps", okText = "Allowed") {
-                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-            }
-        } else AppPanel {
+        AppPanel {
             PermissionRow(
                 ok = allowed,
                 title = if (allowed) "Notifications allowed" else "Notifications are off",
@@ -229,39 +205,6 @@ fun NotificationsPage(onBack: () -> Unit, onOpenMeru: () -> Unit = {}) {
                 subtitle = "So focus sessions can quiet other apps",
                 onFix = { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) },
             )
-        }
-
-        if (meruOn) {
-            SectionLabel("Focus and data")
-            AppPanel(Modifier.alpha(if (master) 1f else 0.45f)) {
-                AppRow(
-                    title = NotifKind.TIMER.title,
-                    subtitle = "The live card while a session runs · Android keeps it on",
-                    value = "Always",
-                    divider = false,
-                )
-                val tu = NotifKind.TIMES_UP
-                SwitchRow(
-                    title = tu.title,
-                    subtitle = "Silent while the card is on · vibration is in Bead & card",
-                    checked = on[tu] != false,
-                    divider = true,
-                ) { toggle(tu, it) }
-                val bk = NotifKind.BACKUP
-                SwitchRow(
-                    title = bk.title,
-                    subtitle = if (on[bk] != false && bk in muted && allowed) "Muted in Android settings" else bk.summary,
-                    checked = on[bk] != false,
-                    divider = true,
-                ) { toggle(bk, it) }
-            }
-            NotifButtons(
-                test = "Send a test peek",
-                onTest = { scope.launch { com.chiraglabs.meru.meru.Meru.testPeek(context) } },
-                onAndroid = ::openAppSettings,
-                meru = true,
-            )
-            return@Column
         }
 
         SectionLabel("Habits")
@@ -327,35 +270,16 @@ fun NotificationsPage(onBack: () -> Unit, onOpenMeru: () -> Unit = {}) {
             test = "Send a test reminder",
             onTest = { scope.launch { HabitNotifier.test(context) } },
             onAndroid = ::openAppSettings,
-            meru = false,
         )
     }
 }
 
-/**
- * The page's two buttons. Without Meru they sit side by side (NotifSettings
- * board); with Meru on they stack, test peek in ink over Android settings on
- * the sunken neutral (Notifications, Meru on board).
- */
+/** The page's two buttons, side by side (NotifSettings board). */
 @Composable
-private fun NotifButtons(test: String, onTest: () -> Unit, onAndroid: () -> Unit, meru: Boolean) {
+private fun NotifButtons(test: String, onTest: () -> Unit, onAndroid: () -> Unit) {
     val ink = MaterialTheme.colorScheme.onSurface
     val paper = MaterialTheme.colorScheme.background
     val style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-    if (meru) {
-        val shape = RoundedCornerShape(18.dp)
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                Modifier.fillMaxWidth().height(52.dp).clip(shape).background(ink).clickable(role = Role.Button, onClick = onTest),
-                contentAlignment = Alignment.Center,
-            ) { Text(test, color = paper, style = style) }
-            Box(
-                Modifier.fillMaxWidth().height(52.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(role = Role.Button, onClick = onAndroid),
-                contentAlignment = Alignment.Center,
-            ) { Text("Android settings", color = ink, style = style) }
-        }
-        return
-    }
     Row(
         Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -387,36 +311,6 @@ private fun NotifButtons(test: String, onTest: () -> Unit, onAndroid: () -> Unit
         ) {
             Text("Android settings", color = ink, textAlign = TextAlign.Center, style = style)
         }
-    }
-}
-
-/** "Handed to Meru": what the card now carries, and the way to its settings. */
-@Composable
-private fun HandedToMeru(onOpenMeru: () -> Unit) {
-    val shape = RoundedCornerShape(24.dp)
-    Column(
-        Modifier
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp)
-            .fillMaxWidth()
-            .meruHero(shape)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            com.chiraglabs.meru.ui.meru.HeroMark(36.dp, 18.dp)
-            Text(
-                "Handed to Meru",
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.ExtraBold),
-                color = com.chiraglabs.meru.ui.meru.HeroInk,
-                modifier = Modifier.semantics { heading() },
-            )
-        }
-        Text(
-            "Habit reminders, pacing, steps, the morning check-in, task deadlines, the overdue digest, the evening plan and the Sunday look-back now come as one quiet card.",
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
-            color = com.chiraglabs.meru.ui.meru.HeroInk.copy(alpha = 0.76f),
-        )
-        com.chiraglabs.meru.ui.meru.HeroPill("Bead & card settings", onClick = onOpenMeru)
     }
 }
 
@@ -514,38 +408,4 @@ fun notificationsSummary(allowed: Boolean, on: Map<NotifKind, Boolean>, quiet: B
     if (!allowed) return "Blocked · tap to allow"
     val count = NotifKind.entries.count { on[it] != false }
     return listOfNotNull("Allowed", "$count kinds on", if (quiet) "quiet at night" else null).joinToString(" · ")
-}
-
-/**
- * A permission with Meru on (Notifications, Meru on board): words left, a tick
- * on the right, or [okText] when it isn't needed for the card; Turn on when not.
- */
-@Composable
-private fun MeruPermissionRow(ok: Boolean, title: String, subtitle: String, divider: Boolean = true, okText: String? = null, onFix: () -> Unit) {
-    AppRow(
-        title = title,
-        subtitle = subtitle,
-        divider = divider,
-        modifier = Modifier.semantics(mergeDescendants = true) {},
-        trailing = {
-            when {
-                ok && okText != null -> Text(okText, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                ok -> Box(
-                    Modifier.size(30.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.Check, "Allowed", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(15.dp)) }
-                else -> {
-                    val shape = RoundedCornerShape(12.dp)
-                    Box(Modifier.heightIn(min = 44.dp).clip(shape).clickable(role = Role.Button, onClick = onFix), contentAlignment = Alignment.Center) {
-                        Box(
-                            Modifier.height(36.dp).clip(shape).background(MaterialTheme.colorScheme.onSurface).padding(horizontal = 12.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("Turn on", color = MaterialTheme.colorScheme.background, style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold))
-                        }
-                    }
-                }
-            }
-        },
-    )
 }

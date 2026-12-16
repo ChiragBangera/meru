@@ -13,7 +13,8 @@ object VoiceContract {
      * Granted by Android only to an app signed with Meru's own key, or with the one other
      * certificate Meru names (the key that signs the Meru Live APK): see the manifest.
      */
-    const val PERMISSION = "com.chiraglabs.meru.permission.VOICE"
+    /** com.chiraglabs.meru.permission.VOICE; the dev app declares VOICE_DEV so both can be installed together. */
+    val PERMISSION: String = com.chiraglabs.meru.BuildConfig.VOICE_PERMISSION
 
     /** Meru's provider authority is its application id + this (".voice"). */
     const val AUTHORITY_SUFFIX = ".voice"
@@ -31,6 +32,17 @@ object VoiceContract {
     const val GET_TODAY = "get_today"
     /** How habits went over the last 7 days, 30 days or this year: the Effort page's numbers. */
     const val GET_STATS = "get_stats"
+    /** History, one measure over one range, worked out by Meru ([Reports]). Supersedes get_stats. */
+    const val REPORT = "report"
+
+    /** Sleep, waking, a meal, snack or drink: when, and what ("good night" is sleep, now). */
+    const val LOG_DAY = "log_day"
+    /** A note: something worth keeping that isn't a task. */
+    const val ADD_NOTE = "add_note"
+
+    /** What this Meru answers, sent with [VERSION_CALL], so Meru Live never asks an older Meru for more. */
+    val ACTIONS = listOf(BRIEF, GET_TODAY, GET_STATS, REPORT, FIND, CHECK_HABIT, ADD_COUNT, LOG_MINUTES, TICK_STEP,
+        ADD_HABIT, UPDATE_HABIT, ADD_TASK, UPDATE_TASK, COMPLETE_TASK, TICK_CHECKLIST_ITEM, UNDO, LOG_DAY, ADD_NOTE)
     const val FIND = "find"
     const val CHECK_HABIT = "check_habit"
     const val ADD_COUNT = "add_count"

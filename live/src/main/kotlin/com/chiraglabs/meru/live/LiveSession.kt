@@ -60,7 +60,12 @@ class LiveSession(
     private val claimCheck: Boolean = false,
     /** The user's language is written in Latin letters: a reply in another script gets sent back (15 Dec: Mandarin to an English speaker). */
     private val latinOnly: Boolean = false,
+    /** Strict: numbers and times in a reply must come from Meru's answers or the user's words ([Numbers]). */
+    private val numberCheck: Boolean = false,
 ) {
+    /** What backs a number: the instructions (brief, date), every action result, the user's words. */
+    private val evidence = StringBuilder(systemText)
+    @Volatile private var numbersSent = false
     @Volatile private var languageSent = false
     // Since the user last spoke: did any action change Meru, and was a correction already sent?
     @Volatile private var wroteSinceUser = false
@@ -97,7 +102,10 @@ class LiveSession(
     fun heard(): List<String> = synchronized(pastUser) { pastUser.toList() + youText.toString().trim() }.filter { it.isNotBlank() }
 
     private fun rememberUser() = synchronized(pastUser) {
-        youText.toString().trim().takeIf { it.isNotEmpty() }?.let { pastUser.addLast(it); while (pastUser.size > 3) pastUser.removeFirst() }
+        youText.toString().trim().takeIf { it.isNotEmpty() }?.let {
+            synchronized(evidence) { evidence.append('\n').append(it) }
+            pastUser.addLast(it); while (pastUser.size > 3) pastUser.removeFirst()
+        }
     }
     private val geminiText = StringBuilder()
 
@@ -196,7 +204,7 @@ class LiveSession(
         rememberUser()
         youText.setLength(0); youText.append(text)
         youNewTurn = false
-        wroteSinceUser = false; claimSent = false; languageSent = false
+        wroteSinceUser = false; claimSent = false; languageSent = false; numbersSent = false
         TestLog.d("typed: $text")
         note(text, turnComplete = true, fromApp = false)
     }
@@ -319,6 +327,7 @@ class LiveSession(
                 val result = runCatching { runTool(name, args) }
                     .getOrElse { JSONObject().put("error", it.message ?: "failed") }
                 if (isWrite(name, result)) wroteSinceUser = true
+                synchronized(evidence) { evidence.append('\n').append(result.toString()) }
                 events.tool(name, args, result)
                 logLong("tool $name $args -> $result")
                 responses.put(
@@ -343,7 +352,7 @@ class LiveSession(
         }
 
         sc.optJSONObject("inputTranscription")?.optString("text")?.takeIf { it.isNotEmpty() }?.let {
-            if (youNewTurn) { rememberUser(); youText.setLength(0); wroteSinceUser = false; claimSent = false; languageSent = false }
+            if (youNewTurn) { rememberUser(); youText.setLength(0); wroteSinceUser = false; claimSent = false; languageSent = false; numbersSent = false }
             youText.append(it)
             events.you(it, youNewTurn)
             youNewTurn = false
@@ -406,6 +415,18 @@ class LiveSession(
                     note(
                         "[Note from the app, not spoken by the user: you said something was changed, but nothing was saved in Meru " +
                             "for this request. If the user asked for it, do it now with the right tool. If no tool can do it, tell them plainly it wasn't done.]",
+                        turnComplete = true,
+                    )
+                } else if (numberCheck && !numbersSent && reply.isNotEmpty() &&
+                    Numbers.unbacked(reply, synchronized(evidence) { evidence.toString() } + "\n" + youText).isNotEmpty()) {
+                    // A number with no source: an estimate, a sum it did itself, or a slip. Make it say only Meru's.
+                    numbersSent = true
+                    val bad = Numbers.unbacked(reply, synchronized(evidence) { evidence.toString() } + "\n" + youText)
+                    TestLog.d("number check: ${bad.joinToString()} in \"$reply\" has no source; asking it to correct")
+                    note(
+                        "[Note from the app, not spoken by the user: you said ${bad.joinToString(", ")}, which isn't in anything Meru gave you " +
+                            "or the user said. Correct it now, using only numbers and times from Meru's answers (ask report if you need one). " +
+                            "If Meru doesn't have it, say you don't know.]",
                         turnComplete = true,
                     )
                 } else {

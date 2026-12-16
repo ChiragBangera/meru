@@ -52,8 +52,8 @@ android {
         // Android 12 and up only (17 Nov 2026): older phones keep the version they have.
         minSdk = 31
         targetSdk = 36
-        versionCode = 26
-        versionName = "0.7.0"
+        versionCode = 27
+        versionName = "0.8.0"
         // The dev app's own tools (Meru's test clock and trace), debuggable or not.
         buildConfigField("boolean", "DEV", "false")
     }
@@ -74,12 +74,18 @@ android {
             // Installs beside the Play build as the dev app, so testing never touches real data.
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
+            // Its own voice permission: two apps may not declare one name with different keys,
+            // so the dev app could not install beside a Play Meru that declares the release one.
+            manifestPlaceholders["voicePermission"] = "com.chiraglabs.meru.permission.VOICE_DEV"
+            buildConfigField("String", "VOICE_PERMISSION", "\"com.chiraglabs.meru.permission.VOICE_DEV\"")
             buildConfigField("boolean", "DEV", "true")
             // -PdevFast: the dev app at the speed of a Play build, to judge motion. A debuggable
             // app runs much of Compose in the interpreter. run-as and the debugger don't work in it.
             if (project.hasProperty("devFast")) isDebuggable = false
         }
         release {
+            manifestPlaceholders["voicePermission"] = "com.chiraglabs.meru.permission.VOICE"
+            buildConfigField("String", "VOICE_PERMISSION", "\"com.chiraglabs.meru.permission.VOICE\"")
             isMinifyEnabled = true
             isShrinkResources = true
             // Your own key in keystore.properties; without one the release build is left unsigned.
@@ -132,6 +138,7 @@ androidComponents {
     finalizeDsl { android ->
         for (name in listOf("nonMinifiedRelease", "benchmarkRelease")) {
             android.buildTypes.findByName(name)?.apply {
+                matchingFallbacks += "release"
                 applicationIdSuffix = ".bench"
                 signingConfig = android.signingConfigs.getByName("debug")
             }
@@ -173,6 +180,8 @@ dependencies {
     implementation(libs.fragment)
     // Installs the Baseline Profile on sideloaded builds and benchmark runs (Play does it from the APK).
     implementation(libs.profileinstaller)
+    // Meru Live, the voice companion: off until the user sets it up with their own key.
+    implementation(project(":live"))
     "baselineProfile"(project(":baselineprofile"))
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

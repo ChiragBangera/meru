@@ -130,8 +130,12 @@ class BrainTest {
         val instructions = Brain.instructions("English", Evals.NOW, Evals.ZONE, meru())
         // As sent on the phone with the user's Meru (the evals add update_event for pretend events).
         val tools = Brain.tools(real = true).toString()
-        // About 4 characters a token: keep the fixed part under ~2,500 tokens.
-        assertTrue("instructions ${instructions.length} + tools ${tools.length} chars", instructions.length + tools.length < 10_000)
+        // About 4 characters a token: keep the fixed part near 2,500 tokens. Raised from 10,000 to 10,100
+        // on 17 Dec 2026 for report (it replaced get_stats and answers every question about the past);
+        // the pretend Meru's brief here also carries 38 characters a real session doesn't.
+        // 10,200 since 17 Dec 2026: add_task and update_task take remind_before (default 10 minutes early).
+        // 10,750 since 17 Dec 2026: one log action for sleep, waking, meals and notes (merged from two to save ~280).
+        assertTrue("instructions ${instructions.length} + tools ${tools.length} chars", instructions.length + tools.length < 10_750)
     }
 
     @Test fun everyEvalCaseHasAUniqueName() {

@@ -25,8 +25,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WeeklyFocusEntity::class,
         StageEntity::class,
         SavedLinkEntity::class,
+        DayLogEntity::class,
+        NoteEntity::class,
     ],
-    version = 24,
+    version = 25,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -39,6 +41,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun planDao(): PlanDao
     abstract fun stageDao(): StageDao
     abstract fun savedLinkDao(): SavedLinkDao
+    abstract fun dayLogDao(): DayLogDao
+    abstract fun noteDao(): NoteDao
 
     companion object {
         /**
@@ -676,6 +680,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v25: a task can remind some minutes before its due time (every task so far: at the time,
+         * null), and two new tables: the day log (sleep, wake, meals) and notes. Both start empty.
+         */
+        val MIGRATION_24_25 = object : Migration(24, 25) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `tasks` ADD COLUMN `remindBefore` INTEGER")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `day_log` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `kind` INTEGER NOT NULL, `at` INTEGER NOT NULL, `label` TEXT NOT NULL, `what` TEXT NOT NULL, `timeGiven` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_day_log_at` ON `day_log` (`at`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `notes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `text` TEXT NOT NULL, `habitId` INTEGER, `taskId` INTEGER, `createdAt` INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_notes_createdAt` ON `notes` (`createdAt`)")
+            }
+        }
+
         private fun seedStages(db: SupportSQLiteDatabase) {
             DEFAULT_STAGES.forEach { s ->
                 db.execSQL(
@@ -711,6 +729,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_21_22,
                 MIGRATION_22_23,
                 MIGRATION_23_24,
+                MIGRATION_24_25,
             )
         }
 

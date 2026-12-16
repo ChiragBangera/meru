@@ -15,224 +15,50 @@ import org.json.JSONObject
 private val Context.meruStore by preferencesDataStore(name = "meru_prefs")
 
 /**
- * Meru's settings (Setup, Settings › Meru) and its memory of today. Off by
- * default: nothing changes for anyone until they hand their reminders over.
+ * What the day engine remembers for the widgets: the level and the morning,
+ * evening and look-back moments it plans with, today's memory, and Move's Undo. The bead and the card that used these to show
+ * themselves were removed on 17 Dec 2026; their keys are left on disk, unread.
  */
 class MeruPrefs(private val context: Context) {
 
     private object Keys {
-        val on = booleanPreferencesKey("on")
         val level = stringPreferencesKey("level")
         val morning = booleanPreferencesKey("morning_on")
         val evening = booleanPreferencesKey("evening_on")
         val lookBack = booleanPreferencesKey("look_back_on")
-        val vibrate = booleanPreferencesKey("timer_vibration")
-        val meetShown = booleanPreferencesKey("meet_shown")
         val memory = stringPreferencesKey("memory")
-        // Stored under its first name; renaming the key would reset the setting on every phone.
-        val inside = booleanPreferencesKey("bead_inside_sadhana")
-        val edge = stringPreferencesKey("bead_edge")
-        val size = stringPreferencesKey("bead_size")
-        // 0.4
-        val tuckApps = androidx.datastore.preferences.core.stringSetPreferencesKey("tuck_apps")
-        val tuckAppsSet = booleanPreferencesKey("tuck_apps_set")
-        val askDue = booleanPreferencesKey("usage_ask_due")
-        val askDone = booleanPreferencesKey("usage_ask_done")
-        val askName = stringPreferencesKey("usage_ask_name")
-        val stepBack = booleanPreferencesKey("coach_step_back")
-        val betterTimes = booleanPreferencesKey("coach_better_times")
-        val steppedBack = androidx.datastore.preferences.core.stringSetPreferencesKey("coach_stepped_back")
-        val notBefore = stringPreferencesKey("coach_not_before")
-        val shownUntil = stringPreferencesKey("coach_shown_until")
         val planBefore = stringPreferencesKey("coach_plan_before")
     }
 
     private val data: Flow<Preferences> get() = context.meruStore.data
 
-    val on: Flow<Boolean> = data.map { it[Keys.on] ?: false }
     val level: Flow<MeruLevel> = data.map { MeruLevel.of(it[Keys.level]) }
     val morningOn: Flow<Boolean> = data.map { it[Keys.morning] ?: true }
     val eveningOn: Flow<Boolean> = data.map { it[Keys.evening] ?: true }
     val lookBackOn: Flow<Boolean> = data.map { it[Keys.lookBack] ?: true }
 
-    /** A soft vibration when a timer ends. Off: a timer ends in silence. */
-    val timerVibration: Flow<Boolean> = data.map { it[Keys.vibrate] ?: false }
-
-    /** Meet Meru has been offered once (after onboarding, or from What's new). */
-    val meetShown: Flow<Boolean> = data.map { it[Keys.meetShown] ?: false }
-
-    suspend fun isOn(): Boolean = on.first()
-
-    /**
-     * 0.3 · Where it shows › Over other apps: the bead, when Android allows it
-     * (MeruBead.canShow). Kept as a plain flag too, so the windows and receivers
-     * can read it at once. Off until set up.
-     */
-    val beadOn: Flow<Boolean> = data.map { it[booleanPreferencesKey(KEY_BEAD)] ?: false }
-
-    /** Inside Meru too: off hides the bead while the app is open. */
-    val insideToo: Flow<Boolean> = data.map { it[Keys.inside] ?: false }
-
-    /** Which edge it rests on: dragging it there, or TalkBack's Move to the other edge, remembers it. */
-    val edge: Flow<BeadEdge> = data.map { BeadEdge.of(it[Keys.edge]) }
-
-    /** Standard 44 dp or Large 56 dp. */
-    val size: Flow<String> = data.map { it[Keys.size] ?: SIZE_STANDARD }
-
-    suspend fun setBeadOn(value: Boolean) {
-        context.meruStore.edit { it[booleanPreferencesKey(KEY_BEAD)] = value }
-        flags(context).edit().putBoolean(FLAG_BEAD, value).apply()
-    }
-
-    suspend fun setInsideToo(value: Boolean) = context.meruStore.edit { it[Keys.inside] = value }
-    suspend fun setEdge(value: BeadEdge) {
-        setEdgeNow(context, value)
-        context.meruStore.edit { it[Keys.edge] = value.name }
-    }
-    suspend fun setSize(large: Boolean) = context.meruStore.edit { it[Keys.size] = if (large) SIZE_LARGE else SIZE_STANDARD }
-
-    /**
-     * Turning on starts a fresh memory: nothing that already passed today
-     * catches up. Use [Meru.setOn], which also switches the reminders over.
-     */
-    suspend fun setOn(value: Boolean) {
-        context.meruStore.edit {
-            it[Keys.on] = value
-            it[Keys.memory] = MeruMemoryCodec.encode(MeruMemory())
-        }
-        flags(context).edit().putBoolean(FLAG_ON, value).apply()
-    }
-
     companion object {
         private const val FLAGS = "meru_flags"
         private const val FLAG_ON = "on"
-        private const val FLAG_BEAD = "bead"
-        private const val FLAG_HEIGHT = "bead_height"
-        private const val FLAG_EDGE = "bead_edge"
-        private const val KEY_BEAD = "bead_on"
-        internal const val FLAG_LAST_CARD = "last_card"
-        const val SIZE_STANDARD = "standard"
-        const val SIZE_LARGE = "large"
-
-        /** About a third of the way down (Bead board). */
-        const val DEFAULT_HEIGHT = 1f / 3f
+        private const val FLAG_OPENS_ON_TASKS = "opens_on_tasks"
 
         internal fun flags(context: Context) = context.getSharedPreferences(FLAGS, Context.MODE_PRIVATE)
 
-        /** A plain read for receivers that must decide at once (a stale alarm from before Meru). */
-        fun isOnNow(context: Context): Boolean = flags(context).getBoolean(FLAG_ON, false)
+        /**
+         * The bead and card were on before this update: they had taken over
+         * reminders. Read once at start-up so reminders come back without a
+         * burst of catch-ups, then cleared ([clearWasOn]).
+         */
+        fun wasOn(context: Context): Boolean = flags(context).getBoolean(FLAG_ON, false)
+        fun clearWasOn(context: Context) = flags(context).edit().putBoolean(FLAG_ON, false).apply()
 
-        fun beadOnNow(context: Context): Boolean = flags(context).getBoolean(FLAG_BEAD, false)
-
-        /** Where the bead rests, as a share of the screen's height; dragging it there remembers it (slice 4). */
-        fun heightNow(context: Context): Float = flags(context).getFloat(FLAG_HEIGHT, DEFAULT_HEIGHT).coerceIn(.08f, .92f)
-
-        fun setHeight(context: Context, value: Float) = flags(context).edit().putFloat(FLAG_HEIGHT, value.coerceIn(.08f, .92f)).apply()
-
-        /** Which edge the bead rests on, read at once (Settings › Meru › Edge writes it too). */
-        fun edgeNow(context: Context): BeadEdge = BeadEdge.of(flags(context).getString(FLAG_EDGE, null))
-
-        fun setEdgeNow(context: Context, value: BeadEdge) = flags(context).edit().putString(FLAG_EDGE, value.name).apply()
-
-        /** 5 Nov, Settings › Meru › Opens on: the card's first page, Habits (false) or Tasks. */
-        private const val FLAG_OPENS_ON_TASKS = "opens_on_tasks"
+        /** The day card's first page, Habits (false) or Tasks, as last chosen in the old Settings. */
         fun opensOnTasksNow(context: Context): Boolean = flags(context).getBoolean(FLAG_OPENS_ON_TASKS, false)
-        fun setOpensOnTasks(context: Context, value: Boolean) = flags(context).edit().putBoolean(FLAG_OPENS_ON_TASKS, value).apply()
-
-        /** 0.4, Screens04 board 5: Today's one card for someone updating with Meru off. */
-        private const val FLAG_OFF_CARD = "meru_off_card"
-        fun setMeruOffCardDue(context: Context) {
-            if (!flags(context).contains(FLAG_OFF_CARD)) flags(context).edit().putBoolean(FLAG_OFF_CARD, true).apply()
-        }
-        fun meruOffCardDue(context: Context): Boolean = flags(context).getBoolean(FLAG_OFF_CARD, false) && !isOnNow(context)
-        fun meruOffCardDone(context: Context) = flags(context).edit().putBoolean(FLAG_OFF_CARD, false).apply()
     }
-
-    suspend fun setLevel(value: MeruLevel) = context.meruStore.edit { it[Keys.level] = value.name }
-    suspend fun setMorningOn(value: Boolean) = context.meruStore.edit { it[Keys.morning] = value }
-    suspend fun setEveningOn(value: Boolean) = context.meruStore.edit { it[Keys.evening] = value }
-    suspend fun setLookBackOn(value: Boolean) = context.meruStore.edit { it[Keys.lookBack] = value }
-    suspend fun setTimerVibration(value: Boolean) = context.meruStore.edit { it[Keys.vibrate] = value }
-    suspend fun setMeetShown() = context.meruStore.edit { it[Keys.meetShown] = true }
-
-    // ── 0.4 ───────────────────────────────────────────────────────────
-
-    /** Tuck in these apps: package names, or null while you haven't changed the list (video and game apps then). */
-    val tuckApps: Flow<Set<String>?> = data.map { if (it[Keys.tuckAppsSet] == true) it[Keys.tuckApps] ?: emptySet() else null }
-
-    suspend fun setTuckApps(value: Set<String>) = context.meruStore.edit {
-        it[Keys.tuckApps] = value
-        it[Keys.tuckAppsSet] = true
-    }
-
-    /** The one ask for Usage access: due once a bloom has waited for a pause, done once answered. */
-    val usageAskDue: Flow<Boolean> = data.map { it[Keys.askDue] == true && it[Keys.askDone] != true }
-
-    /** The ask is due; [name] is the item that waited ("Read came due while you were in another app"). */
-    suspend fun setUsageAskDue(name: String? = null) = context.meruStore.edit {
-        if (it[Keys.askDone] != true) {
-            it[Keys.askDue] = true
-            if (name != null) it[Keys.askName] = name
-        }
-    }
-
-    /** The item named by the ask, when one was kept with it. */
-    val usageAskName: Flow<String?> = data.map { it[Keys.askName] }
-    suspend fun setUsageAskDone() = context.meruStore.edit { it[Keys.askDone] = true }
-
-    /** Step back from strong habits; Suggest better times (on by default, Screens04 board). */
-    val stepBackOn: Flow<Boolean> = data.map { it[Keys.stepBack] ?: true }
-    val betterTimesOn: Flow<Boolean> = data.map { it[Keys.betterTimes] ?: true }
-    suspend fun setStepBackOn(value: Boolean) = context.meruStore.edit { it[Keys.stepBack] = value }
-    suspend fun setBetterTimesOn(value: Boolean) = context.meruStore.edit { it[Keys.betterTimes] = value }
-
-    /** Habit keys you said "Sounds good" for, as stored, whatever the level and the switch. */
-    val steppedBackStored: Flow<Set<String>> = data.map { it[Keys.steppedBack] ?: emptySet() }
-
-    /**
-     * The habit keys Meru doesn't bloom for now: none on Keep me on track (it never steps
-     * back, decision 5) or with Step back from strong habits off. The stored set stays,
-     * so switching back brings the step-back back.
-     */
-    val steppedBack: Flow<Set<String>> = data.map {
-        MeruCoach.activeSteppedBack(it[Keys.steppedBack] ?: emptySet(), MeruLevel.of(it[Keys.level]), it[Keys.stepBack] ?: true)
-    }
-    suspend fun setSteppedBack(value: Set<String>) = context.meruStore.edit { it[Keys.steppedBack] = value }
 
     private fun longs(raw: String?): Map<String, Long> {
         val o = runCatching { JSONObject(raw ?: "{}") }.getOrDefault(JSONObject())
         return o.keys().asSequence().associateWith { k -> o.optLong(k) }
-    }
-
-    /**
-     * When each habit may be offered a change again: a week after showing, four after
-     * Leave it. A change shown on today's card stays offered until it's answered or the
-     * day ends ([MeruCoach.offerNotBefore]), so the open card keeps it.
-     */
-    val coachNotBefore: Flow<Map<String, Long>> = data.map { p ->
-        MeruCoach.offerNotBefore(longs(p[Keys.notBefore]), longs(p[Keys.shownUntil]), MeruClock.now(context))
-    }
-
-    /** Shown on the morning card at [now]: not again for a week, but it stays on today's card until [dayEnd]. */
-    suspend fun markCoachShown(key: String, now: Long, dayEnd: Long) = context.meruStore.edit { p ->
-        val nb = runCatching { JSONObject(p[Keys.notBefore] ?: "{}") }.getOrDefault(JSONObject())
-        val shown = runCatching { JSONObject(p[Keys.shownUntil] ?: "{}") }.getOrDefault(JSONObject())
-        // Opening the card again the same day doesn't move the week on.
-        if (shown.optLong(key) != dayEnd) {
-            nb.put(key, maxOf(now + MeruCoach.OFFER_GAP_MS, nb.optLong(key)))
-            shown.put(key, dayEnd)
-        }
-        p[Keys.notBefore] = nb.toString()
-        p[Keys.shownUntil] = shown.toString()
-    }
-
-    /** Answered (yes or no): it leaves the card, and isn't offered again before [at]. */
-    suspend fun answerCoach(key: String, at: Long) = context.meruStore.edit { p ->
-        val nb = runCatching { JSONObject(p[Keys.notBefore] ?: "{}") }.getOrDefault(JSONObject())
-        nb.put(key, maxOf(at, nb.optLong(key)))
-        p[Keys.notBefore] = nb.toString()
-        // Today's offer stays closed after it's answered: no third change comes in today.
-        p[Keys.shownUntil] = JSONObject(MeruCoach.afterAnswer(longs(p[Keys.shownUntil]), key)).toString()
     }
 
     /** Move's Undo, kept on disk so it still works if Android restarted the app inside its 10 s. */
@@ -245,12 +71,6 @@ class MeruPrefs(private val context: Context) {
     suspend fun planBefore(habitId: Long): JSONObject? = data.map { p ->
         runCatching { JSONObject(p[Keys.planBefore] ?: "{}").optJSONObject(habitId.toString()) }.getOrNull()
     }.first()
-
-    suspend fun setCoachNotBefore(key: String, at: Long) = context.meruStore.edit { p ->
-        val o = runCatching { JSONObject(p[Keys.notBefore] ?: "{}") }.getOrDefault(JSONObject())
-        o.put(key, maxOf(at, o.optLong(key)))
-        p[Keys.notBefore] = o.toString()
-    }
 
     val memory: Flow<MeruMemory> = data.map { MeruMemoryCodec.decode(it[Keys.memory]) }
 
@@ -329,13 +149,5 @@ object MeruMemoryCodec {
         } catch (_: Exception) {
             MeruMemory()
         }
-    }
-}
-
-enum class BeadEdge {
-    RIGHT, LEFT;
-
-    companion object {
-        fun of(name: String?): BeadEdge = entries.firstOrNull { it.name == name } ?: RIGHT
     }
 }

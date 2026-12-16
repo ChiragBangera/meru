@@ -6,7 +6,7 @@
     <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:gravity="center"
         android:orientation="horizontal" android:layout_height="match_parent">
         <ViewFlipper android:id="@+id/ring" android:layout_width="60dp" android:layout_height="60dp"
-            android:autoStart="true" android:flipInterval="100">
+            android:autoStart="true" android:flipInterval="66">
             <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
                 android:src="@drawable/live_icon" android:contentDescription="@null" />
         </ViewFlipper>

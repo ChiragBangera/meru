@@ -10,7 +10,11 @@ own API key.
 
 ## Get it
 
-Meru Live is published here, not on Google Play. You need
+**In Meru (0.8.0 and later):** Settings → Meru Live → Talk to Meru, or add the Meru Live
+widget. Nothing to install; it updates with Meru through Google Play.
+
+**As a separate app**, for anyone who wants voice apart from Meru: it's published here,
+not on Google Play. You need
 [Meru](https://play.google.com/store/apps/details?id=com.chiraglabs.sadhana) 0.7.0 or
 later first.
 
@@ -137,15 +141,20 @@ than several short ones. More options shows the tokens the current session has u
 
 JDK 21 and the Android SDK from the parent project. From the repository root:
 
+`live/` is a library: Meru includes it, and `live-app/` wraps it as the separate app.
+
 ```sh
-./gradlew :live:testFastUnitTest :app:testDebugUnitTest --tests 'com.chiraglabs.meru.voice.*'
-./gradlew :app:assembleDebug :live:assembleFast
-adb install -r app/build/outputs/apk/debug/app-debug.apk    # Meru (dev), first
-adb install -r live/build/outputs/apk/fast/live-fast.apk    # Meru Live (dev)
+./gradlew :live:testDebugUnitTest :app:testDebugUnitTest --tests 'com.chiraglabs.meru.voice.*'
+./gradlew :app:assembleDebug                                   # Meru (dev), voice built in
+./gradlew :live-app:assembleFast                               # the separate app (dev)
+adb install -r app/build/outputs/apk/debug/app-debug.apk       # Meru (dev), first
+adb install -r live-app/build/outputs/apk/fast/live-app-fast.apk
 ```
 
-Install Meru first so its permission exists when Meru Live asks for it. The dev builds
-of both are signed with your local debug key, so they pair with each other.
+Inside Meru, voice calls Meru's actions directly (`app/.../voice/LocalMeru.kt`). The
+separate app goes through Meru's voice door. Install Meru first so its permission exists
+when the separate app asks for it; the dev builds of both carry your local debug key, so
+they pair (the dev Meru's door is `…permission.VOICE_DEV`, so it can sit beside a Play Meru).
 
 - **Unit tests** cover the checks above, routing between Meru, the calendar and undo,
   and the conversation state, against a pretend Meru.

@@ -603,12 +603,7 @@ private fun MainPage(
     AppPanel {
         SummaryRow("Days", draft.daysText(), null, divider = false, onClick = onSchedule)
         SummaryRow("Time", draft.whenText(moments, others, is24), draft.planText(start, is24), onClick = onSchedule)
-        if (rememberMeruOn()) {
-            val peek = remember(draft, moments, others) { peekMinute(draft, initial ?: HabitEntity(title = draft.title), moments, others) }
-            SummaryRow("How Meru nudges", NudgeWords.title(draft.nudge), NudgeWords.row(draft, peek, is24), onClick = onSchedule)
-        } else {
-            SummaryRow("Reminder", reminderValue(draft, initial, moments, others, is24), reminderSub(draft), onClick = onSchedule)
-        }
+        SummaryRow("Reminder", reminderValue(draft, initial, moments, others, is24), reminderSub(draft), onClick = onSchedule)
     }
 
     if (isNew) {
@@ -1292,45 +1287,6 @@ private fun SchedulePage(
         }
     }
 
-    if (rememberMeruOn()) {
-        // Meru on: the New habit sheet's Reminder section becomes How Meru nudges.
-        SectionLabel("How Meru nudges")
-        val planned = draft.toHabit(HabitEntity(title = draft.title), moments, others)
-        if (draft.canPace) {
-            // Pacing still shapes the card ("Water 5 of 8, on pace") and when it peeks.
-            val paced = draft.reminder == ReminderStyle.PACED
-            AppPanel(Modifier.padding(bottom = 12.dp)) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .toggleable(value = paced, role = Role.Switch) { onDraft(draft.withReminder(if (it) ReminderStyle.PACED else ReminderStyle.AT)) }
-                        .heightIn(min = 56.dp)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("Pace it through the day", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "The card shows how you’re doing against the pace; Meru peeks only when you’re 2 behind.",
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    MeruSwitch(checked = paced, onCheckedChange = null)
-                }
-            }
-        }
-        NudgeChoice(draft, onDraft, draft.nudgeMinute(planned, moments, others), is24, Modifier.padding(horizontal = 16.dp))
-        if (pickClock) {
-            TimeOfDayDialog(
-                title = draft.title.ifBlank { "Time" },
-                initialMinutes = draft.clockMinute,
-                onConfirm = { onDraft(draft.copy(clockMinute = it)); pickClock = false },
-                onDismiss = { pickClock = false },
-            )
-        }
-        return
-    }
     SectionLabel("Reminder")
     val planned = draft.toHabit(HabitEntity(title = draft.title), moments, others)
     val nudge = draft.nudgeMinute(planned, moments, others)

@@ -294,7 +294,7 @@ fun HabitHistoryScreen(
                 PlanPills(planWords(habit, plan, state.totalStepsCount, pacing?.intervalMinutes, doses.size, is24))
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        planDetail(habit, plan, state, pacing?.let { it.startMinutes to it.endMinutes }, is24, rememberMeruOn()),
+                        planDetail(habit, plan, state, pacing?.let { it.startMinutes to it.endMinutes }, is24),
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
@@ -515,8 +515,8 @@ private fun planWords(h: HabitEntity, plan: HabitPlanInfo?, steps: Int, interval
     return listOfNotNull(whenWords, amountWords(h, steps), pace, daysWords(h).replaceFirstChar { it.lowercase() })
 }
 
-/** "On plan 6:30–7:10 am · reminder 6:40 am", times in mono. With Meru on: "· Meru peeks 6:40 am". */
-private fun planDetail(h: HabitEntity, plan: HabitPlanInfo?, state: HabitHistoryUiState, allDay: Pair<Int, Int>?, is24: Boolean, meruOn: Boolean = false): AnnotatedString = buildAnnotatedString {
+/** "On plan 6:30–7:10 am · reminder 6:40 am", times in mono. */
+private fun planDetail(h: HabitEntity, plan: HabitPlanInfo?, state: HabitHistoryUiState, allDay: Pair<Int, Int>?, is24: Boolean): AnnotatedString = buildAnnotatedString {
     val mono = SpanStyle(fontFamily = MeruMono.kicker.fontFamily)
     // Digits in mono, " am" / " pm" in the sentence's own face: a mono space is a full
     // character wide and read as a double gap ("9  am").
@@ -532,24 +532,6 @@ private fun planDetail(h: HabitEntity, plan: HabitPlanInfo?, state: HabitHistory
         else -> append("Any time")
     }
     append(" · ")
-    if (meruOn) {
-        // Meru's words for the same habit: when it peeks, as Edit habit's How Meru nudges says.
-        val paced = decodeDistributedReminders(h.distributedReminderJson)?.enabled == true
-        val peek = when {
-            start == null -> ANYTIME_NUDGE_MINUTE
-            h.planKind == com.chiraglabs.meru.data.PlanKind.CLOCK.ordinal -> start
-            else -> (start + com.chiraglabs.meru.data.MOMENT_NUDGE_MINUTES).coerceAtMost(24 * 60 - 1)
-        }
-        when {
-            h.nudge == com.chiraglabs.meru.data.NUDGE_QUIET -> append("quiet on Meru’s card")
-            paced -> append(if (h.nudge == com.chiraglabs.meru.data.NUDGE_FIRM) "firm · Meru peeks if behind" else "Meru peeks if behind")
-            else -> {
-                append(if (h.nudge == com.chiraglabs.meru.data.NUDGE_FIRM) "firm · Meru peeks " else "Meru peeks ")
-                time(clockWords(peek, is24))
-            }
-        }
-        return@buildAnnotatedString
-    }
     val stepAlert = state.steps.firstNotNullOfOrNull { it.reminderMinutes }
     when {
         decodeDistributedReminders(h.distributedReminderJson)?.enabled == true -> append("nudges only if behind")

@@ -181,4 +181,26 @@ class VoiceActionsTest {
         assertTrue(call("get_stats", "span" to "year").getString("span").startsWith("This year"))
         assertTrue(call("get_stats", "span" to "week", "habit" to "h999").has("error"))
     }
+
+    @Test fun aTimedTaskRemindsTenMinutesEarlyUnlessToldOtherwise() {
+        val tomorrow = today.plusDays(1).toString()
+        val dentist = call("add_task", "title" to "Dentist", "due_date" to tomorrow, "due_time" to "15:00")
+        assertTrue(say(dentist), say(dentist).contains("reminder at 14:50 (10 minutes before)"))
+        val id = dentist.getString("id").drop(1).toLong()
+        assertEquals(10, runBlocking { db.taskDao().getById(id) }!!.remindBefore)
+        // "At the exact time" is 0.
+        val exact = call("add_task", "title" to "Call Sam", "due_date" to tomorrow, "due_time" to "09:00", "remind_before" to 0)
+        assertTrue(say(exact), say(exact).contains("reminder at 09:00") && !say(exact).contains("before"))
+        // "15 minutes before" changes just the reminder.
+        val moved = call("update_task", "task" to "t$id", "remind_before" to 15)
+        assertTrue(say(moved), say(moved).contains("reminder at 14:45 (15 minutes before)"))
+        // An all-day task has no time to remind before.
+        assertTrue(call("add_task", "title" to "Bin day", "due_date" to tomorrow).getString("say").let { !it.contains("reminder") })
+    }
+
+    @Test fun tooSoonToRemindEarlyRemindsAtTheTime() {
+        // It's 17:30; something at 17:35 can't remind 10 minutes before.
+        val soon = call("add_task", "title" to "Stretch", "due_date" to today.toString(), "due_time" to "17:35")
+        assertTrue(say(soon), say(soon).contains("reminder at 17:35") && !say(soon).contains("before"))
+    }
 }

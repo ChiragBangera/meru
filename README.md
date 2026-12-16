@@ -4,9 +4,10 @@ A calm habit, focus and task tracker for Android. Plan your day around moments
 you already have, focus with a timer that logs the minutes for you, and keep
 your tasks beside your habits.
 
-**Private by design.** No account, no cloud, no ads, no analytics. Meru does not
-ask Android for internet access at all: everything stays on your phone. Backups
-go to a file you keep.
+**Private by design.** No account, no cloud, no ads, no analytics. Your habits,
+tasks and history stay on your phone; backups go to a file you keep. The only
+part that goes online is Meru Live, the voice companion, and only during a
+session you start with your own key.
 
 [Get it on Google Play](https://play.google.com/store/apps/details?id=com.chiraglabs.sadhana)
 
@@ -22,34 +23,33 @@ go to a file you keep.
 - **Tasks**: list, board and matrix views, quick add that reads dates
   ("call bank tomorrow 10am"), repeats, checklists and the Logbook.
 - **Effort**: time on plan, sessions and minutes for every habit.
-- **The bead and card** (optional): one quiet card in your notifications, or a
-  small bead at the edge of the screen that opens when something is due.
 - **Widgets**: Today, Habits, Tasks, a single Task list, and Calendar.
 - **Backup**: export and restore to a file, and automatic copies to a folder
   you pick.
 
-## Meru Live (optional)
+## Meru Live (optional, built in)
 
-Meru Live is a separate companion app you talk to: "I drank two glasses of
-water", "remind me to call the plumber tomorrow at 10", "how was my week?". It
-makes the change in Meru, or answers from the same numbers as the Effort page.
+Meru Live is the voice companion: "I drank two glasses of water", "remind me
+to call the plumber tomorrow at 10", "good night", "how was my week?". It makes
+the change in Meru, or answers from the same numbers as Meru's own screens.
 
-It is separate so that Meru never needs the internet. Meru Live goes online
-only during a session you start, with your own Gemini API key; there are no
-accounts or servers of ours. Meru lets it in through a single door that Android
-opens only to Meru Live, recognised by its signing certificate. Meru Live is
-published as an APK on this repository's
-[releases](https://github.com/ChiragBangera/meru/releases/latest), not on Play;
-Meru links to it from Settings → Meru Live. Details, and how it is kept safe:
-[live/README.md](live/README.md).
-Privacy policy for both apps: [docs/PRIVACY.md](docs/PRIVACY.md).
+It's part of Meru since 0.8.0 (Settings → Meru Live, and a home-screen widget)
+and stays off until you open it and add your own Gemini API key. It goes online
+only during a session you start; there are no accounts or servers of ours.
+Anyone who'd rather keep voice in a separate app can install the standalone
+Meru Live APK from this repository's
+[releases](https://github.com/ChiragBangera/meru/releases/latest); it reaches
+Meru through a single door that Android opens only to an app signed with Meru
+Live's certificate. Details, and how it is kept safe: [live/README.md](live/README.md).
+Privacy policy: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Repository
 
 | Folder | What's there |
 | --- | --- |
 | `app/` | Meru |
-| `live/` | Meru Live |
+| `live/` | Meru Live, the voice companion (a library: built into Meru, and wrapped by `live-app/`) |
+| `live-app/` | The separate Meru Live app for GitHub releases (launcher, self-updater) |
 | `baselineprofile/` | Startup profile and benchmarks |
 | `scripts/` | Sample data for the dev app |
 | `docs/` | Privacy policy |

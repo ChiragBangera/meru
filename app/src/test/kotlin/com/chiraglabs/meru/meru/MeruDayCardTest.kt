@@ -14,7 +14,7 @@ class MeruDayCardTest {
     private val day = MeruMemory(day = MeruFixtures.TODAY, morningDone = true)
 
     private fun card(minute: Int, items: List<MeruItem> = MeruFixtures.tuesday, memory: MeruMemory = day, overdue: List<OverdueTask> = emptyList(), lead: List<String> = emptyList(), runningKey: String? = null) =
-        MeruEngine.dayCard(inputs(minute, items, overdue = overdue, runningKey = runningKey, bead = true).copy(weekday = "Tue", runningMinutes = 12), memory, lead)
+        MeruEngine.dayCard(inputs(minute, items, overdue = overdue, runningKey = runningKey).copy(weekday = "Tue", runningMinutes = 12), memory, lead)
 
     private fun Map<String, MeruItem>.keep(vararg keys: String) = values.map { if (it.key in keys) it.copy(done = true, amount = it.target) else it }
 
@@ -131,9 +131,9 @@ class MeruDayCardTest {
 
     @Test
     fun theRunOnPlanNotStrength() {
-        val i = inputs(hm(6, 31), bead = true).copy(weekday = "Tue", run = mapOf("h:1" to 12))
+        val i = inputs(hm(6, 31)).copy(weekday = "Tue", run = mapOf("h:1" to 12))
         assertEquals("20 min · on plan until 7:10 · 12-day run", MeruEngine.dayCard(i, day, emptyList()).now!!.sub)
-        val one = inputs(hm(6, 31), bead = true).copy(run = mapOf("h:1" to 1))
+        val one = inputs(hm(6, 31)).copy(run = mapOf("h:1" to 1))
         assertEquals("one day isn't a run yet", "20 min · on plan until 7:10", MeruEngine.dayCard(one, day, emptyList()).now!!.sub)
     }
 
@@ -154,12 +154,12 @@ class MeruDayCardTest {
 
     @Test
     fun twelveHourPhones() {
-        val i = inputs(hm(13, 5), is24 = false, bead = true).copy(weekday = "Tue")
+        val i = inputs(hm(13, 5), is24 = false).copy(weekday = "Tue")
         val c = MeruEngine.dayCard(i, day, emptyList())
         assertTrue(c.stamp, c.stamp.startsWith("TUE 1:05 pm"))
         assertTrue("rows use the header's clock", c.later.any { it.time == "6 pm" && it.name == "Pay rent" })
         assertTrue(!c.is24)
-        val morning = MeruEngine.dayCard(inputs(hm(6, 31), MeruFixtures.tuesday, is24 = false, bead = true), day, emptyList())
+        val morning = MeruEngine.dayCard(inputs(hm(6, 31), MeruFixtures.tuesday, is24 = false), day, emptyList())
         assertEquals("a paced count's hours read 12 h too", "8am–8pm", morning.later.first { it.name == "Water" }.time)
     }
 
@@ -194,18 +194,12 @@ class MeruDayCardTest {
 
     @Test
     fun tuckedAndAllKept() {
-        val tucked = card(hm(10), memory = MeruEngine.tuck(day, at(hm(9, 50))))
+        val tucked = card(hm(10), memory = day.copy(tuckedUntil = at(hm(10, 50))))
         assertEquals("Wake now", tucked.tuck.label)
         val all = card(hm(20), MeruFixtures.tuesday.map { it.copy(done = true, amount = it.target) })
         assertEquals("All 9 kept", all.title)
         assertNull(all.now)
         assertTrue(all.later.isEmpty())
-    }
-
-    @Test
-    fun anHourLater() {
-        val m = MeruEngine.later(day, "h:6", at(hm(13, 30)), MeruEngine.HOUR_LATER_MINUTES)
-        assertEquals(at(hm(14, 30)), m.later["h:6"])
     }
 
     @Test
@@ -218,7 +212,7 @@ class MeruDayCardTest {
         val now = c.now!!
         assertEquals("NEXT · 22:00, IN 10 MIN", now.label)
         assertEquals("Digital sunset", now.title)
-        assertEquals("its own words, until when, and night (the window runs past Bedtime)", "Before bedtime, until 22:40 · the bead turns to night", now.sub)
+        assertEquals("its own words and until when", "Before bedtime, until 22:40", now.sub)
         assertTrue("Day 13: no chevron, but Finished today stays", c.finished.isNotEmpty())
         assertEquals(listOf("Start now", "Not today"), now.buttons.map { it.label })
         assertTrue("no links row in the evening", now.links.isEmpty())
@@ -241,7 +235,7 @@ class MeruDayCardTest {
     fun theMorningSummaryAt616() {
         // Day 01: the morning bloom at Waking up opens the card; last night's question leads.
         val mem = day.copy(lastReason = BloomReason.MORNING, lastBloomAt = at(hm(6, 16)), lastBudgetedAt = at(hm(6, 16)))
-        val i = inputs(hm(6, 16), MeruFixtures.tuesday, overdue = listOf(MeruFixtures.receipts), checkIns = listOf(CheckIn("ci:7", "Digital sunset", hm(22), hm(30))), bead = true)
+        val i = inputs(hm(6, 16), MeruFixtures.tuesday, overdue = listOf(MeruFixtures.receipts), checkIns = listOf(CheckIn("ci:7", "Digital sunset", hm(22), hm(30))))
             .copy(weekday = "Tue", yesterday = "Monday")
         val c = MeruEngine.dayCard(i, mem, emptyList())
         assertTrue(c.morning)
@@ -260,16 +254,16 @@ class MeruDayCardTest {
         assertEquals("6:30", c.later.first().time)
         assertEquals("no saffron dot: only the check-in is now", DotState.OPEN, c.mala.first { it.key == "h:1" }.state)
         assertTrue(c.mala.none { it.state == DotState.NOW })
-        assertEquals("Done clears the red count on the bead.", c.overdue.single().note)
+        assertNull("the bead's note went with the bead", c.overdue.single().note)
 
-        val noon = MeruEngine.dayCard(inputs(hm(12, 30), MeruFixtures.tuesday, bead = true), mem, emptyList())
+        val noon = MeruEngine.dayCard(inputs(hm(12, 30), MeruFixtures.tuesday), mem, emptyList())
         assertTrue("the day card again after noon", !noon.morning && noon.title != "Good morning")
     }
 
     @Test
     fun whatComesNextIsNotNow() {
-        // Phone, 2 Nov: tapping the bead while nothing was due opened the card on the next
-        // habit as "NOW", with the saffron button meant for now only.
+        // Phone, 2 Nov: with nothing due, the card opened on the next habit as "NOW",
+        // with the saffron button meant for now only.
         val items = MeruFixtures.tuesday.map {
             when (it.key) {
                 "h:1", "h:2", "h:3", "h:4" -> it.copy(done = true, amount = it.target)
@@ -277,8 +271,6 @@ class MeruDayCardTest {
                 else -> it
             }
         }
-        val state = MeruEngine.decide(inputs(hm(11, 0), items), day).card.state
-        assertEquals(CardState.NEXT, state)
         val now = card(hm(11, 0), items).now!!
         assertTrue("the next habit is labelled NEXT: ${now.label}", now.label.startsWith("NEXT"))
     }

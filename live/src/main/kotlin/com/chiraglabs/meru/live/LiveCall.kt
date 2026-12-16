@@ -95,7 +95,7 @@ internal class LiveCall(context: Context) {
         job = scope.launch {
             try {
                 val port = if (settings.pretend) fake else {
-                    val (real, why) = withContext(Dispatchers.IO) { RealMeru.find(host) }
+                    val (real, why) = withContext(Dispatchers.IO) { LiveHost.findMeru(host) }
                     real ?: return@launch end(why)
                 }
                 val (key, tavily, instructions) = withContext(Dispatchers.IO) {
@@ -111,7 +111,7 @@ internal class LiveCall(context: Context) {
                 val engine = Tools(port, WebSearch(key, tavily), note = events::progress, heard = { session.heard() }, calendar = calendar)
                 tools = engine
                 session = LiveSession(
-                    key, settings.model, settings.voice, instructions, Brain.tools(real = !settings.pretend), false,
+                    key, settings.model, settings.voice, instructions, Brain.tools(real = !settings.pretend, report = settings.pretend || "report" in port.actions), false,
                     { name, args ->
                         synchronized(engine) {
                             if (generation != current) JSONObject().put("error", "session ended")
@@ -123,7 +123,7 @@ internal class LiveCall(context: Context) {
                     },
                     { if (current == generation) audio else null }, events, settings.waitMs,
                     isWrite = { name, result -> name in Brain.WRITES && result.optBoolean("ok") },
-                    claimCheck = true, latinOnly = true,
+                    claimCheck = true, latinOnly = true, numberCheck = true,
                 )
                 socket = session
                 if (!typing && !openAudio()) return@launch end("Microphone unavailable. You can still type.")
@@ -194,8 +194,10 @@ internal class LiveCall(context: Context) {
         override fun idle(reply: String) = post {
             sending = false
             chat.finishReply(reply)
-            goodbye = socket?.heard()?.lastOrNull()?.trim()?.trimEnd('.', '!')?.lowercase() in
-                setOf("bye", "goodbye", "bye meru", "goodbye meru")
+            // "Bye", or "good night" (they're going to sleep): end once the reply has been heard.
+            goodbye = socket?.heard()?.lastOrNull()?.trim()?.trimEnd('.', '!')?.lowercase()?.let { w ->
+                w in setOf("bye", "goodbye", "bye meru", "goodbye meru") || ENDS_NIGHT.containsMatchIn(w)
+            } == true
         }
         override fun ended(reason: String) = post {
             end(if (reason.contains("1000")) null else "Connection ended. Check your network, key and model.")
@@ -440,3 +442,6 @@ internal class LiveCall(context: Context) {
         screen?.invoke(false)
     }
 }
+
+/** "Good night", "hi Meru, good night", "good night Meru": the last words of the day. */
+private val ENDS_NIGHT = Regex("""good ?night[,.!]*( meru)?$""")

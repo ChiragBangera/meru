@@ -17,7 +17,6 @@ import com.chiraglabs.meru.MainActivity
 import com.chiraglabs.meru.R
 import com.chiraglabs.meru.MeruApp
 import com.chiraglabs.meru.data.TaskEntity
-import com.chiraglabs.meru.meru.MeruBead
 import com.chiraglabs.meru.ui.tasks.TaskWords
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -165,7 +164,7 @@ object TaskWidget {
         val ids = ids(app)
         if (ids.isEmpty()) return
         lock.withLock {
-            val dark = runCatching { MeruBead.appDark(app) }.getOrDefault(false)
+            val dark = runCatching { WidgetTheme.appDark(app) }.getOrDefault(false)
             val manager = AppWidgetManager.getInstance(app)
             ids.forEach { id ->
                 runCatching {
@@ -202,7 +201,7 @@ object TaskWidget {
             try {
                 val repo = (app as MeruApp).repository
                 val card = drawn[widget]
-                    ?: card(app, widget, runCatching { MeruBead.appDark(app) }.getOrDefault(false)).first?.also { drawn[widget] = it }
+                    ?: card(app, widget, runCatching { WidgetTheme.appDark(app) }.getOrDefault(false)).first?.also { drawn[widget] = it }
                     ?: return@launch
                 val index = intent.getIntExtra(EXTRA_INDEX, -1)
                 val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()

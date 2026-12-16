@@ -169,6 +169,28 @@ class DataExporterTest {
     }
 
     @Test
+    fun `a reminder some minutes early survives a backup, and old backups keep at-the-time`() {
+        val early = TaskEntity(id = 3L, title = "Dentist", dueAt = 1_800_000_000_000L, reminderEnabled = true, remindBefore = 10)
+        val atTime = TaskEntity(id = 4L, title = "Call", dueAt = 1_800_000_000_000L, reminderEnabled = true)
+        val parsed = DataExporter.parseJson(DataExporter.toJson(ExportPayload(habits = emptyList(), sessions = emptyList(), tasks = listOf(early, atTime))))
+        assertEquals(10, parsed.tasks.first { it.id == 3L }.remindBefore)
+        assertEquals(null, parsed.tasks.first { it.id == 4L }.remindBefore)
+    }
+
+    @Test
+    fun `the day log and notes survive a backup, and an older file leaves them alone`() {
+        val log = listOf(DayLogEntity(id = 1, kind = DayLogKind.SLEEP.ordinal, at = 1_800_000_000_000L, timeGiven = true, createdAt = 1_800_000_100_000L),
+            DayLogEntity(id = 2, kind = DayLogKind.MEAL.ordinal, at = 1_800_000_500_000L, label = "lunch", what = "dal, rice", createdAt = 1_800_000_500_000L))
+        val notes = listOf(NoteEntity(id = 7, text = "Plumber said Thursday", taskId = 3, createdAt = 1_800_000_000_000L))
+        val parsed = DataExporter.parseJson(DataExporter.toJson(ExportPayload(habits = emptyList(), sessions = emptyList(), tasks = emptyList(), dayLog = log, notes = notes)))
+        assertEquals(log, parsed.dayLog)
+        assertEquals(notes, parsed.notes)
+        val older = DataExporter.parseJson(DataExporter.toJson(ExportPayload(habits = emptyList(), sessions = emptyList(), tasks = emptyList())))
+        assertEquals(null, older.dayLog)
+        assertEquals(null, older.notes)
+    }
+
+    @Test
     fun `csv export neutralizes formula-leading values`() {
         val task = TaskEntity(
             id = 1L,

@@ -137,7 +137,6 @@ class NotificationScheduler(private val context: Context) {
         const val DIGEST_MINUTE = 7 * 60
 
         private const val KEY_ARMED = "step_and_pacing_codes"
-        private const val KEY_MERU_CLEARED = "meru_cleared_old_path"
         private val KEY_OVERDUE_NOTIFIED = stringSetPreferencesKey("overdue_notified_task_ids")
         private val KEY_OVERDUE_HABITS = stringSetPreferencesKey("overdue_notified_habit_keys")
         private val KEY_MORNING_DAY = androidx.datastore.preferences.core.longPreferencesKey("morning_checkin_day")
@@ -167,10 +166,11 @@ class NotificationScheduler(private val context: Context) {
     // record must be on disk before a later process reads it.
     @android.annotation.SuppressLint("ApplySharedPref")
     private suspend fun scheduleToday() {
-        // Meru on: one card and one alarm replace every reminder (Meru 0.2, slice 5).
-        if (com.chiraglabs.meru.meru.MeruPrefs(context).isOn()) {
-            meruToday()
-            return
+        // The bead and card had taken reminders over on this phone (removed 17 Dec 2026):
+        // reminders come back, and what already passed today counts as sent, so no burst.
+        if (com.chiraglabs.meru.meru.MeruPrefs.wasOn(context)) {
+            markPassedAsSentLocked()
+            com.chiraglabs.meru.meru.MeruPrefs.clearWasOn(context)
         }
         armedNow.clear()
         exactAllowed = alarmManager.canScheduleExactAlarms()
@@ -262,56 +262,11 @@ class NotificationScheduler(private val context: Context) {
     }
 
     /**
-     * With Meru on, nothing here posts or arms a reminder. The first run after
-     * Meru is turned on clears every old alarm and card; the midnight rollover
-     * stays for its daily duties (a pause ending, re-arming after midnight).
-     */
-    @android.annotation.SuppressLint("ApplySharedPref")
-    private suspend fun meruToday() {
-        exactAllowed = alarmManager.canScheduleExactAlarms()
-        val now = System.currentTimeMillis()
-        db.withTransaction { com.chiraglabs.meru.data.Pause.resumeDue(db.habitDao(), db.planDao(), now) }
-        if (!armedStore.getBoolean(KEY_MERU_CLEARED, false)) {
-            val allHabits = db.habitDao().observeAllIncludingDeleted().first()
-            val allTasks = db.taskDao().observeAll().first()
-            cancelAll(allHabits.map { it.id }, allTasks.map { it.id })
-            for ((action, code) in listOf(
-                ReminderReceiver.ACTION_MORNING to MORNING_REQUEST_CODE,
-                ReminderReceiver.ACTION_DIGEST to DIGEST_REQUEST_CODE,
-                ReminderReceiver.ACTION_EVENING to EVENING_REQUEST_CODE,
-                ReminderReceiver.ACTION_LOOK_BACK to LOOK_BACK_REQUEST_CODE,
-            )) cancelDaily(action, code)
-            clearOldCards()
-            armedStore.edit().putStringSet(KEY_ARMED, emptySet()).putBoolean(KEY_MERU_CLEARED, true).commit()
-        }
-        scheduleRollover()
-        com.chiraglabs.meru.meru.Meru.update(context)
-    }
-
-    /** Every reminder card in the shade goes; the running timer, Time's up, backup problems and Meru's card stay. */
-    private fun clearOldCards() {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager ?: return
-        val keep = setOf(
-            com.chiraglabs.meru.timer.SessionTimerService.FOCUS_NOTIFICATION_ID,
-            com.chiraglabs.meru.timer.SessionTimerService.COMPLETION_NOTIFICATION_ID,
-            HabitNotifier.BACKUP_ID,
-            com.chiraglabs.meru.meru.MeruNotifier.CARD_ID,
-        )
-        val showing = runCatching { nm.activeNotifications.map { it.id } }.getOrNull().orEmpty()
-        for (id in showing) if (id !in keep) nm.cancel(id)
-    }
-
-    /** Meru was turned on: the next run clears the old path again. */
-    @android.annotation.SuppressLint("ApplySharedPref")
-    fun forgetMeruCleared() {
-        armedStore.edit().putBoolean(KEY_MERU_CLEARED, false).commit()
-    }
-
-    /**
-     * Meru turned off mid-day: today's alarms come back, but what already
+     * Reminders coming back mid-day: today's alarms return, but what already
      * passed counts as sent, so there's no burst of catch-ups (Gap check).
+     * Called with the mutex held.
      */
-    suspend fun markPassedAsSent() = mutex.withLock {
+    private suspend fun markPassedAsSentLocked() {
         val now = System.currentTimeMillis()
         val today = Schedule.startOfDayMillis(now)
         val allHabits = db.habitDao().observeAllIncludingDeleted().first().filter { !it.deleted && it.pausedAt == null }

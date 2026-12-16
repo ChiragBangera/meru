@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Updates itself from GitHub releases (it isn't on Play). Android asks the user first. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Lets Android skip "Do you want to update this app?" when Meru Live updates itself
+         (it must already be the app that installed itself). Without it, Android always asks. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- Only to tell Wi-Fi from mobile data, so a 24 MB update isn't fetched on data unasked. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Meru's voice door: granted only to an app signed with a key Meru trusts. The dev Meru's door has its own name. -->
+    <uses-permission android:name="com.chiraglabs.meru.permission.VOICE" />
+    <uses-permission android:name="com.chiraglabs.meru.permission.VOICE_DEV" />
+
+    <!-- Lets this app see Meru's voice door (Android 11+ hides other apps by default). -->
+    <queries>
+        <provider android:authorities="com.chiraglabs.sadhana.voice" />
+        <provider android:authorities="com.chiraglabs.sadhana.dev.voice" />
+    </queries>
+
+    <application
+        android:name="com.chiraglabs.meru.liveapp.LiveApp"
+        android:allowBackup="false"
+        android:icon="@drawable/live_launcher"
+        android:label="@string/live_name"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity
+            android:name="com.chiraglabs.meru.live.MainActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            tools:replace="android:exported,android:taskAffinity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <receiver android:name="com.chiraglabs.meru.live.UpdateReceiver" android:exported="false" />
+    </application>
+</manifest>

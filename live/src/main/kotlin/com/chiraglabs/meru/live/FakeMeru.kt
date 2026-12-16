@@ -46,6 +46,8 @@ data class Task(
     val id: String, val title: String, val dueDate: LocalDate? = null, val dueTime: LocalTime? = null,
     val priority: Int = 1, val stage: Stage = Stage.NEXT, val checklist: List<CheckItem> = emptyList(),
     val repeat: String = "", val notes: String = "", val minutes: Int = 0,
+    /** Minutes before the due time to remind; null without a time. Meru's default: 10. */
+    val remindBefore: Int? = null,
 ) {
     val done: Boolean get() = stage == Stage.DONE
 }
@@ -64,6 +66,9 @@ data class MeruState(
     val tasks: List<Task>,
     val events: List<Event> = emptyList(),
     val timer: Timer? = null,
+    /** The day log (kind, when) and notes, as in Meru v25. */
+    val dayLog: List<Pair<String, LocalDateTime>> = emptyList(),
+    val notes: List<String> = emptyList(),
 )
 
 class FakeMeru(
@@ -72,6 +77,7 @@ class FakeMeru(
     private val onChange: () -> Unit = {},
 ) : MeruPort {
     override val label = "pretend Meru"
+    override val actions = setOf("report")
 
     override fun call(name: String, args: JSONObject, heard: List<String>): JSONObject = call(name, args)
 
@@ -117,6 +123,9 @@ class FakeMeru(
     fun call(name: String, a: JSONObject): JSONObject = when (name) {
         "get_today" -> today()
         "get_stats" -> stats(a.optString("span"), a.optString("habit"))
+        "report" -> report(a)
+        "log_day" -> logDay(a)
+        "add_note" -> write("add note") { if (a.optString("text").isBlank()) err("no text") else { state = state.copy(notes = state.notes + a.optString("text").trim()); ok("Noted.") } }
         "find" -> find(a.optString("query"), a.optString("kind"))
         "check_habit" -> checkHabit(a.optString("habit"), a.optBoolean("done", true), a.optString("said"))
         "add_count" -> addCount(a.optString("habit"), a.optDouble("amount", 1.0), a.optString("said"))
@@ -134,6 +143,39 @@ class FakeMeru(
         "update_event" -> updateEvent(a)
         "undo" -> undoLast()
         else -> err("unknown tool $name")
+    }
+
+    /** Pretend day log and notes, shaped like Meru's answers (Meru's VoiceActions.logDay). */
+    val dayLog get() = state.dayLog
+    val notes get() = state.notes
+
+    private fun logDay(a: JSONObject): JSONObject = write("log ${a.optString("kind")}") {
+        val kind = a.optString("kind").lowercase().trim()
+        if (kind !in listOf("sleep", "wake", "meal", "snack", "drink")) return@write err("kind must be sleep, wake, meal, snack or drink")
+        val given = a.optString("at").trim()
+        var at = if (given.isEmpty()) now() else (clock(given)?.let { now().toLocalDate().atTime(it) } ?: return@write err("at must be HH:MM"))
+        if (at.isAfter(now())) at = at.minusDays(1)
+        val label = a.optString("label").lowercase().trim().ifEmpty { if (kind == "meal") (if (at.hour < 11) "breakfast" else if (at.hour < 16) "lunch" else "dinner") else "" }
+        val word = when (kind) { "sleep" -> "Sleep"; "wake" -> "Waking"; "snack" -> "A snack"; "drink" -> "A drink"; else -> label.replaceFirstChar { it.uppercase() } }
+        state = state.copy(dayLog = state.dayLog + (kind to at))
+        val what = a.optString("what").trim()
+        ok("$word logged at ${at.format(DateTimeFormatter.ofPattern("HH:mm"))}" + (if (what.isNotEmpty()) ": $what" else "") + ".")
+    }
+
+    /** Pretend history for report, shaped like Meru's answer (the real numbers come from Meru's Reports). */
+    private fun report(a: JSONObject): JSONObject = synchronized(lock) {
+        val measure = a.optString("measure")
+        if (measure !in listOf("times", "amount", "consistency", "streak", "days", "log", "tasks_done", "sessions", "plan")) return err("unknown measure")
+        val about = a.optString("about")
+        val hs = state.habits.filter { about.isBlank() || about == "habits" || about == "everything" || it.id == about || it.title.contains(about, true) }
+        if (hs.isEmpty() && measure != "tasks_done" && measure != "log") return JSONObject().put("ok", true).put("answer", JSONArray(listOf("Nothing in Meru is called \"$about\".")))
+        val lines = when (measure) {
+            "times" -> hs.map { "${it.title}: usually 13:20 (middle of 5 days), earliest 13:05, latest 13:45" }
+            "amount" -> hs.map { "${it.title}: ${num(it.target * 5)} ${it.unit.ifBlank { "times" }} on 5 days" }
+            "tasks_done" -> listOf("3 tasks finished: 2 on time, 1 late", "Open now: ${state.tasks.count { !it.done }}")
+            else -> hs.map { "${it.title}: kept 5 of 7 planned days, missed 2" }
+        }
+        JSONObject().put("ok", true).put("range", "Last 7 days").put("basis", "pretend data").put("answer", JSONArray(lines))
     }
 
     /** Pretend history: steady, so tests can count on it. Shaped like Meru's own answer. */
@@ -295,14 +337,23 @@ class FakeMeru(
             "t${nextTask++}", title, date, time, priority(a.optString("priority"), 1),
             checklist = strings(a.optJSONArray("checklist")).map { s -> CheckItem(s) },
             repeat = a.optString("repeat").trim(), notes = a.optString("notes").trim(),
+            remindBefore = if (time != null) (if (a.has("remind_before")) a.optInt("remind_before").coerceIn(0, 24 * 60) else DEFAULT_BEFORE) else null,
         )
         state = state.copy(tasks = state.tasks + t)
         ok(
-            "Added \"${t.title}\", ${human(t.dueDate, t.dueTime)}" +
+            "Added \"${t.title}\", ${human(t.dueDate, t.dueTime)}" + taskReminder(t) +
                 (if (t.repeat.isNotBlank()) ", repeats ${t.repeat}" else "") +
                 (if (t.priority != 1) ", ${priorityName(t.priority)} priority" else "") +
                 (if (t.checklist.isNotEmpty()) ", with ${t.checklist.size} checklist items" else "") + ".",
         ).put("id", t.id)
+    }
+
+    /** As Meru says it: ", reminder at 14:50 (10 minutes before)". */
+    private fun taskReminder(t: Task): String {
+        val at = t.dueTime ?: return ""
+        val m = t.remindBefore ?: 0
+        val when_ = at.minusMinutes(m.toLong()).format(DateTimeFormatter.ofPattern("HH:mm"))
+        return if (m == 0) ", reminder at $when_" else ", reminder at $when_ ($m minutes before)"
     }
 
     private fun updateTask(a: JSONObject): JSONObject = write("change task") {
@@ -372,7 +423,8 @@ class FakeMeru(
             remindWords.isEmpty() || remindWords == "none" -> null
             else -> clock(remindWords) ?: return@write err("remind_at must be HH:MM or none")
         }
-        val before = a.optInt("remind_before", 0).takeIf { it > 0 }
+        // Timed events remind 10 minutes before unless the user said otherwise (0 = at the start).
+        val before = if (a.has("remind_before")) a.optInt("remind_before", DEFAULT_BEFORE).coerceIn(0, 24 * 60) else DEFAULT_BEFORE
         if (listId.isNotEmpty()) {
             val list = lists[listId] ?: return@write err("no list $listId (lists: ${lists.keys.joinToString().ifBlank { "none yet" }})")
             val rows = pickRows(list.rows, a.optString("pick").ifBlank { "all" }) ?: return@write err("pick must be 'all', 'first N', 'next N' or numbers like '1,3,5'")
@@ -771,6 +823,8 @@ class FakeMeru(
     private fun err(msg: String) = JSONObject().put("error", msg)
 
     companion object {
+        /** Minutes before a timed task or event that Meru reminds, as Meru does (VoiceActions.DEFAULT_BEFORE). */
+        const val DEFAULT_BEFORE = 10
         private val STOP = setOf(
             "the", "a", "an", "my", "to", "for", "of", "and", "habit", "task", "i", "did", "do", "done", "went", "go", "some", "today",
             "just", "finished", "made", "make", "got", "had", "have", "it", "this", "that", "with", "on", "in", "at",

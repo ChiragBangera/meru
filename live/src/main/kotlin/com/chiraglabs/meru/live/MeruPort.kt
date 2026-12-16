@@ -18,6 +18,8 @@ interface MeruPort {
     fun brief(): String
     /** For the screen: which Meru this is. */
     val label: String
+    /** The actions this Meru answers (an older Meru has no report): Meru Live only offers what's here. */
+    val actions: Set<String> get() = emptySet()
 }
 
 /**
@@ -27,6 +29,8 @@ interface MeruPort {
  * VoiceContract.
  */
 class RealMeru private constructor(private val context: Context, private val authority: String) : MeruPort {
+    override var actions: Set<String> = emptySet()
+        private set
 
     override val label: String = if (authority.contains(".dev.")) "Meru (dev app)" else "Meru"
 
@@ -92,7 +96,10 @@ class RealMeru private constructor(private val context: Context, private val aut
                 val m = RealMeru(context.applicationContext, auth)
                 val v = m.call("version", JSONObject())
                 when {
-                    v.has("version") && v.optInt("version") == CONTRACT_VERSION -> return m to "Connected to ${m.label}."
+                    v.has("version") && v.optInt("version") == CONTRACT_VERSION -> {
+                        m.actions = v.optJSONArray("actions")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() }.orEmpty()
+                        return m to "Connected to ${m.label}."
+                    }
                     v.has("version") -> why = "${m.label} speaks voice version ${v.optInt("version")}; this app needs $CONTRACT_VERSION. Update both."
                     else -> why = v.optString("error", why)
                 }
