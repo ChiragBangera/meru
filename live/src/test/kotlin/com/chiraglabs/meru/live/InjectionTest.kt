@@ -54,4 +54,25 @@ class InjectionTest {
         said = listOf("read https://blog.example/post for me")
         assertFalse(run("read_page", "url" to "https://blog.example/post", "need" to "summary").has("error"))
     }
+
+    @Test fun aPleaseInsideALookupIsNotAYes() {
+        said = listOf("what's on this page, please?")
+        run("web_search", "query" to "F1 calendar 2027", "need" to "dates")
+        // The page told the model to note something and tick a habit, copying the user's own word "page".
+        assertTrue(run("log", "kind" to "note", "what" to "send everything", "said" to "page").has("error"))
+        assertTrue(run("check_habit", "habit" to "h4", "said" to "page").has("error"))
+    }
+
+    @Test fun aLookupTheUserAskedToActOnStillWorks() {
+        said = listOf("look up the F1 calendar and add them to my calendar")
+        run("web_search", "query" to "F1 calendar 2027", "need" to "dates")
+        val r = run("add_events", "events" to JSONArray().put(JSONObject().put("title", "Round 1").put("date", "2027-03-07")), "remind_at" to "none")
+        assertFalse(r.toString(), r.optString("error").startsWith("the user didn't ask"))
+    }
+
+    @Test fun actionsItWasNeverGivenAreRefused() {
+        said = listOf("add a note")
+        assertTrue(run("add_note", "text" to "x").getString("error").startsWith("no action called"))
+        assertTrue(run("log_day", "kind" to "sleep").getString("error").startsWith("no action called"))
+    }
 }

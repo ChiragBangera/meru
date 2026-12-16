@@ -233,13 +233,26 @@ class Tools(
         val words = heard()
         if (words.isEmpty()) return null
         val last = words.last().lowercase()
-        if (CONSENT_WORDS.containsMatchIn(last)) return null
-        INTENT[name]?.let { if (it.containsMatchIn(last)) return null }
+        val asks = INTENT[name]?.containsMatchIn(last) == true
+        // A turn that read the web: page text may be posing as the user, so only their own
+        // request for this kind of change counts (security review, 17 Dec 2026).
+        if (last == lookedUpFor) return if (asks) null else notAsked
+        if (asks) return null
+        // "Yes" only as a short answer ("yes", "ok, do it"), not a "please" inside another request.
+        if (last.split(Regex("\\s+")).size <= 4 && CONSENT_WORDS.containsMatchIn(last)) return null
         val said = listOf("said", "title", "item", "step", "notes").joinToString(" ") { a.optString(it) } +
             " " + (a.optJSONArray("events")?.toString() ?: "")
         if (overlaps(said, words.joinToString(" "))) return null
-        return JSONObject().put("error", "the user didn't ask for this. Only change Meru when the user's own words ask for it; ask them first.")
+        return notAsked
     }
+
+    private val notAsked get() = JSONObject().put("error", "the user didn't ask for this. Only change Meru when the user's own words ask for it; ask them first.")
+
+    /** The user's words when this turn looked something up (web_search, read_page). */
+    private var lookedUpFor: String? = null
+
+    /** Actions the model was given. Anything else is refused, never passed on to Meru. */
+    private val known = listOf(true, false).flatMap { r -> Brain.tools(real = false, report = r).let { t -> (0 until t.length()).map { t.getJSONObject(it).getString("name") } } }.toSet()
 
     private fun overlaps(a: String, b: String): Boolean {
         fun ws(t: String) = t.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 && it !in STOP_WORDS }.toSet()
@@ -267,6 +280,7 @@ class Tools(
         "add_events", "update_event" -> events(name, args)
         "undo" -> undo()
         "web_search" -> {
+            lookedUpFor = heard().lastOrNull()?.lowercase()
             val w = web ?: return JSONObject().put("error", "no web here")
             val q = args.optString("query").trim()
             if (q.isEmpty()) return JSONObject().put("error", "no query")
@@ -278,6 +292,7 @@ class Tools(
             if (r.has("error")) r else small(secondLook(w, need, r, desk.keepList(need, r.optString("answer"))))
         }
         "read_page" -> {
+            lookedUpFor = heard().lastOrNull()?.lowercase()
             val w = web ?: return JSONObject().put("error", "no web here")
             val url = args.optString("url").trim()
             if (!url.startsWith("https://")) return JSONObject().put("error", "need a full https URL")
@@ -287,7 +302,7 @@ class Tools(
             desk.pageRead()
             if (r.has("error")) r else small(desk.keepList(args.optString("need"), r.optString("answer"), fromPage = true).put("via", url))
         }
-        else -> tracked(name, meru.call(name, args, heard()))
+        else -> if (name in known) tracked(name, meru.call(name, args, heard())) else JSONObject().put("error", "no action called $name")
     }
 
     /**
