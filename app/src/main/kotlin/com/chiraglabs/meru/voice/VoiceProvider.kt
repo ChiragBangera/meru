@@ -31,12 +31,19 @@ class VoiceProvider : ContentProvider() {
         }
         if (method == VoiceContract.VERSION_CALL) return answer(JSONObject().put("version", VoiceContract.VERSION)
             .put("actions", org.json.JSONArray(VoiceContract.ACTIONS)))
+        // Only Meru Live gets here, but the door still bounds what it accepts.
+        if ((arg?.length ?: 0) > MAX_ARGS) return answer(JSONObject().put("error", "arguments too long"))
         val args = runCatching { JSONObject(arg ?: "{}") }.getOrElse { return answer(JSONObject().put("error", "arguments must be JSON")) }
-        val heard = extras?.getStringArrayList(VoiceContract.HEARD).orEmpty()
+        val heard = extras?.getStringArrayList(VoiceContract.HEARD).orEmpty().takeLast(10).map { it.take(2_000) }
         return answer(runBlocking { actions.call(method, args, heard) })
     }
 
     private fun answer(o: JSONObject) = Bundle().apply { putString(VoiceContract.RESULT, o.toString()) }
+
+    private companion object {
+        /** A whole event list fits in far less; anything bigger is a mistake or an attack. */
+        const val MAX_ARGS = 64_000
+    }
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
     override fun getType(uri: Uri): String? = null

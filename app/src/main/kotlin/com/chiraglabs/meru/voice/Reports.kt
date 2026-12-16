@@ -233,7 +233,7 @@ internal class Reports(private val d: ReportData, private val now: Long, private
             val (moments, later) = firstTimes(h, s)
             moments.forEach { sources += it.source }
             val windows = scores(h).days.associate { date(it.day) to it.window }
-            out.line(timeLine(h.title, moments, s, later, by, page = pageWords(moments, windows)))
+            out.line(timeLine(name(h), moments, s, later, by, page = pageWords(moments, windows)))
             out.count(moments.size)
         }
         if (about.tasks) {
@@ -408,11 +408,11 @@ internal class Reports(private val d: ReportData, private val now: Long, private
             val active = perDay.filterValues { it > 0 }
             val total = active.values.sum()
             out.count(active.size)
-            if (active.isEmpty()) { out.line("${h.title}: nothing logged"); continue }
+            if (active.isEmpty()) { out.line("${name(h)}: nothing logged"); continue }
             out.line(when (h.trackingMode) {
-                TrackingMode.DONE.ordinal -> "${h.title}: done on ${active.size} ${plural(active.size, "day")}"
-                TrackingMode.MINUTES.ordinal -> "${h.title}: ${duration(total)} on ${active.size} ${plural(active.size, "day")}" + goal(h, s)
-                else -> "${h.title}: ${num(total)} $unit on ${active.size} ${plural(active.size, "day")}, ${num(Math.round(total / active.size * 10) / 10.0)} a day" + goal(h, s) + mostly(h, s)
+                TrackingMode.DONE.ordinal -> "${name(h)}: done on ${active.size} ${plural(active.size, "day")}"
+                TrackingMode.MINUTES.ordinal -> "${name(h)}: ${duration(total)} on ${active.size} ${plural(active.size, "day")}" + goal(h, s)
+                else -> "${name(h)}: ${num(total)} $unit on ${active.size} ${plural(active.size, "day")}, ${num(Math.round(total / active.size * 10) / 10.0)} a day" + goal(h, s) + mostly(h, s)
             })
         }
         if (about.tasks) out.line("For tasks, ask with measure tasks_done.")
@@ -450,9 +450,9 @@ internal class Reports(private val d: ReportData, private val now: Long, private
             val rest = ds.count { it.state == DayState.SKIPPED }
             val planned = kept + part + missed.size
             out.count(planned)
-            if (planned == 0) { out.line("${h.title}: no planned days decided yet${if (ds.any { it.state == DayState.OPEN }) " (today is still open)" else ""}"); continue }
+            if (planned == 0) { out.line("${name(h)}: no planned days decided yet${if (ds.any { it.state == DayState.OPEN }) " (today is still open)" else ""}"); continue }
             val onPlan = ds.count { it.onPlan }
-            var line = "${h.title}: kept $kept of $planned planned ${plural(planned, "day")}" +
+            var line = "${name(h)}: kept $kept of $planned planned ${plural(planned, "day")}" +
                 (if (part > 0) ", part done $part" else "") + ", missed ${missed.size}" +
                 (if (rest > 0) "; rest or paused $rest" else "") +
                 (if (ds.any { it.window != null }) "; started on plan $onPlan" else "")
@@ -470,7 +470,7 @@ internal class Reports(private val d: ReportData, private val now: Long, private
             val sc = scores(h)
             val now = pct(sc.strength)
             val change = now - pct(sc.strengthWeekAgo)
-            out.line("${h.title}: streak ${sc.streak} ${plural(sc.streak, "day")}, best ${sc.best}; strength $now%" +
+            out.line("${name(h)}: streak ${sc.streak} ${plural(sc.streak, "day")}, best ${sc.best}; strength $now%" +
                 when { change > 0 -> ", up $change this week"; change < 0 -> ", down ${-change} this week"; else -> ", same as a week ago" })
             out.count(1)
         }
@@ -487,7 +487,7 @@ internal class Reports(private val d: ReportData, private val now: Long, private
                 val word = when (st) { DayState.KEPT -> "kept"; DayState.PART -> "part done"; DayState.MISSED -> "missed"; DayState.SKIPPED -> "rest"; DayState.OPEN -> "still open"; else -> "not planned" }
                 "${dt.format(SHORT)} $word" + (times[dt]?.let { " ${hm(it.minute)}" } ?: "")
             }
-            out.line("${h.title}: ${parts.joinToString(" · ")}")
+            out.line("${name(h)}: ${parts.joinToString(" · ")}")
             out.count(ds.size)
         }
         if (about.habits.size > 4) out.more(about.habits.size - 4)
@@ -550,7 +550,7 @@ internal class Reports(private val d: ReportData, private val now: Long, private
                 else -> {
                     val lateBy = if (t.allDay) ChronoUnit.DAYS.between(date(t.dueAt), date(c.completedAt)).let { if (it > 0) "${it} ${plural(it.toInt(), "day")} late" else null }
                         else (c.completedAt - t.dueAt).takeIf { it > 60_000 }?.let { ms -> lateWords(ms) }
-                    if (lateBy == null) onTime++ else late += "${c.titleSnapshot} ($lateBy)"
+                    if (lateBy == null) onTime++ else late += "${c.titleSnapshot.take(80)} ($lateBy)"
                 }
             }
             if (t != null && t.recurrence == null && t.recurAfterDays == null) took += c.completedAt - t.createdAt
@@ -560,7 +560,7 @@ internal class Reports(private val d: ReportData, private val now: Long, private
             "$noDue without a due date".takeIf { noDue > 0 }, "$unknown repeating or deleted, so on time isn't known".takeIf { unknown > 0 },
         ).joinToString(", "))
         if (late.isNotEmpty()) out.line("Late: " + late.take(3).joinToString(", ") + if (late.size > 3) " and ${late.size - 3} more" else "")
-        out.line("Finished: " + done.take(5).joinToString(", ") { it.titleSnapshot } + if (done.size > 5) " and ${done.size - 5} more" else "")
+        out.line("Finished: " + done.take(5).joinToString(", ") { it.titleSnapshot.take(80) } + if (done.size > 5) " and ${done.size - 5} more" else "")
         if (took.size >= 3) out.line("From added to done, usually ${lateWords(took.sorted()[took.size / 2])} (middle of ${took.size})")
         if (by == "weekday" && done.size >= 3) {
             val top = done.groupingBy { date(it.completedAt).dayOfWeek }.eachCount().maxByOrNull { it.value }!!
@@ -580,9 +580,9 @@ internal class Reports(private val d: ReportData, private val now: Long, private
         for (h in about.habits) {
             val ss = d.sessions.filter { it.habitId == h.id && s.has(date(it.day)) && it.minutes > 0 && it.source != EffortSource.CHECKIN.ordinal }
             out.count(ss.size)
-            if (ss.isEmpty()) { if (about.habits.size == 1) out.line("${h.title}: no timed or logged sessions"); continue }
+            if (ss.isEmpty()) { if (about.habits.size == 1) out.line("${name(h)}: no timed or logged sessions"); continue }
             val longest = ss.maxBy { it.minutes }
-            out.line("${h.title}: ${ss.size} ${plural(ss.size, "session")}, ${duration(ss.sumOf { it.minutes })} in all, longest ${duration(longest.minutes)} (${date(longest.day).format(SHORT)}), " +
+            out.line("${name(h)}: ${ss.size} ${plural(ss.size, "session")}, ${duration(ss.sumOf { it.minutes })} in all, longest ${duration(longest.minutes)} (${date(longest.day).format(SHORT)}), " +
                 "typical ${duration(ss.map { it.minutes }.sorted()[ss.size / 2])}")
             if (notes) ss.filter { it.note.isNotBlank() }.takeLast(3).forEach { out.line("  ${date(it.day).format(SHORT)}: \"${it.note.take(80)}\"") }
         }
@@ -603,7 +603,7 @@ internal class Reports(private val d: ReportData, private val now: Long, private
                 PlanKind.CLOCK.ordinal -> "at a set time"
                 else -> "any time"
             }
-            out.line("${h.title}: " + (w?.let { "planned ${hm(it.startMinute)}–${hm(it.endMinute.coerceAtMost(24 * 60 - 1))}, $how" } ?: "planned $how, no set time"))
+            out.line("${name(h)}: " + (w?.let { "planned ${hm(it.startMinute)}–${hm(it.endMinute.coerceAtMost(24 * 60 - 1))}, $how" } ?: "planned $how, no set time"))
             out.count(1)
         }
         if (about.habits.size > 8) out.more(about.habits.size - 8)
@@ -626,6 +626,9 @@ internal class Reports(private val d: ReportData, private val now: Long, private
             .apply { means?.takeIf { it.isNotBlank() }?.let { put("means", it) } }
             .put("answer", JSONArray(lines + (if (hidden > 0) listOf("and $hidden more not shown") else emptyList())))
     }
+
+    /** A name as said back: long ones cut, so a 1,000-letter title can't fill an answer. */
+    private fun name(h: HabitEntity) = if (h.title.length > 80) h.title.take(79) + "…" else h.title
 
     private fun unitOf(h: HabitEntity) = h.unitLabel?.takeIf { it.isNotBlank() } ?: h.unit.ifBlank { if (h.trackingMode == TrackingMode.MINUTES.ordinal) "minutes" else "times" }
     private fun date(ms: Long): LocalDate = d.book.localDate(ms)

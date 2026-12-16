@@ -62,8 +62,10 @@ class VoiceActions(
     private val undo = ArrayDeque<Pair<String, suspend () -> Unit>>()
 
     /** One action. [args] as the model sent them; [heard] = what the user actually said lately, newest last. */
-    suspend fun call(name: String, args: JSONObject, heard: List<String> = emptyList()): JSONObject = lock.withLock {
-        runCatching {
+    suspend fun call(name: String, rawArgs: JSONObject, heard: List<String> = emptyList()): JSONObject = lock.withLock {
+        // No text argument is longer than a long note; an error that echoes one stays small too.
+        val args = JSONObject().apply { rawArgs.keys().forEach { k -> val v = rawArgs.opt(k); put(k, if (v is String && v.length > MAX_TEXT) v.take(MAX_TEXT) else v) } }
+        val out = runCatching {
             when (name) {
                 VoiceContract.BRIEF -> JSONObject().put("brief", brief())
                 VoiceContract.GET_TODAY -> today()
@@ -85,7 +87,9 @@ class VoiceActions(
                 VoiceContract.ADD_NOTE -> addNote(args)
                 else -> err("unknown action $name")
             }
-        }.getOrElse { err("Meru couldn't do that: ${it.message ?: it.javaClass.simpleName}") }
+        }.getOrElse { err("Meru couldn't do that: ${(it.message ?: it.javaClass.simpleName).take(200)}") }
+        // Everything Meru Live gets is re-read on every later turn: a runaway answer is refused, not sent.
+        if (out.toString().length > MAX_ANSWER) err("that answer would be too long; ask for less") else out
     }
 
     // ---------------------------------------------------------------- reading
@@ -710,6 +714,8 @@ class VoiceActions(
     companion object {
         /** Minutes before a timed task or event that Meru reminds, unless the user says otherwise. */
         const val DEFAULT_BEFORE = 10
+        private const val MAX_TEXT = 1_000
+        private const val MAX_ANSWER = 8_000
         private val MEALS = setOf("breakfast", "lunch", "dinner")
 
         private val STOP = setOf(
