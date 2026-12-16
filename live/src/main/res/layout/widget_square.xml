@@ -4,7 +4,7 @@
     android:contentDescription="@string/talk" android:gravity="center"
     android:orientation="vertical" android:paddingHorizontal="8dp" android:paddingTop="6dp" android:paddingBottom="10dp">
         <ViewFlipper android:id="@+id/ring" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-            android:autoStart="true" android:flipInterval="100">
+            android:autoStart="true" android:flipInterval="66">
             <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
                 android:src="@drawable/live_icon" android:contentDescription="@null" />
         </ViewFlipper>

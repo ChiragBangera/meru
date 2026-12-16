@@ -66,14 +66,14 @@ class LiveWidget : AppWidgetProvider() {
         const val TALK = "com.chiraglabs.meru.live.TALK"
         const val TYPE = "com.chiraglabs.meru.live.TYPE"
         /** Frames are drawn this many pixels square: sharp at the size a 3×2 widget gives the ring. */
-        private const val SIDE = 256
-        private const val FRAMES = 12
+        private const val SIDE = 224
+        private const val FRAMES = 24
         /** Seconds of the ring's own time between frames: enough that the swirl is seen moving (17 Dec 2026). */
-        private const val STEP = .16f
+        private const val STEP = .08f
 
-        /** A few looks kept drawn; each is about 1.5 MB. */
+        /** Two looks kept drawn (resting and the current one); each is about 4.8 MB. */
         private val drawn = object : LinkedHashMap<WidgetLook, List<Bitmap>>(8, .75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<WidgetLook, List<Bitmap>>) = size > 4
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<WidgetLook, List<Bitmap>>) = size > 2
         }
 
         fun updateCount(context: Context, count: Int) {
@@ -84,21 +84,35 @@ class LiveWidget : AppWidgetProvider() {
         /** Redraw at rest (after setup changes, a finished session, or the launcher asking). */
         fun refresh(context: Context) = show(context, WidgetLook.Idle, -1)
 
+        /**
+         * One seamless loop of the ring. The ring's motion never repeats exactly, so each frame
+         * mixes the ring at two moments one loop apart: frame k is (1 − k/N) of the later one
+         * plus k/N of the earlier one. Frame N would be exactly frame 0 again, so the flip-book
+         * runs straight on from its last frame to its first, never rewinding (17 Dec 2026).
+         */
         private fun frames(look: WidgetLook): List<Bitmap> = drawn.getOrPut(look) {
-            val ring = RingRenderer()
-            val scratch = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888)
-            // Settle into the mood first, then draw one short loop of it.
-            repeat(3) { scratch.eraseColor(0); ring.draw(Canvas(scratch), SIDE.toFloat(), look.phase, look.level, 1f) }
-            val cream = Paint(Paint.FILTER_BITMAP_FLAG).apply {
-                colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(.22f) })
+            val step = STEP * look.pace
+            val later = RingRenderer()
+            val earlier = RingRenderer()
+            val a = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888)
+            val b = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888)
+            // Settle both into the mood, then put one a whole loop ahead.
+            repeat(3) {
+                a.eraseColor(0); later.draw(Canvas(a), SIDE.toFloat(), look.phase, look.level, 1f)
+                b.eraseColor(0); earlier.draw(Canvas(b), SIDE.toFloat(), look.phase, look.level, 1f)
             }
-            List(FRAMES) {
+            a.eraseColor(0); later.draw(Canvas(a), SIDE.toFloat(), look.phase, look.level, step * FRAMES)
+            val add = Paint(Paint.FILTER_BITMAP_FLAG).apply { blendMode = android.graphics.BlendMode.PLUS }
+            val cream = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(.22f) })
+            List(FRAMES) { k ->
+                a.eraseColor(0); later.draw(Canvas(a), SIDE.toFloat(), look.phase, look.level, step)
+                b.eraseColor(0); earlier.draw(Canvas(b), SIDE.toFloat(), look.phase, look.level, step)
+                val w = k.toFloat() / FRAMES
                 val frame = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888)
-                if (look.cream) {
-                    scratch.eraseColor(0)
-                    ring.draw(Canvas(scratch), SIDE.toFloat(), look.phase, look.level, STEP * look.pace)
-                    Canvas(frame).drawBitmap(scratch, 0f, 0f, cream)
-                } else ring.draw(Canvas(frame), SIDE.toFloat(), look.phase, look.level, STEP * look.pace)
+                val c = Canvas(frame)
+                add.colorFilter = if (look.cream) cream else null
+                add.alpha = Math.round(255 * (1 - w)); c.drawBitmap(a, 0f, 0f, add)
+                add.alpha = Math.round(255 * w); c.drawBitmap(b, 0f, 0f, add)
                 frame
             }
         }
@@ -119,7 +133,7 @@ class LiveWidget : AppWidgetProvider() {
             }
             val tap = if (ready) PendingIntent.getForegroundService(context, 2, LiveService.intent(context, LiveService.TOGGLE),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) else open(TALK)
-            val loop = frames(look).let { it + it.subList(1, it.size - 1).asReversed() }
+            val loop = frames(look)
             val resting = look == WidgetLook.Idle
             fun layout(resource: Int, animate: Boolean) = RemoteViews(context.packageName, resource).apply {
                 removeAllViews(R.id.ring)
