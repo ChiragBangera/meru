@@ -18,7 +18,7 @@ import android.widget.RemoteViews
 
 /** What the widget shows: the ring's mood and the words under it. */
 internal enum class WidgetLook(val phase: Phase, val level: Float, val cream: Boolean, val pace: Float, val rank: Int) {
-    Idle(Phase.Listening, 0f, false, .5f, 0),
+    Idle(Phase.Listening, 0f, false, 1f, 0),
     Connecting(Phase.Connecting, 0f, false, 1f, 1),
     Listening(Phase.Listening, 0f, false, 1f, 1),
     /** You are talking: the ring turns cream and swells, as in the app. */
@@ -65,8 +65,11 @@ class LiveWidget : AppWidgetProvider() {
     companion object {
         const val TALK = "com.chiraglabs.meru.live.TALK"
         const val TYPE = "com.chiraglabs.meru.live.TYPE"
-        private const val SIDE = 176
+        /** Frames are drawn this many pixels square: sharp at the size a 3×2 widget gives the ring. */
+        private const val SIDE = 256
         private const val FRAMES = 12
+        /** Seconds of the ring's own time between frames: enough that the swirl is seen moving (17 Dec 2026). */
+        private const val STEP = .16f
 
         /** A few looks kept drawn; each is about 1.5 MB. */
         private val drawn = object : LinkedHashMap<WidgetLook, List<Bitmap>>(8, .75f, true) {
@@ -93,9 +96,9 @@ class LiveWidget : AppWidgetProvider() {
                 val frame = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888)
                 if (look.cream) {
                     scratch.eraseColor(0)
-                    ring.draw(Canvas(scratch), SIDE.toFloat(), look.phase, look.level, .09f * look.pace)
+                    ring.draw(Canvas(scratch), SIDE.toFloat(), look.phase, look.level, STEP * look.pace)
                     Canvas(frame).drawBitmap(scratch, 0f, 0f, cream)
-                } else ring.draw(Canvas(frame), SIDE.toFloat(), look.phase, look.level, .09f * look.pace)
+                } else ring.draw(Canvas(frame), SIDE.toFloat(), look.phase, look.level, STEP * look.pace)
                 frame
             }
         }
