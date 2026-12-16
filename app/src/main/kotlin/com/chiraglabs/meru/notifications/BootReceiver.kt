@@ -20,10 +20,6 @@ class BootReceiver : BroadcastReceiver() {
             "com.htc.intent.action.QUICKBOOT_POWERON",
         )
         if (action in handledActions) {
-            // A reboot or an update empties the shade: Meru's card must post again even if nothing changed.
-            if (action != Intent.ACTION_TIME_CHANGED && action != Intent.ACTION_TIMEZONE_CHANGED && action != Intent.ACTION_DATE_CHANGED) {
-                com.chiraglabs.meru.meru.MeruNotifier.forgetLastPosted(context)
-            }
             // goAsync keeps the process alive until rescheduleAll's coroutine
             // actually finishes — without it the system could kill us right
             // after onReceive returns and alarms would stay unset.

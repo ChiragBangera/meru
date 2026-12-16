@@ -18,12 +18,11 @@ Calendar and Effort
 • Day, Week and Month views. Move a habit just for today, or from now on.
 • See time on plan, sessions and minutes for every habit
 
-The bead and card (optional)
-• One quiet card in your notifications instead of many reminders
-• It shows itself for a moment when something is due, with what to do. No sounds.
-• Or a bead at the edge of your screen that opens like a lotus when it is time
+Meru Live (optional)
+• Talk to Meru: tick habits, log, add tasks and ask how your week went
+• Off until you add your own free Google key; it goes online only while you use it
 
 Private by design
-• No account, no cloud, no ads, no tracking. Everything stays on your phone.
+• No account, no cloud, no ads, no tracking. Everything stays on your phone; only Meru Live, when you use it, goes online.
 • Back up and restore to a file you keep
 • Light and dark themes

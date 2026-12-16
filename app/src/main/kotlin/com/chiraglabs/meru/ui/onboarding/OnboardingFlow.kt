@@ -117,14 +117,7 @@ private const val WELCOME = 0
 private const val PICK = 1
 private const val TIME = 2
 private const val REMIND = 3
-// Meet Meru right after onboarding asks for notifications (plan canvas, decision 7).
-private const val MEET = 4
-// 0.3: Display over other apps, for phones that can show the bead.
-private const val OVER_APPS = 5
-private const val HANDOVER = 6
-private const val PACE = 7
-private const val FIRST_DAY = 8
-private val STEP_ORDER = listOf(WELCOME, PICK, TIME, MEET, OVER_APPS, HANDOVER, PACE, REMIND, FIRST_DAY)
+private const val FIRST_DAY = 4
 
 /**
  * Onboarding (Onboard1-5): Welcome, Pick practices, Set the time, Reminders,
@@ -145,50 +138,18 @@ fun OnboardingFlow(onDone: () -> Unit) {
     var step by rememberSaveable { mutableIntStateOf(WELCOME) }
     var forward by remember { mutableStateOf(true) }
     val go: (Int) -> Unit = { next ->
-        // Reminders now come after Meru's steps (0.4): slide by the flow's order, not the step numbers.
-        forward = STEP_ORDER.indexOf(next) > STEP_ORDER.indexOf(step)
+        forward = next > step
         if (next == TIME) vm.startTimes()
         step = next
     }
     // Only own habits picked: they have their plan already, so there is no time to set.
-    // 0.4 decision 1: Meru is how the app reminds you. Setting the time leads straight into
-    // Meru's setup; the classic Reminders step comes only after "Not now" on Meet Meru.
-    val afterPick = if (draft.picks.isEmpty()) MEET else TIME
-    val beforeMeet = if (draft.picks.isEmpty()) PICK else TIME
-
-    // Meru's three steps, held here so going back keeps what was chosen.
-    val meruChoice by vm.meru.collectAsStateWithLifecycle()
-    val meruOn = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
-    var meruLevel by rememberSaveable { mutableStateOf(com.chiraglabs.meru.meru.MeruLevel.BALANCED) }
-    val is24 = rememberIs24Hour()
-    val kinds by remember { NotifPrefs(context).all }.collectAsStateWithLifecycle(initialValue = emptyMap())
-    val quietOn by remember { NotifPrefs(context).quiet }.collectAsStateWithLifecycle(initialValue = true)
-    val obMoments by vm.moments.collectAsStateWithLifecycle()
-    val beforeFirstDay = if (meruChoice != null) PACE else REMIND
-    val bead = remember { com.chiraglabs.meru.ui.meru.OverApps.offerable(context) }
-    val meruSteps = if (bead) 4 else 3
-    val overApps = com.chiraglabs.meru.ui.meru.OverApps
-    val afterMeet = {
-        when {
-            !bead -> go(HANDOVER)
-            // Already allowed (a reinstall): nothing to ask, so the step passes by itself.
-            overApps.allowed(context) -> {
-                overApps.choose(context, true)
-                go(HANDOVER)
-            }
-            else -> go(OVER_APPS)
-        }
-    }
-    val ask = com.chiraglabs.meru.ui.meru.rememberNotificationAsk(onAllowed = afterMeet, onRefused = { go(FIRST_DAY) })
-    val openOverApps = com.chiraglabs.meru.ui.meru.rememberOverAppsAsk(onAllowed = { go(HANDOVER) })
+    val afterPick = if (draft.picks.isEmpty()) REMIND else TIME
+    val beforeRemind = if (draft.picks.isEmpty()) PICK else TIME
 
     BackHandler(enabled = step != WELCOME) {
         go(
             when (step) {
-                REMIND -> MEET
-                MEET -> beforeMeet
-                FIRST_DAY -> beforeFirstDay
-                HANDOVER -> if (bead && !overApps.allowed(context)) OVER_APPS else MEET
+                REMIND -> beforeRemind
                 else -> step - 1
             },
         )
@@ -207,63 +168,13 @@ fun OnboardingFlow(onDone: () -> Unit) {
             when (s) {
                 WELCOME -> WelcomeScreen(vm = vm, onStart = { go(PICK) }, onRestored = onDone)
                 PICK -> PickScreen(vm, draft, own, onBack = { go(WELCOME) }, onNext = { go(afterPick) })
-                TIME -> TimeScreen(vm, draft, onBack = { go(PICK) }, onNext = { go(MEET) })
-                // Only after "Not now" on Meet Meru: the reminders the app uses with Meru off.
-                REMIND -> RemindScreen(vm, draft, onBack = { go(MEET) }, onNext = { go(FIRST_DAY) })
-                MEET -> com.chiraglabs.meru.ui.meru.MeruMeetScreen(
-                    insets = true,
-                    bead = bead,
-                    onSetUp = ask,
-                    onNotNow = {
-                        vm.meru.value = null
-                        com.chiraglabs.meru.ui.meru.MeruSetup.markMeetShown(context)
-                        go(REMIND)
-                    },
-                )
-                OVER_APPS -> com.chiraglabs.meru.ui.meru.MeruOverAppsScreen(
-                    kicker = "2 OF 4 · ONE PERMISSION",
-                    insets = true,
-                    onOpen = openOverApps,
-                    onSkip = {
-                        overApps.choose(context, false)
-                        go(HANDOVER)
-                    },
-                )
-                HANDOVER -> {
-                    val plan = remember(draft, own, obMoments, kinds, is24) {
-                        val summaries = listOf(NotifKind.OVERDUE, NotifKind.MORNING).count { kinds[it] != false } + if (draft.eveningPlan) 1 else 0
-                        com.chiraglabs.meru.meru.MeruHandover.build(vm.draftHabits(), emptyList(), obMoments, com.chiraglabs.meru.data.Schedule.startOfDayMillis(System.currentTimeMillis()), summaries, summariesOn = true, is24 = is24)
-                    }
-                    com.chiraglabs.meru.ui.meru.MeruHandoverScreen(plan, meruOn, { k, v -> meruOn[k] = v }, insets = true, steps = meruSteps, onNext = { go(PACE) })
-                }
-                PACE -> com.chiraglabs.meru.ui.meru.MeruPaceScreen(
-                    level = meruLevel,
-                    onLevel = { meruLevel = it },
-                    quiet = if (quietOn) com.chiraglabs.meru.ui.meru.quietRange(obMoments, is24) else "Off",
-                    morning = if (meruOn[com.chiraglabs.meru.meru.MeruHandover.SUMMARIES] != false) com.chiraglabs.meru.ui.meru.wakeWords(obMoments, is24) else "Off",
-                    insets = true,
-                    steps = meruSteps,
-                    onStart = {
-                        val habits = vm.draftHabits()
-                        val summaries = listOf(NotifKind.OVERDUE, NotifKind.MORNING).count { kinds[it] != false } + if (draft.eveningPlan) 1 else 0
-                        val plan = com.chiraglabs.meru.meru.MeruHandover.build(habits, emptyList(), obMoments, com.chiraglabs.meru.data.Schedule.startOfDayMillis(System.currentTimeMillis()), summaries, summariesOn = true, is24 = is24)
-                        // Every habit gets its nudge written, so a habit left on keeps Normal even if it was made Quiet.
-                        val (changed, _) = com.chiraglabs.meru.meru.MeruHandover.nudges(plan, meruOn, habits, emptyList())
-                        vm.meru.value = MeruChoice(
-                            level = meruLevel,
-                            summariesOn = meruOn[com.chiraglabs.meru.meru.MeruHandover.SUMMARIES] ?: true,
-                            habitNudges = changed,
-                        )
-                        go(FIRST_DAY)
-                    },
-                )
+                TIME -> TimeScreen(vm, draft, onBack = { go(PICK) }, onNext = { go(REMIND) })
+                REMIND -> RemindScreen(vm, draft, onBack = { go(beforeRemind) }, onNext = { go(FIRST_DAY) })
                 else -> FirstDayScreen(
                     vm, draft, own,
-                    onBack = { go(beforeFirstDay) },
+                    onBack = { go(REMIND) },
                     onEdit = { go(afterPick) },
-                    onStart = {
-                        vm.finish(onDone) { c -> com.chiraglabs.meru.ui.meru.MeruSetup.turnOn(context, c.level, c.summariesOn) }
-                    },
+                    onStart = { vm.finish(onDone) },
                 )
             }
         }
@@ -825,7 +736,7 @@ private fun RemindScreen(vm: OnboardingViewModel, draft: OnboardDraft, onBack: (
             QuietButton("Not now", onNext)
         },
     ) {
-        Kicker("REMINDERS · WITHOUT MERU", modifier = Modifier.padding(start = 20.dp, top = 10.dp))
+        Kicker("REMINDERS", modifier = Modifier.padding(start = 20.dp, top = 10.dp))
         planned.firstOrNull()?.let { (s, p, m) -> LockPreview(s, p, m, vm.minuteOf(m), is24) }
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp)) {
             Text("A nudge at the right moment", style = h1(), color = ink, modifier = Modifier.semantics { heading() })

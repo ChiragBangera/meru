@@ -3,29 +3,5 @@
     <application>
         <!-- Dev app only: simpleperf can profile it when built with -PdevFast (not debuggable). -->
         <profileable android:shell="true" />
-        <!-- Dev app only: drive Meru from adb (DUMP: only the shell can send). -->
-        <receiver
-            android:name="com.chiraglabs.meru.meru.MeruDebugReceiver"
-            android:exported="true"
-            android:permission="android.permission.DUMP">
-            <intent-filter>
-                <action android:name="com.chiraglabs.meru.meru.DEBUG" />
-            </intent-filter>
-        </receiver>
-        <!-- Dev app only: every bead state, and the board side by side (Meru 0.3 slice 2). -->
-        <activity
-            android:name="com.chiraglabs.meru.meru.BeadGalleryActivity"
-            android:exported="true"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
-        <!-- Dev app only: the day card next to the DayCard03 board (Meru 0.3 slice 5). -->
-        <activity
-            android:name="com.chiraglabs.meru.meru.CardGalleryActivity"
-            android:exported="true"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
-        <!-- Dev app only: a Meru canvas board's backdrop, to check the live bead over it. -->
-        <activity
-            android:name="com.chiraglabs.meru.meru.BoardBackdropActivity"
-            android:exported="true"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     </application>
 </manifest>

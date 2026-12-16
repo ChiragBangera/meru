@@ -304,24 +304,10 @@ class SessionTimerService : Service() {
 
     private suspend fun playCompletionChime() {
         try {
-            // Meru on: no sound, ever, timers included. A soft vibration only if switched on (Meru 0.2, slice 6).
-            val meru = com.chiraglabs.meru.meru.MeruPrefs(this)
-            if (meru.isOn()) {
-                if (meru.timerVibration.first()) softBuzz()
-                return
-            }
             val settings = com.chiraglabs.meru.settings.SettingsStore(this)
             val option = settings.timerChimeOption.first()
             val vibrate = settings.timerChimeVibrate.first()
             TimerChimePlayer.play(this, option, vibrate = vibrate)
-        } catch (_: Exception) {}
-    }
-
-    /** Meru's "Soft vibration when a timer ends": two light taps, for a phone face down. */
-    private fun softBuzz() {
-        try {
-            val effect = android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_DOUBLE_CLICK)
-            getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator?.vibrate(effect)
         } catch (_: Exception) {}
     }
 
@@ -365,9 +351,7 @@ class SessionTimerService : Service() {
             }
 
             clear()
-            // Meru on: its card shows Time's up, silently, in place of this card.
-            val meruOn = runCatching { com.chiraglabs.meru.meru.MeruPrefs(this).isOn() }.getOrDefault(false)
-            if (session != null && state.limitReached(endedAt) && !meruOn) {
+            if (session != null && state.limitReached(endedAt)) {
                 try { postCompletionNotification(state, session) } catch (_: Exception) {}
             }
             if (session != null) {
@@ -384,7 +368,6 @@ class SessionTimerService : Service() {
                 TimerStateHolder.feedback.tryEmit(
                     "+${formatMinutesSeconds((session.minutes * 60).toInt())} logged to ${state.habitTitle}",
                 )
-                if (meruOn) runCatching { com.chiraglabs.meru.meru.Meru.update(this) }
             } else if (log) {
                 TimerStateHolder.feedback.tryEmit("Session under 5 sec discarded")
             } else {

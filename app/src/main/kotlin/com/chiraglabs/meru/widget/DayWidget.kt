@@ -19,7 +19,6 @@ import com.chiraglabs.meru.MainActivity
 import com.chiraglabs.meru.R
 import com.chiraglabs.meru.meru.DotState
 import com.chiraglabs.meru.meru.MeruActions
-import com.chiraglabs.meru.meru.MeruBead
 import com.chiraglabs.meru.meru.MeruButton
 import com.chiraglabs.meru.meru.MeruEngine
 import com.chiraglabs.meru.meru.MeruPrefs
@@ -70,7 +69,7 @@ object DayWidget {
     suspend fun load(app: Context): WidgetDay {
         val loaded = MeruSource.load(app)
         val frame = MeruEngine.dayCard(loaded.inputs, MeruPrefs(app).memory())
-        return WidgetDay.from(frame, dark = MeruBead.appDark(app))
+        return WidgetDay.from(frame, dark = WidgetTheme.appDark(app))
     }
 
     private fun ids(app: Context): IntArray = runCatching {

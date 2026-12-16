@@ -189,20 +189,6 @@ data class MeruInputs(
     val run: Map<String, Int> = emptyMap(),
     /** Next local midnight: the memory resets there. */
     val nextMidnight: Long = today + 24 * 60 * 60_000L,
-    /**
-     * 0.3: the bead can show (Display over other apps allowed and the service
-     * up). False keeps 0.2's card and peeks exactly; every bead rule is off.
-     */
-    val bead: Boolean = false,
-    /** The screen is on and unlocked. With the bead, a bloom waits for it (rule 17). */
-    val screenOn: Boolean = true,
-    /** Do Not Disturb is on: with the bead, night (rule 21). */
-    val dnd: Boolean = false,
-    /**
-     * A call, or another app using the camera (slice 7, state 14): with the
-     * bead, a dim still crescent, and what comes due waits until it ends.
-     */
-    val away: Boolean = false,
     val kept: KeptMoment? = null,
     /** "Tue": the day card's stamp. */
     val weekday: String = "",
@@ -214,16 +200,4 @@ data class MeruInputs(
     val runningHasGoal: Boolean = true,
     /** When the running timer last started or resumed, on Meru's clock: its pill shows for 6 s (Day 05). */
     val runningSince: Long? = null,
-    /**
-     * 0.4: the last pause, on Meru's clock: an unlock, the home screen, leaving an
-     * app, a video or game ending, a call ending, something kept. A bloom that comes
-     * due waits for one (at most [MeruEngine.PAUSE_WAIT_MINUTES]); Firm never waits.
-     */
-    val lastPauseAt: Long = 0L,
-    /** 0.4: nothing holds your attention right now (the home screen, the app): a pause that lasts. */
-    val atRest: Boolean = true,
-    /** 0.4: an app from Tuck in these apps is in front: the bead tucks, blooms wait until you leave it. */
-    val tuckApp: Boolean = false,
-    /** 0.4 decisions 5 and 6: what the morning card may suggest today (MeruCoach). */
-    val coach: List<CoachChange> = emptyList(),
 )

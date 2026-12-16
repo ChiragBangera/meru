@@ -63,7 +63,6 @@ object MeruSource {
         val habits: Map<Long, HabitEntity> = emptyMap(),
     )
 
-    private val COACH_DECIDED = setOf(com.chiraglabs.meru.data.DayState.KEPT, com.chiraglabs.meru.data.DayState.PART, com.chiraglabs.meru.data.DayState.MISSED)
 
     fun habitKey(id: Long) = "h:$id"
     fun taskKey(id: Long) = "t:$id"
@@ -142,39 +141,6 @@ object MeruSource {
         }
 
         // 0.4 decisions 5 and 6: habits you made your own stop blooming; the coach reads the last weeks.
-        val prefs04 = MeruPrefs(context)
-        var steppedBack = prefs04.steppedBack.first()
-        val coachHabits = items.mapNotNull { it ->
-            val id = habitIds[it.key] ?: return@mapNotNull null
-            val h = habits.firstOrNull { x -> x.id == id } ?: return@mapNotNull null
-            val info = plans[id] ?: return@mapNotNull null
-            val past = info.score.days.filter { d -> d.day < today }
-            CoachHabit(
-                key = it.key,
-                title = it.title,
-                nudge = Nudge.of(h.nudge),
-                strength = Math.round(info.score.strength * 100).toInt(),
-                onPlan = past.filter { d -> d.state in COACH_DECIDED }.map { d -> d.onPlan },
-                starts = past.mapNotNull { d ->
-                    val w = d.window ?: return@mapNotNull null
-                    val at = d.startedAt ?: return@mapNotNull null
-                    CoachStart(book.minuteOf(at, d.day), w.startMinute, w.endMinute)
-                },
-                windowStart = it.windowStart,
-            )
-        }
-        val back = MeruCoach.comesBack(coachHabits, steppedBack)
-        if (back.isNotEmpty()) {
-            steppedBack = steppedBack - back
-            prefs04.setSteppedBack(steppedBack)
-        }
-        if (steppedBack.isNotEmpty()) items.replaceAll { if (it.key in steppedBack && it.nudge == Nudge.NORMAL) it.copy(nudge = Nudge.QUIET) else it }
-        val coach = if (nowMinute < MeruEngine.NOON + 3 * 60) {
-            val stepOn = prefs04.stepBackOn.first()
-            val timesOn = prefs04.betterTimesOn.first()
-            MeruCoach.changes(coachHabits, prefs04.level.first(), steppedBack, prefs04.coachNotBefore.first(), now)
-                .filter { c -> (c is CoachChange.StepBack && stepOn) || (c is CoachChange.BetterTime && timesOn) }
-        } else emptyList()
 
         val taskIds = HashMap<String, Long>()
         for (t in tasks) {
@@ -265,10 +231,6 @@ object MeruSource {
             strength = plans.entries.associate { (id, p) -> habitKey(id) to p.strength },
             run = plans.entries.associate { (id, p) -> habitKey(id) to onPlanRun(p.score.days, today) },
             nextMidnight = tomorrow,
-            bead = MeruBead.canShow(context),
-            screenOn = MeruSignals.screenOn(context),
-            away = MeruSignals.away(context),
-            dnd = MeruSignals.dnd(context),
             weekday = date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()),
             yesterday = date.minusDays(1).dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()),
             runningPaused = timer?.paused == true,
@@ -280,17 +242,8 @@ object MeruSource {
             runningHasGoal = timer?.limitSeconds?.let { it > 0 } ?: true,
             runningSince = timer?.takeIf { !it.paused }?.let { it.startedAt + shift },
             kept = kept,
-            coach = coach,
         )
-        // 0.4: the pauses a bloom waits for, and the app in front (only with the bead, only with Usage access).
-        val bead = inputs.bead
-        val front = if (bead) MeruPauses.read(context, MeruPauses.tuckList(context, prefs.tuckApps.first())) else null
-        val withPauses = inputs.copy(
-            lastPauseAt = maxOf(MeruPauses.lastPauseAt, kept?.at ?: 0L),
-            atRest = front?.atRest ?: true,
-            tuckApp = front?.tuckApp ?: false,
-        )
-        return Loaded(withPauses, darkHues, habitIds, taskIds, icons, front?.pkg, plans = plans, habits = allHabits.filter { !it.deleted }.associateBy { it.id })
+        return Loaded(inputs, darkHues, habitIds, taskIds, icons, null, plans = plans, habits = allHabits.filter { !it.deleted }.associateBy { it.id })
     }
 
     /**

@@ -119,11 +119,8 @@ fun TodayScreen(
     onOpenTimer: (habitId: Long, title: String, icon: String, limitSeconds: Int?, colorKey: String) -> Unit,
     onOpenHistory: (Long) -> Unit,
     onPlanDay: (Long) -> Unit = {},
-    /** 0.4: the Meru-off card's Turn on: Meru's setup. */
-    onTurnOnMeru: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    var meruOffCard by remember { mutableStateOf(com.chiraglabs.meru.meru.MeruPrefs.meruOffCardDue(context)) }
     val state by habitsVm.state.collectAsStateWithLifecycle()
     // Fully drawn once the day's data is on screen (startup metrics, Play vitals).
     androidx.activity.compose.ReportDrawnWhen { !state.isLoading }
@@ -284,20 +281,6 @@ fun TodayScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 96.dp),
             ) {
-                // Screens04 board 5: shown once, above the day.
-                if (meruOffCard) item(key = "meruOff") {
-                    MeruOffCard(
-                        onTurnOn = {
-                            com.chiraglabs.meru.meru.MeruPrefs.meruOffCardDone(context)
-                            meruOffCard = false
-                            onTurnOnMeru()
-                        },
-                        onNotNow = {
-                            com.chiraglabs.meru.meru.MeruPrefs.meruOffCardDone(context)
-                            meruOffCard = false
-                        },
-                    )
-                }
                 item(key = "bar") { DayBarCard(ui.dayBar) }
                 if (ui.allDay.isNotEmpty()) {
                     item(key = "allDayLabel") { TodayLabel("ALL DAY", null, partColor(null)) }
@@ -748,58 +731,6 @@ private fun MomentRow(m: RailEntry.Moment) {
  * The last card on Today (boards Main, TodayDark): Plan tomorrow. Before the
  * evening plan time it says when; after, how much tomorrow holds.
  */
-/**
- * 0.4, Screens04 board 5: shown once to someone updating with Meru off. Not now
- * keeps their reminders exactly as they are, and the card never returns.
- */
-@Composable
-private fun MeruOffCard(onTurnOn: () -> Unit, onNotNow: () -> Unit) {
-    val ink = MaterialTheme.colorScheme.onSurface
-    val ink2 = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(
-        Modifier
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp)
-            .fillMaxWidth()
-            .elevation(Elevation.E1, CardShape)
-            .clip(CardShape)
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            // The bead, small: sunrise in a glass sphere.
-            androidx.compose.foundation.Canvas(Modifier.size(34.dp)) {
-                drawCircle(
-                    androidx.compose.ui.graphics.Brush.radialGradient(
-                        0f to Color(0xFFFFF7E2), .17f to Color(0xFFFFD88E), .36f to Color(0xFFF8A63C), .58f to Color(0xFFE0703A), .82f to Color(0xFF7A3E30), 1f to Color(0xFF2E2428),
-                        center = androidx.compose.ui.geometry.Offset(size.width * .5f, size.height * .74f), radius = size.width * .8f,
-                    ),
-                )
-                drawCircle(Color.White.copy(alpha = .9f), radius = size.width * .07f, center = androidx.compose.ui.geometry.Offset(size.width * .34f, size.height * .22f))
-            }
-            Column(Modifier.weight(1f)) {
-                Text("Meru reminds you with a bead now", style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.ExtraBold), color = ink)
-                Text(
-                    "One quiet bead at the edge of your screen, and one card for the day, instead of a reminder for each habit. Never a sound.",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp),
-                    color = ink2,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-        }
-        Row(Modifier.padding(start = 46.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                Modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).background(ink).clickable(role = Role.Button, onClick = onTurnOn).padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text("Turn on", style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.ExtraBold), color = MaterialTheme.colorScheme.surface) }
-            Box(
-                Modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(role = Role.Button, onClick = onNotNow).padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text("Not now", style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.ExtraBold), color = ink) }
-        }
-    }
-}
-
 @Composable
 private fun PlanTomorrowCard(habitsVm: HabitsViewModel, onPlanDay: (Long) -> Unit) {
     val context = LocalContext.current

@@ -82,6 +82,7 @@ import com.chiraglabs.meru.ui.components.MeruDialogDismissButton
 import com.chiraglabs.meru.ui.components.MeruDialogPrimaryButton
 import com.chiraglabs.meru.ui.components.AppPanel
 import com.chiraglabs.meru.ui.components.AppRow
+import com.chiraglabs.meru.ui.components.ChoiceSheet
 import com.chiraglabs.meru.ui.components.MeruSegmented
 import com.chiraglabs.meru.ui.components.MeruSwitch
 import com.chiraglabs.meru.ui.components.SectionLabel
@@ -113,7 +114,6 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenNotifications: () -> Unit = {},
     /** Settings › Meru while it's on, its setup while it's off. */
-    onOpenMeru: () -> Unit = {},
     onOpenBackup: () -> Unit = {},
     onOpenTags: () -> Unit = {},
 ) {
@@ -152,11 +152,6 @@ fun SettingsScreen(
     val quietOn by notifPrefs.quiet.collectAsStateWithLifecycle(initialValue = true)
     val masterOn by notifPrefs.master.collectAsStateWithLifecycle(initialValue = true)
     val backup by remember { BackupPrefs(context).state }.collectAsStateWithLifecycle(initialValue = BackupState())
-    val meruPrefs = remember { com.chiraglabs.meru.meru.MeruPrefs(context) }
-    // Starts from the synced flag, so the first frame doesn't show Meru off and then flip.
-    val meruOn by meruPrefs.on.collectAsStateWithLifecycle(initialValue = com.chiraglabs.meru.meru.MeruPrefs.isOnNow(context))
-    val meruLevel by meruPrefs.level.collectAsStateWithLifecycle(initialValue = com.chiraglabs.meru.meru.MeruLevel.BALANCED)
-    val meruVibrate by meruPrefs.timerVibration.collectAsStateWithLifecycle(initialValue = false)
     var pickEvening by remember { mutableStateOf(false) }
     var pickLanding by remember { mutableStateOf(false) }
 
@@ -256,20 +251,9 @@ fun SettingsScreen(
         AppPanel {
             AppRow(
                 divider = false,
-                title = "Bead & card",
-                subtitle = when {
-                    meruOn && !masterOn -> "On · paused while all notifications are off"
-                    meruOn -> "On · ${com.chiraglabs.meru.ui.meru.LevelWords.title(meruLevel)} · one quiet card, no sounds"
-                    else -> "Off · one quiet card instead of many reminders"
-                },
-                chevron = true,
-                onClick = onOpenMeru,
-            )
-            AppRow(
                 title = "Notifications",
                 subtitle = when {
                     !masterOn -> "All off"
-                    meruOn -> "The focus timer and backups"
                     else -> notificationsSummary(notificationsAllowed, kindsOn, quietOn)
                 },
                 chevron = true,
@@ -288,18 +272,15 @@ fun SettingsScreen(
         SectionLabel("Focus timer")
         AppPanel {
             val chevronTurn by animateFloatAsState(if (soundsOpen) 180f else 0f, label = "sound.chevron")
-            // With the bead and card on, timers end silently: no sound row to show.
-            if (!meruOn) {
-                AppRow(
-                    divider = false,
-                    title = "Timer sound",
-                    subtitle = "Plays once when a session reaches its goal",
-                    value = state.timerChimeOption.title,
-                    onClick = { soundsOpen = !soundsOpen },
-                    trailing = { Icon(Icons.Rounded.KeyboardArrowDown, null, tint = Roles.ink3, modifier = Modifier.size(18.dp).rotate(chevronTurn)) },
-                )
-            }
-            AnimatedVisibility(soundsOpen && !meruOn) {
+            AppRow(
+                divider = false,
+                title = "Timer sound",
+                subtitle = "Plays once when a session reaches its goal",
+                value = state.timerChimeOption.title,
+                onClick = { soundsOpen = !soundsOpen },
+                trailing = { Icon(Icons.Rounded.KeyboardArrowDown, null, tint = Roles.ink3, modifier = Modifier.size(18.dp).rotate(chevronTurn)) },
+            )
+            AnimatedVisibility(soundsOpen) {
                 Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
                     var previewing by remember { mutableStateOf<TimerChimeOption?>(null) }
                     TimerChimeOption.entries.forEach { opt ->
@@ -316,21 +297,11 @@ fun SettingsScreen(
                     }
                 }
             }
-            if (meruOn) {
-                // With Meru on a timer's only signal is Meru's soft vibration.
-                SwitchRow(
-                    title = "Vibrate when a session ends",
-                    subtitle = "A soft buzz, for when the phone is face down",
-                    checked = meruVibrate,
-                    divider = false,
-                ) { v -> scope.launch { meruPrefs.setTimerVibration(v) } }
-            } else {
-                SwitchRow(
-                    title = "Vibrate when a session ends",
-                    subtitle = "So you know without looking",
-                    checked = state.timerChimeVibrate,
-                ) { vm.setTimerChimeVibrate(it) }
-            }
+            SwitchRow(
+                title = "Vibrate when a session ends",
+                subtitle = "So you know without looking",
+                checked = state.timerChimeVibrate,
+            ) { vm.setTimerChimeVibrate(it) }
             SwitchRow(
                 title = "Do Not Disturb while focusing",
                 subtitle = if (state.dndDuringFocus && !hasDndPermission) "Needs Do Not Disturb access · tap to allow it" else "Other alerts wait; your settings come back after",

@@ -15,12 +15,6 @@ import kotlinx.coroutines.launch
 class ReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        // With Meru on nothing here posts: an alarm armed before the switch just has Meru look again.
-        if (intent.action != ACTION_ROLLOVER && com.chiraglabs.meru.meru.MeruPrefs.isOnNow(context)) {
-            val pending = goAsync()
-            com.chiraglabs.meru.meru.Meru.refreshAsync(context) { pending.finish() }
-            return
-        }
         when (intent.action) {
             ACTION_ROLLOVER -> {
                 val pending = goAsync()

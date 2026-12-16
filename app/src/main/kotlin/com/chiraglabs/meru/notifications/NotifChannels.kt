@@ -90,6 +90,8 @@ object NotifChannels {
         "habit_reminders", "habit_reminders_v2", "habit_alerts_v3",
         "task_reminders", "task_reminders_v2", "task_alerts_v3",
         "focus_timer_complete",
+        // Meru's card and peeks; the bead and card were removed on 17 Dec 2026.
+        "meru_card", "meru_peek",
     )
 
     /**

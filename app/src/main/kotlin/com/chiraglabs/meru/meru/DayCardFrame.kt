@@ -38,41 +38,6 @@ data class DayCardFrame(
     val left: Int = 0,
 )
 
-/**
- * 5 Nov, Tasks in Meru (Prototype board): the card's second page. A header
- * ("3 tasks today" / "TUE 6:31 · 2 DONE"), the sections and Finished today.
- */
-data class TasksFrame(
-    /** "3 tasks today", "1 task today", "Nothing left today". */
-    val title: String,
-    /** "TUE 6:31 · 2 DONE". */
-    val stamp: String,
-    /** Open tasks overdue or due today: "Tasks N" on the switch. */
-    val left: Int,
-    /** Due now (a bloom), Overdue, Today, Tomorrow, Upcoming, Someday; the empty ones left out. */
-    val sections: List<TaskGroup>,
-    /** "2 done · Water the plants, Pay rent"; empty when nothing is done today. */
-    val finishedWords: String = "",
-    val is24: Boolean = true,
-)
-
-/** One section of the Tasks page. [now]: Due now, its head in saffron. */
-data class TaskGroup(val key: String, val title: String, val rows: List<TaskLine>, val now: Boolean = false)
-
-/** One task on the Tasks page. */
-data class TaskLine(
-    val key: String,
-    val name: String,
-    /** After the name, quieter: its repeat. */
-    val note: String,
-    /** "18:00", "Fri", "Thu"; empty for an all-day one or Someday. */
-    val time: String,
-    /** Overdue: its square in red. */
-    val overdue: Boolean,
-    val high: Boolean,
-    val done: Boolean,
-)
-
 /** One suggestion: "Meditate has become a habit", its line, yes and no. */
 data class ChangeRow(
     val key: String,

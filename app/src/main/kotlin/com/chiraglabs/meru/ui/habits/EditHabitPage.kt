@@ -165,24 +165,8 @@ internal fun EditMainPage(
     AppPanel {
         EditRow("Days", draft.daysText(), null, divider = false, onClick = onSchedule)
         EditRow("Time", draft.whenText(moments, others, is24), if (start != null) draft.planText(start, is24) else null, onClick = onSchedule)
-        if (rememberMeruOn()) {
-            // Meru on: How Meru nudges stands in for Reminder (plan canvas HabitNudge).
-            var nudgeOpen by remember { mutableStateOf(false) }
-            val peek = remember(draft, moments, others) { peekMinute(draft, initial, moments, others) }
-            EditRow("How Meru nudges", NudgeWords.title(draft.nudge), NudgeWords.row(draft, peek, is24), onClick = { nudgeOpen = true })
-            if (nudgeOpen) {
-                NudgeSheet(
-                    kicker = nudgeKicker(draft, start, moments, others, is24),
-                    d = draft,
-                    onDraft = onDraft,
-                    peek = peek,
-                    is24 = is24,
-                    onDone = { nudgeOpen = false },
-                )
-            }
-        } else {
-            EditRow("Reminder", editReminderValue(draft, initial, moments, others, is24), editReminderSub(draft), onClick = onSchedule)
-        }
+        EditRow("Reminder", editReminderValue(draft, initial, moments, others, is24), editReminderSub(draft), onClick = onSchedule)
+        
     }
 
     SectionLabel("More")

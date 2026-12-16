@@ -15,7 +15,6 @@ import android.widget.RemoteViews
 import com.chiraglabs.meru.MainActivity
 import com.chiraglabs.meru.R
 import com.chiraglabs.meru.MeruApp
-import com.chiraglabs.meru.meru.MeruBead
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -61,7 +60,7 @@ object TasksWidget {
 
     private suspend fun load(app: Context): TasksCard {
         val tasks = (app as MeruApp).repository.tasks.first()
-        val dark = runCatching { MeruBead.appDark(app) }.getOrDefault(false)
+        val dark = runCatching { WidgetTheme.appDark(app) }.getOrDefault(false)
         val justAdded = fresh?.takeIf { System.currentTimeMillis() - it.second < FRESH_MS }?.first
         return TasksCard.of(tasks, LocalDate.now(), DateFormat.is24HourFormat(app), dark, justAdded)
     }

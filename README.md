@@ -23,8 +23,6 @@ session you start with your own key.
 - **Tasks**: list, board and matrix views, quick add that reads dates
   ("call bank tomorrow 10am"), repeats, checklists and the Logbook.
 - **Effort**: time on plan, sessions and minutes for every habit.
-- **The bead and card** (optional): one quiet card in your notifications, or a
-  small bead at the edge of the screen that opens when something is due.
 - **Widgets**: Today, Habits, Tasks, a single Task list, and Calendar.
 - **Backup**: export and restore to a file, and automatic copies to a folder
   you pick.

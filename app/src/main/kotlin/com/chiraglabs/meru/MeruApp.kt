@@ -58,8 +58,6 @@ class MeruApp : Application(), Configuration.Provider {
         // Meru Live inside Meru: voice reaches this Meru's data directly (no voice door, no update of its own).
         com.chiraglabs.meru.live.LiveHost.findMeru = { com.chiraglabs.meru.voice.LocalMeru(this) to "Connected to Meru." }
         com.chiraglabs.meru.notifications.NotifChannels.ensure(this)
-        // Meru's bead hides while one of the app's own screens is in front.
-        com.chiraglabs.meru.meru.AppInFront.register(this)
         notifications.rescheduleAll()
 
         val scope = appScope
@@ -87,23 +85,6 @@ class MeruApp : Application(), Configuration.Provider {
                 .createFlow("habits", "habit_completions", "tasks", emitInitialState = false)
                 .debounce(1000)
                 .collect { notifications.rescheduleAll() }
-        }
-
-        // Meru: the few changes the reminder watcher above doesn't see (count
-        // logs, plan moves, a timer starting or finishing) refresh the card.
-        // Starts after the first frame, and only while Meru is on.
-        scope.launch {
-            kotlinx.coroutines.delay(1_500)
-            com.chiraglabs.meru.meru.MeruPrefs(this@MeruApp).on.distinctUntilChanged().collectLatest { on ->
-                if (!on) return@collectLatest
-                merge(
-                    database.invalidationTracker
-                        .createFlow("count_events", "plan_overrides", "rest_days", "moments", "habit_plan_versions", emitInitialState = false)
-                        .map { },
-                    com.chiraglabs.meru.timer.TimerStateHolder.state.map { it?.habitId }.distinctUntilChanged().drop(1).map { },
-                    com.chiraglabs.meru.timer.TimerStateHolder.finished.map { it?.sessionId }.distinctUntilChanged().drop(1).map { },
-                ).debounce(700).collect { com.chiraglabs.meru.meru.Meru.update(this@MeruApp) }
-            }
         }
 
         // The home-screen widget: any change to the day redraws it. Reads nothing

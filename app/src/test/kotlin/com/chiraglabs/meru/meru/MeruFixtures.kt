@@ -58,15 +58,8 @@ object MeruFixtures {
         lookBack: LookBack? = null,
         is24: Boolean = true,
         quietOn: Boolean = true,
-        bead: Boolean = false,
-        screenOn: Boolean = true,
-        dnd: Boolean = false,
         kept: KeptMoment? = null,
         now: Long = at(minute),
-        away: Boolean = false,
-        lastPauseAt: Long = 0L,
-        atRest: Boolean = true,
-        tuckApp: Boolean = false,
     ) = MeruInputs(
         now = now,
         today = TODAY,
@@ -88,52 +81,11 @@ object MeruFixtures {
         tomorrowWords = "Wednesday starts with Meditate after coffee, 6:30",
         freeSlotMinute = hm(18, 30),
         strength = mapOf("h:1" to 87),
-        bead = bead,
-        screenOn = screenOn,
-        dnd = dnd,
-        away = away,
         kept = kept,
-        lastPauseAt = lastPauseAt,
-        atRest = atRest,
-        tuckApp = tuckApp,
     )
 
     /** A memory carried over from yesterday: an ordinary day, not Meru just turned on. */
     val yesterday = MeruMemory(day = TODAY - 24 * 60 * MIN)
-
-    data class Run(val blooms: List<Pair<Int, MeruBloom>>, val frames: List<Pair<Int, MeruFrame>>)
-
-    /**
-     * Runs a whole day the way the phone does: at each alarm the engine decides
-     * and arms the next one; at each scripted moment you act in the app, which
-     * changes the day and re-runs it. [script] maps a minute to how the day
-     * looks from then on.
-     */
-    fun runDay(
-        script: Map<Int, (DayState) -> DayState>,
-        start: DayState,
-        level: MeruLevel = MeruLevel.BALANCED,
-        memory: MeruMemory = yesterday,
-        everyMinute: Boolean = false,
-        bead: Boolean = false,
-    ): Run {
-        var state = start
-        var mem = memory
-        val blooms = ArrayList<Pair<Int, MeruBloom>>()
-        val frames = ArrayList<Pair<Int, MeruFrame>>()
-        var minute = 0
-        while (minute < 24 * 60) {
-            script[minute]?.let { state = it(state) }
-            val frame = MeruEngine.decide(state.toInputs(minute, level, bead), mem)
-            mem = frame.memory
-            frames += minute to frame
-            frame.bloom?.let { blooms += minute to it }
-            val nextScript = script.keys.filter { it > minute }.minOrNull() ?: 24 * 60
-            val nextWake = ((frame.nextWakeAt - TODAY) / MIN).toInt()
-            minute = if (everyMinute) minute + 1 else minOf(nextScript, maxOf(nextWake, minute + 1))
-        }
-        return Run(blooms, frames)
-    }
 
     data class DayState(
         val items: List<MeruItem> = tuesday,
@@ -141,10 +93,10 @@ object MeruFixtures {
         val checkIns: List<CheckIn> = listOf(lastNightSunset),
         val kept: KeptMoment? = null,
     ) {
-        fun toInputs(minute: Int, level: MeruLevel, bead: Boolean = false) =
-            inputs(minute, items, level, overdue, checkIns, bead = bead, kept = kept)
+        fun toInputs(minute: Int, level: MeruLevel) =
+            inputs(minute, items, level, overdue, checkIns, kept = kept)
 
-        /** Kept in the app at [minute]: with the bead, gold and then the chain. */
+        /** Kept in the app at [minute]. */
         fun keptAt(key: String, minute: Int) = keep(key).copy(kept = KeptMoment(key, at(minute)))
 
         fun keep(key: String, amount: Double? = null) = copy(

@@ -30,14 +30,6 @@ data class OnboardDraft(
     val eveningPlan: Boolean = true,
 )
 
-/** Meet Meru during onboarding: what Start Meru chose, applied when the habits are saved. */
-data class MeruChoice(
-    val level: com.chiraglabs.meru.meru.MeruLevel,
-    val summariesOn: Boolean,
-    /** Draft habits by -(index + 1), own habits by their id. */
-    val habitNudges: Map<Long, Int>,
-)
-
 class OnboardingViewModel(
     private val repository: Repository,
     private val settings: SettingsStore,
@@ -54,9 +46,6 @@ class OnboardingViewModel(
         notifPrefs.eveningMinute.stateIn(viewModelScope, SharingStarted.Eagerly, com.chiraglabs.meru.notifications.EVENING_PLAN_MINUTE)
 
     val draft = MutableStateFlow(OnboardDraft())
-
-    /** Set by Start Meru on Your pace; null when Meru was left for later. */
-    val meru = MutableStateFlow<MeruChoice?>(null)
 
     fun minuteOf(m: MomentEntity): Int = draft.value.momentMinutes[m.id] ?: m.minuteOfDay
 
@@ -131,11 +120,9 @@ class OnboardingViewModel(
         return made + own.value
     }
 
-    /** [startMeru] runs after the habits are saved, so Meru's first card already has them. */
-    fun finish(onDone: () -> Unit, startMeru: (suspend (MeruChoice) -> Unit)? = null) {
+    fun finish(onDone: () -> Unit) {
         val d = draft.value
         val ms = moments.value
-        val choice = meru.value
         viewModelScope.launch {
             for ((id, minute) in d.momentMinutes) {
                 val m = ms.firstOrNull { it.id == id } ?: continue
@@ -147,13 +134,11 @@ class OnboardingViewModel(
                 val plan = d.plans[id] ?: defaultPlan(s)
                 val m = ms.firstOrNull { it.id == plan.momentId } ?: return@forEachIndexed
                 val h = habitFor(s, plan, m, minuteOf(m), d.practiceReminders, sortOrder = i, now = now)
-                repository.saveHabit(choice?.habitNudges?.get(-(i + 1L))?.let { h.copy(nudge = it) } ?: h)
+                repository.saveHabit(h)
             }
-            choice?.habitNudges?.filterKeys { it > 0 }?.takeIf { it.isNotEmpty() }?.let { repository.setNudges(it, emptyMap()) }
             notifPrefs.set(NotifKind.EVENING_PLAN, d.eveningPlan)
             settings.setOnboarded(true)
             settings.setWhatsNewSeen(WhatsNew.EDITION)
-            if (choice != null) runCatching { startMeru?.invoke(choice) }
             onDone()
         }
     }

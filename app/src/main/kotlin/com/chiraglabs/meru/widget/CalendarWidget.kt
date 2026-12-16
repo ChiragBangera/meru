@@ -18,7 +18,6 @@ import com.chiraglabs.meru.MainActivity
 import com.chiraglabs.meru.R
 import com.chiraglabs.meru.MeruApp
 import com.chiraglabs.meru.data.Schedule
-import com.chiraglabs.meru.meru.MeruBead
 import com.chiraglabs.meru.meru.MeruClock
 import com.chiraglabs.meru.meru.MeruSource
 import com.chiraglabs.meru.ui.calendar.CalendarModel
@@ -97,7 +96,7 @@ object CalendarWidget {
                     else -> CalendarModel.displayMinutes(h)
                 }
             },
-            dark = runCatching { MeruBead.appDark(app) }.getOrDefault(false),
+            dark = runCatching { WidgetTheme.appDark(app) }.getOrDefault(false),
         )
         // The next start or end today: "now" moves then.
         val changes = todayItems.mapNotNull { item ->

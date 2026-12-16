@@ -10,12 +10,8 @@
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- Timer end "Vibrate" and "Silent: vibration only", and the shade-action tick. -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Meru 0.3: the bead over other apps (Settings › Meru › Over other apps). -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- Meru 0.4: the focus timer as a Live Update chip on Android 16 (a normal permission). -->
+    <!-- The focus timer as a Live Update chip on Android 16 (a normal permission). -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
-    <!-- Meru 0.4, optional: which app is in front, only while a bloom waits (Settings › Meru › Notice app switches). -->
-    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
     <!-- Meru Live, the optional voice companion, may call Meru's voice door. Signature level:
          only an app signed with Meru's own key ever gets it. Meru itself still has no internet. -->
@@ -119,39 +115,12 @@
                 android:value="focus_session_timer" />
         </service>
 
-        <!-- Meru 0.3: keeps the bead up; its notification is the Meru card. -->
-        <service
-            android:name=".meru.MeruService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="meru_companion" />
-        </service>
-
-        <!-- Meru 0.3: a Quick Settings tile that tucks or wakes the bead. -->
-        <service
-            android:name=".ui.meru.MeruTile"
-            android:exported="true"
-            android:icon="@drawable/ic_meru_bead"
-            android:label="Meru"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
-
         <receiver
             android:name=".notifications.ReminderReceiver"
             android:exported="false" />
 
         <receiver
             android:name=".notifications.QuickLogReceiver"
-            android:exported="false" />
-
-        <!-- Meru: the card's buttons, and its one alarm. -->
-        <receiver
-            android:name=".meru.MeruReceiver"
             android:exported="false" />
 
         <!-- Android delivers widget lifecycle broadcasts. Launcher taps use our PendingIntents. -->
@@ -258,10 +227,6 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Meru.Share"
             android:windowSoftInputMode="adjustResize|stateAlwaysVisible" />
-
-        <receiver
-            android:name=".meru.MeruAlarmReceiver"
-            android:exported="false" />
 
         <receiver
             android:name=".notifications.BootReceiver"

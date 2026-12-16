@@ -124,12 +124,6 @@ fun MeruApp(
     // landing tab, so the nav graph starts on the tab the app opens on.
     var onboarding by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var whatsNew by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    // Which edition What's new shows: the first one not yet seen (1 the redesign, 2 Meru, 3 the bead).
-    var whatsNewEdition by rememberSaveable { mutableStateOf(com.chiraglabs.meru.ui.onboarding.WhatsNew.EDITION) }
-    // What's new › Meet Meru: the setup opens once the app is drawn.
-    var openMeruSetup by rememberSaveable { mutableStateOf(false) }
-    // What's new 0.3 › Set it up: the Over other apps step, once the app is drawn.
-    var openOverApps by rememberSaveable { mutableStateOf(false) }
     var landing by rememberSaveable { mutableStateOf<String?>(null) }
     var landOnToday by remember { mutableStateOf(false) }
     // Outlives the What's new screen, so its "seen" write isn't cancelled with it.
@@ -143,19 +137,9 @@ fun MeruApp(
         // What's new: once, for people updating from before the redesign.
         // A fresh install has nothing to compare with.
         val seen = app.settings.whatsNewSeen.first()
-        // The bead's page is only for people updating with Meru on, on a phone that can show it.
-        // Meru off: no new page (flow03); Meet already shows the bead when they set it up.
-        val gate = com.chiraglabs.meru.ui.onboarding.WhatsNew.gate(
-            seen = seen,
-            meruOn = com.chiraglabs.meru.meru.MeruPrefs.isOnNow(app),
-            beadOffered = com.chiraglabs.meru.ui.meru.OverApps.offerable(app),
-            force = forceWhatsNew,
-        )
+        val gate = com.chiraglabs.meru.ui.onboarding.WhatsNew.gate(seen = seen, force = forceWhatsNew)
         whatsNew = !onboard && gate.first != null
         if (!onboard && gate.markAllSeen) gateScope.launch { app.settings.setWhatsNewSeen(com.chiraglabs.meru.ui.onboarding.WhatsNew.EDITION) }
-        // 0.4: someone updating with Meru off gets one card on Today instead of a page.
-        if (!onboard && gate.meruOffCard) com.chiraglabs.meru.meru.MeruPrefs.setMeruOffCardDue(app)
-        whatsNewEdition = gate.first ?: com.chiraglabs.meru.ui.onboarding.WhatsNew.EDITION
         onboarding = onboard
     }
 
@@ -219,72 +203,14 @@ fun MeruApp(
             false -> Unit
         }
         if (whatsNew == true) {
-            val wn = com.chiraglabs.meru.ui.onboarding.WhatsNew
-            val last = wn.EDITION
-            if (whatsNewEdition == last) {
-                com.chiraglabs.meru.ui.onboarding.WhatsNew04Screen(onDone = {
-                    gateScope.launch { app.settings.setWhatsNewSeen(last) }
+            com.chiraglabs.meru.ui.onboarding.WhatsNewScreen(
+                onDone = {
+                    gateScope.launch { app.settings.setWhatsNewSeen(com.chiraglabs.meru.ui.onboarding.WhatsNew.EDITION) }
                     landOnToday = true
                     whatsNew = false
-                })
-            } else if (whatsNewEdition == wn.BEAD) {
-                // Only the bead's edition is seen here: 0.4's page still follows,
-                // now or (from the Over other apps step) when the step is left.
-                val beadSeen = { gateScope.launch { app.settings.setWhatsNewSeen(wn.BEAD) } }
-                com.chiraglabs.meru.ui.onboarding.WhatsNewBeadScreen(
-                    onSetUp = {
-                        beadSeen()
-                        // Allowed already (a reinstall, say): no step to show, the bead comes straight out.
-                        if (com.chiraglabs.meru.ui.meru.OverApps.allowed(app)) {
-                            com.chiraglabs.meru.ui.meru.OverApps.choose(app, true)
-                            whatsNewEdition = last
-                        } else {
-                            openOverApps = true
-                            whatsNew = false
-                        }
-                    },
-                    onNotNow = {
-                        beadSeen()
-                        whatsNewEdition = last
-                    },
-                )
-            } else if (whatsNewEdition < wn.MERU) {
-                // Updating from before the redesign: its page first, then Meru's
-                // (Meru off: no Meru page, Today's one card instead).
-                val next = wn.after(
-                    whatsNewEdition,
-                    meruOn = com.chiraglabs.meru.meru.MeruPrefs.isOnNow(app),
-                    beadOffered = com.chiraglabs.meru.ui.meru.OverApps.offerable(app),
-                )
-                com.chiraglabs.meru.ui.onboarding.WhatsNewScreen(
-                    onDone = {
-                        val shown = whatsNewEdition
-                        if (next == null) {
-                            gateScope.launch { app.settings.setWhatsNewSeen(last) }
-                            landOnToday = true
-                            whatsNew = false
-                        } else {
-                            gateScope.launch { app.settings.setWhatsNewSeen(shown) }
-                            whatsNewEdition = next
-                        }
-                    },
-                    last = next == null,
-                )
-            } else {
-                com.chiraglabs.meru.ui.onboarding.WhatsNewMeruScreen(
-                    onMeet = {
-                        gateScope.launch { app.settings.setWhatsNewSeen(last) }
-                        openMeruSetup = true
-                        whatsNew = false
-                    },
-                    onNotNow = {
-                        gateScope.launch { app.settings.setWhatsNewSeen(last) }
-                        com.chiraglabs.meru.ui.meru.MeruSetup.markMeetShown(app)
-                        landOnToday = true
-                        whatsNew = false
-                    },
-                )
-            }
+                },
+                last = true,
+            )
             return@MeruTheme
         }
         val navController = rememberNavController()
@@ -313,22 +239,6 @@ fun MeruApp(
                 if (navController.currentDestination?.route?.startsWith("timer/") != true) {
                     snackbarHostState.showNote(message)
                 }
-            }
-        }
-
-        // What's new › Meet Meru.
-        LaunchedEffect(openMeruSetup) {
-            if (openMeruSetup) {
-                openMeruSetup = false
-                navController.navigate("settings/meru/setup/whatsnew") { launchSingleTop = true }
-            }
-        }
-
-        // What's new 0.3 › Set it up.
-        LaunchedEffect(openOverApps) {
-            if (openOverApps) {
-                openOverApps = false
-                navController.navigate("settings/meru/overapps/whatsnew") { launchSingleTop = true }
             }
         }
 
@@ -565,7 +475,6 @@ fun MeruApp(
                                     navController.navigate("habitHistory/$habitId") { launchSingleTop = true }
                                 },
                                 onPlanDay = { day -> navController.navigate("planDay/$day") { launchSingleTop = true } },
-                                onTurnOnMeru = { navController.navigate("settings/meru/setup/settings") { launchSingleTop = true } },
                             )
                         }
                         composable("calendar") {
@@ -759,10 +668,6 @@ fun MeruApp(
                                 vm = settingsVm,
                                 onBack = { navController.popBackStack() },
                                 onOpenNotifications = { navController.navigate("settings/notifications") { launchSingleTop = true } },
-                                onOpenMeru = {
-                                    val route = if (com.chiraglabs.meru.meru.MeruPrefs.isOnNow(context)) "settings/meru" else "settings/meru/setup/settings"
-                                    navController.navigate(route) { launchSingleTop = true }
-                                },
                                 onOpenBackup = { navController.navigate("settings/backup") { launchSingleTop = true } },
                                 onOpenTags = { navController.navigate("settings/tags") { launchSingleTop = true } },
                             )
@@ -780,87 +685,7 @@ fun MeruApp(
                             com.chiraglabs.meru.ui.settings.TagsPage(vm = settingsVm, onBack = { navController.popBackStack() })
                         }
                         composable("settings/notifications") {
-                            com.chiraglabs.meru.ui.settings.NotificationsPage(
-                                onBack = { navController.popBackStack() },
-                                // Came from Settings › Meru (Other notifications): go back to
-                                // it, never a second copy on top.
-                                onOpenMeru = {
-                                    if (!navController.popBackStack("settings/meru", inclusive = false)) {
-                                        navController.navigate("settings/meru") { launchSingleTop = true }
-                                    }
-                                },
-                            )
-                        }
-                        composable("settings/meru") {
-                            com.chiraglabs.meru.ui.settings.MeruSettingsPage(
-                                onBack = { navController.popBackStack() },
-                                onTurnedOff = { navController.popBackStack() },
-                                onOpenOverApps = { navController.navigate("settings/meru/overapps/settings") { launchSingleTop = true } },
-                                onOpenUsage = { navController.navigate("settings/meru/usage") { launchSingleTop = true } },
-                                onOpenTuckApps = { navController.navigate("settings/meru/tuck") { launchSingleTop = true } },
-                            )
-                        }
-                        // Meru 0.4: what Usage access lets Meru see (the card's ask, Settings › Meru).
-                        composable("settings/meru/usage") {
-                            com.chiraglabs.meru.ui.settings.UsageAccessPage(onBack = { navController.popBackStack() }, onAllowed = { navController.popBackStack() })
-                        }
-                        composable("settings/meru/tuck") {
-                            com.chiraglabs.meru.ui.settings.TuckAppsPage(
-                                onBack = { navController.popBackStack() },
-                                onOpenUsage = { navController.navigate("settings/meru/usage") { launchSingleTop = true } },
-                            )
-                        }
-                        // The Over other apps step on its own (flow03): from What's new 0.3 or Settings › Meru.
-                        composable("settings/meru/overapps/{from}") { back ->
-                            val fromWhatsNew = back.arguments?.getString("from") == "whatsnew"
-                            val leave = {
-                                if (fromWhatsNew) {
-                                    // From What's new 0.3: 0.4's page comes next, once
-                                    // (only the bead's edition is marked seen so far); its
-                                    // Got it lands on Today.
-                                    navController.popBackStack("settings/meru/overapps/{from}", inclusive = true)
-                                    whatsNewEdition = com.chiraglabs.meru.ui.onboarding.WhatsNew.EDITION
-                                    whatsNew = true
-                                } else {
-                                    navController.popBackStack()
-                                }
-                            }
-                            val open = com.chiraglabs.meru.ui.meru.rememberOverAppsAsk(onAllowed = { leave() })
-                            com.chiraglabs.meru.ui.meru.MeruOverAppsScreen(
-                                kicker = "ONE PERMISSION",
-                                insets = false,
-                                onOpen = open,
-                                onSkip = {
-                                    com.chiraglabs.meru.ui.meru.OverApps.choose(context, false)
-                                    leave()
-                                },
-                            )
-                        }
-                        composable("settings/meru/setup/{from}") { back ->
-                            val fromWhatsNew = back.arguments?.getString("from") == "whatsnew"
-                            val toToday = {
-                                // Drop the setup first, then go as the dock does. Saved
-                                // with the first tab's state, the setup came back every
-                                // time that tab was tapped.
-                                navController.popBackStack("settings/meru/setup/{from}", inclusive = true)
-                                navController.navigate("today") {
-                                    popUpTo(navController.graph.startDestinationId) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            }
-                            com.chiraglabs.meru.ui.meru.MeruSetupFlow(
-                                onStarted = {
-                                    if (fromWhatsNew) {
-                                        toToday()
-                                    } else {
-                                        navController.navigate("settings/meru") {
-                                            popUpTo("settings/meru/setup/{from}") { inclusive = true }
-                                        }
-                                    }
-                                },
-                                onLeave = { if (fromWhatsNew) toToday() else navController.popBackStack() },
-                            )
+                            com.chiraglabs.meru.ui.settings.NotificationsPage(onBack = { navController.popBackStack() })
                         }
                     }
                 }

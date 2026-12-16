@@ -53,30 +53,7 @@ data class MeruCard(
     val leadKey: String? = null,
 )
 
-enum class BloomKind { PEEK, FIRM }
-
-/** CHAIN and ALL_KEPT bloom only on the bead (rules 19 and 23). */
 enum class BloomReason { MORNING, DUE, LATER, PACE, LAST_CALL, FIRM, TIMES_UP, EVENING, LOOK_BACK, CHAIN, ALL_KEPT }
-
-data class MeruBloom(val kind: BloomKind, val reason: BloomReason, val keys: List<String>)
-
-/**
- * One decision: the card as it rests in the shade, what to peek with now
- * (null: no peek), and when to look again.
- */
-data class MeruFrame(
-    val card: MeruCard,
-    val peek: MeruCard? = null,
-    val bloom: MeruBloom? = null,
-    val nextWakeAt: Long,
-    /** Firm items wake on an exact alarm; everything else may land within a few minutes. */
-    val exact: Boolean = false,
-    val memory: MeruMemory,
-    /** What the bead shows; null when it can't show and Meru is the card alone, as in 0.2. */
-    val bead: BeadFrame? = null,
-    /** 0.4: what a held bloom (waiting for a pause, or for you leaving a listed app) would show. */
-    val waitingKeys: List<String> = emptyList(),
-)
 
 /**
  * What Meru remembers about today (MeruPrefs keeps it). Resets at midnight;

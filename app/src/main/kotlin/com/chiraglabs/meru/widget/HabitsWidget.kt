@@ -13,7 +13,6 @@ import com.chiraglabs.meru.R
 import com.chiraglabs.meru.data.DayState
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.meru.MeruActions
-import com.chiraglabs.meru.meru.MeruBead
 import com.chiraglabs.meru.meru.MeruClock
 import com.chiraglabs.meru.meru.MeruEngine
 import com.chiraglabs.meru.meru.MeruPrefs
@@ -77,7 +76,7 @@ object HabitsWidget {
             weekday = today.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()).uppercase(),
             nowKey = frame.now?.takeIf { it.label.startsWith("NOW") && it.key.startsWith("h:") }?.key,
             runningKey = inputs.runningKey,
-            dark = runCatching { MeruBead.appDark(app) }.getOrDefault(false),
+            dark = runCatching { WidgetTheme.appDark(app) }.getOrDefault(false),
         )
     }
 
