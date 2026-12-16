@@ -34,9 +34,14 @@ object VoiceContract {
     /** History, one measure over one range, worked out by Meru ([Reports]). Supersedes get_stats. */
     const val REPORT = "report"
 
+    /** Sleep, waking, a meal, snack or drink: when, and what ("good night" is sleep, now). */
+    const val LOG_DAY = "log_day"
+    /** A note: something worth keeping that isn't a task. */
+    const val ADD_NOTE = "add_note"
+
     /** What this Meru answers, sent with [VERSION_CALL], so Meru Live never asks an older Meru for more. */
     val ACTIONS = listOf(BRIEF, GET_TODAY, GET_STATS, REPORT, FIND, CHECK_HABIT, ADD_COUNT, LOG_MINUTES, TICK_STEP,
-        ADD_HABIT, UPDATE_HABIT, ADD_TASK, UPDATE_TASK, COMPLETE_TASK, TICK_CHECKLIST_ITEM, UNDO)
+        ADD_HABIT, UPDATE_HABIT, ADD_TASK, UPDATE_TASK, COMPLETE_TASK, TICK_CHECKLIST_ITEM, UNDO, LOG_DAY, ADD_NOTE)
     const val FIND = "find"
     const val CHECK_HABIT = "check_habit"
     const val ADD_COUNT = "add_count"

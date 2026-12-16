@@ -31,6 +31,9 @@ data class ExportPayload(
     val stages: List<StageEntity>? = null,
     /** Links saved for a practice — backed up since format 10. */
     val savedLinks: List<SavedLinkEntity>? = null,
+    /** The day log and notes, backed up since format 13. Null = the file predates them; restore keeps the device's. */
+    val dayLog: List<DayLogEntity>? = null,
+    val notes: List<NoteEntity>? = null,
 )
 
 object DataExporter {
@@ -45,8 +48,9 @@ object DataExporter {
      * v10 adds links saved for a practice (Room v22).
      * v11 adds how Meru nudges each habit and task (Room v23).
      * v12 adds tasks that never end (Room v24).
+     * v13 adds reminders before a task's time, the day log and notes (Room v25).
      */
-    const val BACKUP_FORMAT_VERSION = 12
+    const val BACKUP_FORMAT_VERSION = 13
 
     /** Every array section [toJson] can write. At least one must exist for a
      *  file to be considered a Meru backup. */
@@ -67,6 +71,8 @@ object DataExporter {
         "weekly_focus",
         "stages",
         "saved_links",
+        "day_log",
+        "notes",
     )
 
     /**
@@ -352,6 +358,22 @@ object DataExporter {
                 }
             },
         )
+        payload.dayLog?.let { log ->
+            root.put("day_log", JSONArray().apply {
+                log.forEach { e ->
+                    put(JSONObject().put("id", e.id).put("kind", e.kind).put("at", formatIso(e.at)).put("label", e.label)
+                        .put("what", e.what).put("timeGiven", e.timeGiven).put("createdAt", formatIso(e.createdAt)))
+                }
+            })
+        }
+        payload.notes?.let { notes ->
+            root.put("notes", JSONArray().apply {
+                notes.forEach { n ->
+                    put(JSONObject().put("id", n.id).put("text", n.text).put("habitId", n.habitId ?: JSONObject.NULL)
+                        .put("taskId", n.taskId ?: JSONObject.NULL).put("createdAt", formatIso(n.createdAt)))
+                }
+            })
+        }
 
         return root.toString(2)
     }
@@ -858,6 +880,17 @@ object DataExporter {
             weeklyFocus = weeklyFocus,
             stages = stages,
             savedLinks = savedLinks,
+            dayLog = listOrNull("day_log") { o ->
+                DayLogEntity(id = o.getLong("id"), kind = o.getInt("kind").coerceIn(0, DayLogKind.entries.size - 1), at = parseMillis(o, "at"),
+                    label = o.optString("label", ""), what = o.optString("what", ""), timeGiven = o.optBoolean("timeGiven", false),
+                    createdAt = parseMillis(o, "createdAt"))
+            },
+            notes = listOrNull("notes") { o ->
+                NoteEntity(id = o.getLong("id"), text = o.getString("text"), habitId = optLongOrNull(o, "habitId"),
+                    taskId = optLongOrNull(o, "taskId"), createdAt = parseMillis(o, "createdAt"))
+            },
         )
     }
+
+    private fun optLongOrNull(o: JSONObject, key: String): Long? = if (!o.has(key) || o.isNull(key)) null else o.optLong(key)
 }

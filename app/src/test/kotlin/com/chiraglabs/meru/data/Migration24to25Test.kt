@@ -30,6 +30,9 @@ class Migration24to25Test {
                 assertEquals("Dentist", c.getString(0))
                 assertTrue(c.isNull(1))
             }
+            // The day log and notes arrive empty.
+            d.query("SELECT COUNT(*) FROM day_log").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0)) }
+            d.query("SELECT COUNT(*) FROM notes").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0)) }
         }
     }
 }

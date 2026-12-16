@@ -3,6 +3,9 @@ package com.chiraglabs.meru.voice
 import com.chiraglabs.meru.data.AppDatabase
 import com.chiraglabs.meru.data.ChecklistItem
 import com.chiraglabs.meru.data.CountBehavior
+import com.chiraglabs.meru.data.DayLogEntity
+import com.chiraglabs.meru.data.DayLogKind
+import com.chiraglabs.meru.data.NoteEntity
 import com.chiraglabs.meru.data.DayRows
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
@@ -78,6 +81,8 @@ class VoiceActions(
                 VoiceContract.COMPLETE_TASK -> completeTask(args.optString("task"), args.optString("said"))
                 VoiceContract.TICK_CHECKLIST_ITEM -> tickItem(args.optString("task"), args.optString("item"), args.optBoolean("done", true), args.optString("said"))
                 VoiceContract.UNDO -> undoLast()
+                VoiceContract.LOG_DAY -> logDay(args)
+                VoiceContract.ADD_NOTE -> addNote(args)
                 else -> err("unknown action $name")
             }
         }.getOrElse { err("Meru couldn't do that: ${it.message ?: it.javaClass.simpleName}") }
@@ -90,6 +95,7 @@ class VoiceActions(
         habits = repo.allHabits.first(), completions = repo.completions.first(), sessions = repo.effortSessions.first(),
         counts = repo.countEvents.first(), tasks = db.taskDao().observeAll().first(), taskDone = repo.taskCompletions.first(),
         tags = repo.tags.first(), taskTags = repo.taskTagCrossRefs.first(), moments = repo.moments.first(), book = repo.planBook.first(),
+        dayLog = repo.dayLog.first(), notes = repo.notes.first(),
     )
 
     /**
@@ -481,6 +487,66 @@ class VoiceActions(
         return ok("Undone ($label).")
     }
 
+    // ---------------------------------------------------------------- the day log and notes
+
+    /**
+     * Sleep, waking, a meal, snack or drink. The time is now, or the time the user gave ([a] at,
+     * HH:MM): a time later than now is yesterday's ("I slept at 11", said at 7). Saying the same
+     * kind twice within 10 minutes is one entry, so a repeated "good night" isn't two bedtimes.
+     */
+    private suspend fun logDay(a: JSONObject): JSONObject {
+        val kind = when (a.optString("kind").lowercase().trim()) {
+            "sleep" -> DayLogKind.SLEEP; "wake" -> DayLogKind.WAKE; "meal" -> DayLogKind.MEAL
+            "snack" -> DayLogKind.SNACK; "drink" -> DayLogKind.DRINK
+            else -> return err("kind must be sleep, wake, meal, snack or drink")
+        }
+        val given = a.optString("at").trim()
+        val at = if (given.isEmpty()) now() else {
+            val t = clock(given) ?: return err("at must be HH:MM")
+            var d = today.atTime(t).atZone(zone).toInstant().toEpochMilli()
+            if (d > now()) d = today.minusDays(1).atTime(t).atZone(zone).toInstant().toEpochMilli()
+            d
+        }
+        var label = a.optString("label").lowercase().trim().takeIf { it in MEALS }.orEmpty()
+        if (kind == DayLogKind.MEAL && label.isEmpty()) label = mealAt(at)
+        val what = a.optString("what").trim().take(200)
+        val all = repo.dayLog.first()
+        all.lastOrNull { it.kind == kind.ordinal && kotlin.math.abs(it.at - at) < 10 * 60_000L && it.label == label }?.let { same ->
+            return ok("Already logged ${dayWord(kind, label)} at ${hhmm(same.at)}; nothing changed.")
+        }
+        val id = repo.addDayLog(DayLogEntity(kind = kind.ordinal, at = at, label = label, what = what, timeGiven = given.isNotEmpty(), createdAt = now()))
+        remember("log ${kind.name.lowercase()}") { repo.deleteDayLog(id) }
+        val extra = when (kind) {
+            DayLogKind.WAKE -> all.lastOrNull { it.kind == DayLogKind.SLEEP.ordinal && it.at < at && at - it.at < 16 * 3_600_000L }
+                ?.let { s -> " after ${Reports.duration((at - s.at) / 60_000.0)} of sleep (asleep at ${hhmm(s.at)})" }.orEmpty()
+            else -> if (what.isNotEmpty()) ": $what" else ""
+        }
+        return ok("${dayWord(kind, label).replaceFirstChar { it.uppercase() }} logged at ${hhmm(at)}$extra.").put("id", "d$id")
+    }
+
+    private fun dayWord(kind: DayLogKind, label: String) = when (kind) {
+        DayLogKind.SLEEP -> "sleep"; DayLogKind.WAKE -> "waking"; DayLogKind.SNACK -> "a snack"; DayLogKind.DRINK -> "a drink"
+        DayLogKind.MEAL -> label.ifEmpty { "a meal" }
+    }
+
+    /** A meal with no name, named by its time; the voice says it back, so a wrong guess is heard and corrected. */
+    private fun mealAt(at: Long): String = Instant.ofEpochMilli(at).atZone(zone).hour.let { h ->
+        when { h < 11 -> "breakfast"; h < 16 -> "lunch"; else -> "dinner" }
+    }
+
+    private fun hhmm(ms: Long) = LocalTime.ofInstant(Instant.ofEpochMilli(ms), zone).format(DateTimeFormatter.ofPattern("HH:mm"))
+
+    private suspend fun addNote(a: JSONObject): JSONObject {
+        val text = a.optString("text").trim().take(1000)
+        if (text.isEmpty()) return err("no text")
+        val about = a.optString("about").trim()
+        val habitId = about.takeIf { it.startsWith("h") }?.let { habit(it)?.id ?: return miss!! }
+        val taskId = about.takeIf { it.startsWith("t") }?.let { task(it)?.id ?: return miss!! }
+        val id = repo.addNote(NoteEntity(text = text, habitId = habitId, taskId = taskId, createdAt = now()))
+        remember("add note") { repo.deleteNote(id) }
+        return ok("Noted.").put("id", "n$id")
+    }
+
     private fun remember(label: String, back: suspend () -> Unit) {
         undo.addLast(label to back)
         while (undo.size > 30) undo.removeFirst()
@@ -644,6 +710,7 @@ class VoiceActions(
     companion object {
         /** Minutes before a timed task or event that Meru reminds, unless the user says otherwise. */
         const val DEFAULT_BEFORE = 10
+        private val MEALS = setOf("breakfast", "lunch", "dinner")
 
         private val STOP = setOf(
             "the", "a", "an", "my", "to", "for", "of", "and", "habit", "task", "i", "did", "do", "done", "went", "go", "some", "today",

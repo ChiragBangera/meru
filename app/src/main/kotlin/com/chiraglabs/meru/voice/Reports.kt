@@ -2,12 +2,15 @@ package com.chiraglabs.meru.voice
 
 import com.chiraglabs.meru.data.CompletionEntity
 import com.chiraglabs.meru.data.CountEventEntity
+import com.chiraglabs.meru.data.DayLogEntity
+import com.chiraglabs.meru.data.DayLogKind
 import com.chiraglabs.meru.data.DayState
 import com.chiraglabs.meru.data.EffortSessionEntity
 import com.chiraglabs.meru.data.EffortSource
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.HabitScore
 import com.chiraglabs.meru.data.MomentEntity
+import com.chiraglabs.meru.data.NoteEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.PlanScore
@@ -41,6 +44,10 @@ internal class ReportData(
     val taskTags: List<TaskTagCrossRef>,
     val moments: List<MomentEntity>,
     val book: PlanBook,
+    /** Sleep, waking and meals (Room v25). */
+    val dayLog: List<DayLogEntity> = emptyList(),
+    /** Read only for measure notes, or log with notes: the most personal thing Meru keeps. */
+    val notes: List<NoteEntity> = emptyList(),
 )
 
 /**
@@ -63,7 +70,8 @@ internal class Reports(private val d: ReportData, private val now: Long, private
         if (measure !in MEASURES) return err("measure must be one of ${MEASURES.joinToString(", ")}")
         val span = span(a.optString("range"), a.optString("from"), a.optString("to")) ?: return err(
             "range must be today, yesterday, this_week, last_week, last_7_days, this_month, last_month, last_30_days, this_year or all_time, or from and to as YYYY-MM-DD, not after today")
-        val about = subjects(a.optString("about")) ?: return lastMiss!!
+        // Notes, sleep and a day's log are about everything; the name, if any, is a search word for notes.
+        val about = if (measure in WHOLE) About(d.habits.filter { !it.deleted }, true, null, null, "everything") else subjects(a.optString("about")) ?: return lastMiss!!
         val by = a.optString("by").lowercase().trim()
         val notes = a.optBoolean("notes")
         val out = Answer(span)
@@ -77,6 +85,9 @@ internal class Reports(private val d: ReportData, private val now: Long, private
             "tasks_done" -> tasksDone(about, span, by, out)
             "sessions" -> sessions(about, span, notes, out)
             "plan" -> plan(about, out)
+            "sleep" -> sleep(span, out)
+            "meals" -> meals(about, span, out)
+            "notes" -> notes(a.optString("about"), span, out)
         }
         if (a.optBoolean("compare") && measure in COMPARABLE) {
             val before = previous(span, a.optString("range"))
@@ -96,7 +107,9 @@ internal class Reports(private val d: ReportData, private val now: Long, private
 
     // ---------------------------------------------------------------- what it's about
 
-    private class About(val habits: List<HabitEntity>, val tasks: Boolean, val taskFilter: ((TaskCompletionEntity) -> Boolean)?, val moment: MomentEntity?, val title: String)
+    private class About(val habits: List<HabitEntity>, val tasks: Boolean, val taskFilter: ((TaskCompletionEntity) -> Boolean)?, val moment: MomentEntity?, val title: String,
+        /** From the day log: a meal label (breakfast, lunch, dinner), or "sleep" / "wake". */
+        val logged: String? = null)
 
     private var lastMiss: JSONObject? = null
 
@@ -124,6 +137,8 @@ internal class Reports(private val d: ReportData, private val now: Long, private
         val habits = exact.ifEmpty { live.filter { matches(words, it.title) } }
         if (habits.size == 1 || exact.isNotEmpty()) return About(habits.take(1), false, null, null, habits.first().title)
         if (habits.size > 1) { lastMiss = err("\"$s\" fits ${habits.take(3).joinToString(", ") { "${it.title} (h${it.id})" }}. Ask which one."); return null }
+        // The day log answers before a planned moment does: what happened beats what was planned.
+        loggedSubject(words)?.let { return About(emptyList(), false, null, null, it, logged = it) }
         d.moments.firstOrNull { it.name.equals(s, true) || matches(words, it.name) }?.let { return About(emptyList(), false, null, it, it.name) }
         val doneTitles = d.taskDone.filter { matches(words, it.titleSnapshot) }
         if (doneTitles.isNotEmpty()) return About(emptyList(), true, { c -> matches(words, c.titleSnapshot) }, null, "tasks like \"$s\"")
@@ -211,6 +226,7 @@ internal class Reports(private val d: ReportData, private val now: Long, private
     }
 
     private fun times(about: About, s: Span, by: String, out: Answer) {
+        about.logged?.let { what -> loggedTimes(what, s, by, out); return }
         val sources = mutableSetOf<String>()
         about.moment?.let { m -> momentLine(m, out); return }
         for (h in about.habits) {
@@ -262,6 +278,97 @@ internal class Reports(private val d: ReportData, private val now: Long, private
     private fun momentLine(m: MomentEntity, out: Answer) {
         out.line("${m.name} is a moment in Your day, planned for ${hm(m.minuteOfDay)}. Meru keeps no record of when it actually happens.")
         out.basis = "the plan"
+    }
+
+    // ---------------------------------------------------------------- the day log
+
+    private val sleepWords = setOf("sleep", "slept", "bed", "bedtime", "night")
+    private val wakeWords = setOf("wake", "woke", "waking", "morning", "up")
+
+    /** "lunch", "sleep" or "wake" when the day log has such entries and the words ask for one. */
+    private fun loggedSubject(words: String): String? {
+        val ws = words.split(Regex("[^\\p{L}]+")).toSet()
+        val meal = MEAL_LABELS.firstOrNull { it in ws }
+        if (meal != null && d.dayLog.any { it.kind == DayLogKind.MEAL.ordinal && it.label == meal }) return meal
+        if (ws.any { it in wakeWords } && d.dayLog.any { it.kind == DayLogKind.WAKE.ordinal }) return "wake"
+        if (ws.any { it in sleepWords } && d.dayLog.any { it.kind == DayLogKind.SLEEP.ordinal }) return "sleep"
+        return null
+    }
+
+    /** The night a bedtime belongs to: 00:20 on the 14th is the night of the 13th. */
+    private fun nightOf(at: Long): LocalDate = date(at - 12 * 3_600_000L)
+
+    private fun isNap(e: DayLogEntity) = minuteOf(e.at) in (10 * 60) until (18 * 60)
+
+    private fun loggedTimes(what: String, s: Span, by: String, out: Answer) {
+        val ms = when (what) {
+            "sleep" -> d.dayLog.filter { it.kind == DayLogKind.SLEEP.ordinal && !isNap(it) && s.has(nightOf(it.at)) }.map { Moment(nightOf(it.at), minuteOf(it.at), "said") }
+            "wake" -> d.dayLog.filter { it.kind == DayLogKind.WAKE.ordinal && s.has(date(it.at)) }.map { Moment(date(it.at), minuteOf(it.at), "said") }
+            else -> d.dayLog.filter { it.kind == DayLogKind.MEAL.ordinal && it.label == what && s.has(date(it.at)) }.map { Moment(date(it.at), minuteOf(it.at), "said") }
+        }
+        val title = when (what) { "sleep" -> "Bedtime"; "wake" -> "Waking"; else -> what.replaceFirstChar { it.uppercase() } }
+        out.line(timeLine(title, ms, s, 0, by, perDay = false)
+            .replace(" times", when (what) { "sleep" -> " nights"; "wake" -> " mornings"; else -> " times" }))
+        out.count(ms.size)
+        out.means = "when you said it, or the time you gave"
+    }
+
+    private fun sleep(s: Span, out: Answer) {
+        val beds = d.dayLog.filter { it.kind == DayLogKind.SLEEP.ordinal && !isNap(it) && s.has(nightOf(it.at)) }
+        val wakes = d.dayLog.filter { it.kind == DayLogKind.WAKE.ordinal }
+        // A night: the last bedtime before a waking within 16 hours.
+        val nights = beds.groupBy { nightOf(it.at) }.mapNotNull { (night, bs) ->
+            val bed = bs.maxBy { it.at }
+            val wake = wakes.firstOrNull { it.at > bed.at && it.at - bed.at < 16 * 3_600_000L }
+            Triple(night, bed, wake)
+        }.sortedBy { it.first }
+        out.count(nights.size)
+        out.means = "bedtime is when you said good night (or the time you gave); sleep runs to when you said you woke"
+        if (nights.isEmpty()) { out.line("No bedtimes logged."); return }
+        val slept = nights.mapNotNull { (_, b, w) -> w?.let { (it.at - b.at) / 60_000.0 } }
+        if (nights.size == 1) {
+            val (n, b, w) = nights.single()
+            out.line("Night of ${n.format(DAY)}: asleep ${hm(minuteOf(b.at))}" + (w?.let { ", woke ${hm(minuteOf(it.at))}, ${duration((it.at - b.at) / 60_000.0)} of sleep" } ?: ", no waking logged"))
+            return
+        }
+        out.line(timeLine("Bedtime", nights.map { Moment(it.first, minuteOf(it.second.at), "said") }, s, 0, "", perDay = false).replace(" times", " nights"))
+        val wm = nights.mapNotNull { (n, _, w) -> w?.let { Moment(n, minuteOf(it.at), "said") } }
+        if (wm.isNotEmpty()) out.line(timeLine("Waking", wm, s, 0, "", perDay = false).replace(" times", " mornings"))
+        if (slept.size >= 2) out.line("Slept ${duration(slept.average())} a night on average (${slept.size} nights), shortest ${duration(slept.min())}, longest ${duration(slept.max())}")
+        else if (slept.size == 1) out.line("Only 1 night with both times: ${duration(slept.single())} of sleep")
+        val missing = nights.count { it.third == null }
+        if (missing > 0) out.line("$missing ${plural(missing, "night")} without a waking time")
+        val naps = d.dayLog.count { it.kind == DayLogKind.SLEEP.ordinal && isNap(it) && s.has(date(it.at)) }
+        if (naps > 0) out.line("Naps: $naps")
+    }
+
+    private fun meals(about: About, s: Span, out: Answer) {
+        val es = d.dayLog.filter { (it.kind == DayLogKind.MEAL.ordinal || it.kind == DayLogKind.SNACK.ordinal || it.kind == DayLogKind.DRINK.ordinal) && s.has(date(it.at)) }
+        val only = about.logged?.takeIf { it in MEAL_LABELS }
+        out.count(es.size)
+        out.means = "when you said it, or the time you gave"
+        if (es.isEmpty()) { out.line("No meals logged."); return }
+        val groups = es.groupBy { e -> when (e.kind) { DayLogKind.SNACK.ordinal -> "snacks"; DayLogKind.DRINK.ordinal -> "drinks"; else -> e.label.ifEmpty { "meals" } } }
+        for (name in listOf("breakfast", "lunch", "dinner", "meals", "snacks", "drinks")) {
+            if (only != null && name != only) continue
+            val g = groups[name] ?: continue
+            val ms = g.map { Moment(date(it.at), minuteOf(it.at), "said") }
+            val time = if (name in MEAL_LABELS) timeLine(name.replaceFirstChar { it.uppercase() }, ms, s, 0, "", perDay = false) else
+                "${name.replaceFirstChar { it.uppercase() }}: ${g.size}"
+            val top = g.flatMap { items(it.what) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(3)
+            out.line(time + if (top.isNotEmpty()) "; most often " + top.joinToString(", ") { "${it.key} (${it.value})" } else "")
+        }
+    }
+
+    /** "dal, rice and curd" → dal, rice, curd. */
+    private fun items(what: String) = what.lowercase().split(Regex(",|\\band\\b|\\bwith\\b|&|\\+")).map { it.trim().removePrefix("a ").removePrefix("some ").trim() }.filter { it.length > 1 }
+
+    private fun notes(about: String, s: Span, out: Answer) {
+        val words = about.lowercase().trim()
+        val ns = d.notes.filter { s.has(date(it.createdAt)) && (words.isEmpty() || words == "notes" || matches(words, it.text)) }
+        out.count(ns.size)
+        if (ns.isEmpty()) { out.line(if (words.isEmpty() || words == "notes") "No notes." else "No notes about \"$about\"."); return }
+        ns.asReversed().forEach { n -> out.line("${date(n.createdAt).format(SHORT)} ${hm(minuteOf(n.createdAt))}: ${n.text.take(160)}") }
     }
 
     // ---------------------------------------------------------------- amount, consistency, streak, days
@@ -370,6 +477,13 @@ internal class Reports(private val d: ReportData, private val now: Long, private
         }
         d.taskDone.filter { s.has(date(it.completedAt)) }.forEach { es += E(it.completedAt, "Done: ${it.titleSnapshot}") }
         d.tasks.forEach { t -> decodeChecklist(t.checklistJson).forEach { c -> c.completedAt?.takeIf { s.has(date(it)) }?.let { es += E(it, "Ticked ${c.title} (${t.title})") } } }
+        d.dayLog.filter { s.has(date(it.at)) }.forEach { e ->
+            es += E(e.at, when (e.kind) {
+                DayLogKind.SLEEP.ordinal -> "Went to sleep"; DayLogKind.WAKE.ordinal -> "Woke up"
+                DayLogKind.SNACK.ordinal -> "Snack"; DayLogKind.DRINK.ordinal -> "Drink"; else -> e.label.replaceFirstChar { it.uppercase() }.ifEmpty { "Meal" }
+            } + if (e.what.isNotBlank()) ": ${e.what}" else "")
+        }
+        if (notes) d.notes.filter { s.has(date(it.createdAt)) }.forEach { es += E(it.createdAt, "Note: ${it.text.take(120)}") }
         val timed = es.filter { it.at != null }.sortedBy { it.at }
         val untimed = es.filter { it.at == null }
         timed.forEach { e -> out.line((if (s.length > 1) date(e.at!!).format(SHORT) + " " else "") + hm(minuteOf(e.at!!)) + " " + e.text) }
@@ -481,7 +595,9 @@ internal class Reports(private val d: ReportData, private val now: Long, private
     private fun err(msg: String) = JSONObject().put("error", msg)
 
     companion object {
-        val MEASURES = listOf("times", "amount", "consistency", "streak", "days", "log", "tasks_done", "sessions", "plan")
+        val MEASURES = listOf("times", "amount", "consistency", "streak", "days", "log", "tasks_done", "sessions", "plan", "sleep", "meals", "notes")
+        private val MEAL_LABELS = listOf("breakfast", "lunch", "dinner")
+        private val WHOLE = setOf("notes", "sleep", "log")
         private val COMPARABLE = setOf("times", "amount", "consistency", "tasks_done", "sessions")
         private const val MAX_LINES = 8
         private val ID = Regex("^[ht]\\d+$")
