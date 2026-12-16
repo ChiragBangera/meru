@@ -66,6 +66,9 @@ data class MeruState(
     val tasks: List<Task>,
     val events: List<Event> = emptyList(),
     val timer: Timer? = null,
+    /** The day log (kind, when) and notes, as in Meru v25. */
+    val dayLog: List<Pair<String, LocalDateTime>> = emptyList(),
+    val notes: List<String> = emptyList(),
 )
 
 class FakeMeru(
@@ -121,6 +124,8 @@ class FakeMeru(
         "get_today" -> today()
         "get_stats" -> stats(a.optString("span"), a.optString("habit"))
         "report" -> report(a)
+        "log_day" -> logDay(a)
+        "add_note" -> write("add note") { if (a.optString("text").isBlank()) err("no text") else { state = state.copy(notes = state.notes + a.optString("text").trim()); ok("Noted.") } }
         "find" -> find(a.optString("query"), a.optString("kind"))
         "check_habit" -> checkHabit(a.optString("habit"), a.optBoolean("done", true), a.optString("said"))
         "add_count" -> addCount(a.optString("habit"), a.optDouble("amount", 1.0), a.optString("said"))
@@ -138,6 +143,23 @@ class FakeMeru(
         "update_event" -> updateEvent(a)
         "undo" -> undoLast()
         else -> err("unknown tool $name")
+    }
+
+    /** Pretend day log and notes, shaped like Meru's answers (Meru's VoiceActions.logDay). */
+    val dayLog get() = state.dayLog
+    val notes get() = state.notes
+
+    private fun logDay(a: JSONObject): JSONObject = write("log ${a.optString("kind")}") {
+        val kind = a.optString("kind").lowercase().trim()
+        if (kind !in listOf("sleep", "wake", "meal", "snack", "drink")) return@write err("kind must be sleep, wake, meal, snack or drink")
+        val given = a.optString("at").trim()
+        var at = if (given.isEmpty()) now() else (clock(given)?.let { now().toLocalDate().atTime(it) } ?: return@write err("at must be HH:MM"))
+        if (at.isAfter(now())) at = at.minusDays(1)
+        val label = a.optString("label").lowercase().trim().ifEmpty { if (kind == "meal") (if (at.hour < 11) "breakfast" else if (at.hour < 16) "lunch" else "dinner") else "" }
+        val word = when (kind) { "sleep" -> "Sleep"; "wake" -> "Waking"; "snack" -> "A snack"; "drink" -> "A drink"; else -> label.replaceFirstChar { it.uppercase() } }
+        state = state.copy(dayLog = state.dayLog + (kind to at))
+        val what = a.optString("what").trim()
+        ok("$word logged at ${at.format(DateTimeFormatter.ofPattern("HH:mm"))}" + (if (what.isNotEmpty()) ": $what" else "") + ".")
     }
 
     /** Pretend history for report, shaped like Meru's answer (the real numbers come from Meru's Reports). */

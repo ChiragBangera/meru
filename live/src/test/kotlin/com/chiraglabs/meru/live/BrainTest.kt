@@ -134,7 +134,8 @@ class BrainTest {
         // on 17 Dec 2026 for report (it replaced get_stats and answers every question about the past);
         // the pretend Meru's brief here also carries 38 characters a real session doesn't.
         // 10,200 since 17 Dec 2026: add_task and update_task take remind_before (default 10 minutes early).
-        assertTrue("instructions ${instructions.length} + tools ${tools.length} chars", instructions.length + tools.length < 10_200)
+        // 10,750 since 17 Dec 2026: one log action for sleep, waking, meals and notes (merged from two to save ~280).
+        assertTrue("instructions ${instructions.length} + tools ${tools.length} chars", instructions.length + tools.length < 10_750)
     }
 
     @Test fun everyEvalCaseHasAUniqueName() {

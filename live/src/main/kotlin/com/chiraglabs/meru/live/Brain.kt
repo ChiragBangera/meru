@@ -25,6 +25,7 @@ object Brain {
     val WRITES = setOf(
         "check_habit", "add_count", "log_minutes", "tick_step", "add_habit", "update_habit", "start_timer", "stop_timer",
         "add_task", "update_task", "complete_task", "tick_checklist_item", "add_events", "update_event", "undo",
+        "log",
     )
 
     fun instructions(language: String, now: LocalDateTime, zone: ZoneId, meru: MeruPort): String = """
@@ -83,7 +84,7 @@ object Brain {
                 // Meru's report engine answers any question about the past; an older Meru only has get_stats.
                 if (report) put(fn("report", "The user's history, worked out by Meru.", JSONObject()
                     .put("about", str("Id, tag, habits, tasks or everything"))
-                    .put("measure", str("times, amount, consistency, streak, days, log, tasks_done, sessions or plan"))
+                    .put("measure", str("times, amount, consistency, streak, days, log, tasks_done, sessions, plan, sleep, meals or notes"))
                     .put("range", str("today, yesterday, this_week, last_week, last_7_days, this_month, last_month, last_30_days, this_year or all_time"))
                     .put("by", str("weekday")).put("compare", bool("and the range before")).put("notes", bool("only if asked")),
                     listOf("measure", "range")))
@@ -165,6 +166,14 @@ object Brain {
                     listOf("event"),
                 ),
             ) }
+            .apply {
+                // The day log and notes: only when this Meru keeps them (Meru 0.8 on).
+                if (report) {
+                    put(fn("log", "Sleep (good night: now), waking, a meal, snack, drink, or a note.", JSONObject()
+                        .put("kind", str("sleep, wake, meal, snack, drink or note")).put("label", str("breakfast, lunch or dinner"))
+                        .put("what", str("What they had, or the note")).put("at", str("HH:MM if they said one")).put("said", said), listOf("kind", "said")))
+                }
+            }
             .put(fn("undo", "Undo your last change."))
             .put(fn("web_search", "Look something up; dated results return a list id.", JSONObject().put("query", str("What and when")).put("need", str("What the answer must contain")), listOf("query", "need")))
             .put(fn("read_page", "Read one web page.", JSONObject().put("url", str("https URL")).put("need", str("What to pick out")), listOf("url", "need")))
@@ -244,6 +253,10 @@ class Tools(
     }
 
     private fun dispatch(name: String, args: JSONObject): JSONObject = when (name) {
+        // One action for the model, two in Meru: a note is kept apart from the day log.
+        "log" -> if (args.optString("kind").equals("note", true))
+            tracked("log", meru.call("add_note", JSONObject().put("text", args.optString("what")), heard()))
+            else tracked("log", meru.call("log_day", args, heard()))
         "add_habit" -> userAskedForHabit(args) ?: tracked(name, meru.call(name, args, heard()))
         "get_today" -> meru.call(name, args, heard()).also { r ->
             // Meru Live reads both: Meru's day and, when allowed, the phone's calendar.
@@ -472,6 +485,7 @@ class Tools(
             "start_timer" to Regex("\\b(start|starting|begin|timer|focus)\\b"),
             "update_task" to Regex("\\b(move|change|rename|reschedule|push|due|remind|priority|later|earlier|tomorrow|today|stage|doing|waiting|repeat|every)\\b"),
             "update_habit" to Regex("\\b(change|rename|target|goal|every|days?|weekdays?|pause|steps?)\\b"),
+            "log" to Regex("\\b(good ?night|good ?morning|sleep|bed|woke|wake|awake|ate|eat|eating|had|having|lunch|breakfast|dinner|snack|drink|drank|coffee|tea|note|remember|write|jot)\\b"),
             "add_events" to Regex("\\b(add|put|save|schedule|calendar|all|first|them|those)\\b"),
             "update_event" to Regex("\\b(move|change|delete|remove|reschedule|remind)\\b"),
         )

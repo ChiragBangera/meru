@@ -194,8 +194,10 @@ internal class LiveCall(context: Context) {
         override fun idle(reply: String) = post {
             sending = false
             chat.finishReply(reply)
-            goodbye = socket?.heard()?.lastOrNull()?.trim()?.trimEnd('.', '!')?.lowercase() in
-                setOf("bye", "goodbye", "bye meru", "goodbye meru")
+            // "Bye", or "good night" (they're going to sleep): end once the reply has been heard.
+            goodbye = socket?.heard()?.lastOrNull()?.trim()?.trimEnd('.', '!')?.lowercase()?.let { w ->
+                w in setOf("bye", "goodbye", "bye meru", "goodbye meru") || ENDS_NIGHT.containsMatchIn(w)
+            } == true
         }
         override fun ended(reason: String) = post {
             end(if (reason.contains("1000")) null else "Connection ended. Check your network, key and model.")
@@ -440,3 +442,6 @@ internal class LiveCall(context: Context) {
         screen?.invoke(false)
     }
 }
+
+/** "Good night", "hi Meru, good night", "good night Meru": the last words of the day. */
+private val ENDS_NIGHT = Regex("""good ?night[,.!]*( meru)?$""")
