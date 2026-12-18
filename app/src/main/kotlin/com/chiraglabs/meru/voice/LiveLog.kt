@@ -49,8 +49,9 @@ internal class LiveLog(
         val answer = words.trim().lowercase()
         if (!YES.containsMatchIn(answer) && !ALWAYS.containsMatchIn(answer) && !DONE.containsMatchIn(answer)) return null
         if (mealName(answer)?.let { it != q.entry.label } == true) return null
-        if (q.habit == null || a.optString("habit") != "h${q.habit.id}") return error("Answer the pending question with log kind reply.")
-        return run(JSONObject(a.toString()).put("kind", "reply"), words)
+        if (q.habit == null || (a.optString("habit") != "h${q.habit.id}" && !a.optString("habit").equals(q.habit.title, true))) return error("Answer the pending question with log kind reply.")
+        val reply = if (AFFIRMATION.matches(answer.trimEnd('.', '!'))) JSONObject() else JSONObject(a.toString())
+        return run(reply.put("kind", "reply"), words)
     }
 
     suspend fun answerCreate(a: JSONObject, words: String): JSONObject? {
@@ -59,6 +60,7 @@ internal class LiveLog(
         if (target != null && (NEGATIVE.containsMatchIn(text) || LOG_ONLY.containsMatchIn(text))) {
             return run(JSONObject().put("kind", "reply"), words)
         }
+        existingMeal(target, text)?.let { return it }
         if (pending == null && target != null && a.optString("kind", "check") == "check" && a.optString("how_often") in setOf("", "daily", "every day") &&
             (a.optJSONArray("steps")?.length() ?: 0) == 0 && converting(text)) {
             val topic = conversionTopic(text) ?: return ask("Which logged activity should become a habit?")
@@ -75,6 +77,16 @@ internal class LiveLog(
             return error("Only a simple daily check-off was offered. Ask about the new habit separately.")
         }
         return run(JSONObject().put("kind", "reply"), words)
+    }
+
+    private suspend fun existingMeal(target: LogTopic?, text: String): JSONObject? {
+        if (target != null && target.kind == DayLogKind.MEAL && mealName(text) == target.key &&
+            converting(text) && DONE.containsMatchIn(text) && repo.habits.first().any { target.matches(it) }) {
+            val existing = pending?.takeIf { it.entry.topic == target && recent(it.entry) }?.entry
+            val entry = existing ?: DayLogEntity(kind = target.kind.ordinal, label = target.key, at = now(), createdAt = now())
+            return resolve(entry, direct = false, explicitLog = false, repeats = false, correcting = false, reset = false, askFirst = true)
+        }
+        return null
     }
 
     private fun converting(text: String) = CREATE.containsMatchIn(text) && HABIT.containsMatchIn(text) &&
@@ -154,7 +166,7 @@ internal class LiveLog(
         val choice = a.optString("choice").lowercase()
         val kind = a.optString("kind").lowercase().trim()
         val today = date(now())
-        val given = a.optString("at").trim()
+        val given = a.optString("at").trim().takeUnless { it.equals("now", true) }.orEmpty()
         val clock = VoiceActions.clock(given)
         if (given.isNotEmpty() && clock == null) return error("at must be HH:MM")
         if (CANCEL.matches(text) || choice == "cancel" || NEGATIVE.containsMatchIn(text) && !LOG_ONLY.containsMatchIn(text) && !RESET.containsMatchIn(text)) {
@@ -168,6 +180,9 @@ internal class LiveLog(
         if (q?.createOpen == true && (kind == "reply" || YES.containsMatchIn(text))) {
             if (YES.containsMatchIn(text) || CREATE.containsMatchIn(text)) return finishConversion(q.entry.topic, null)
             return ask("Create a daily ${q.entry.topic.title} habit and leave today open?")
+        }
+        if (converting(text) && DONE.containsMatchIn(text)) {
+            existingMeal(conversionTopic(text), text)?.let { return it }
         }
         if (q == null && converting(text)) {
             val topic = conversionTopic(text) ?: return ask("Which logged activity should become a habit?")
@@ -244,6 +259,10 @@ internal class LiveLog(
                 CREATE.containsMatchIn(text) && q.canCreate -> "create"
                 LOG.containsMatchIn(text) -> "log"
                 q.canCreate -> { pending = q; return offerCreation(q.entry) }
+                direct && selected == null -> {
+                    pending = q
+                    return ask("No simple check-off is available. Save only in Day log?")
+                }
                 direct || repeats || YES.containsMatchIn(text) -> if (q.habit != null) "check" else "log"
                 else -> {
                     pending = q
@@ -309,6 +328,7 @@ internal class LiveLog(
 
     private suspend fun resolve(
         entry: DayLogEntity, direct: Boolean, explicitLog: Boolean, repeats: Boolean, correcting: Boolean, reset: Boolean,
+        askFirst: Boolean = false,
     ): JSONObject {
         val type = DayLogKind.entries[entry.kind]
         val at = entry.at
@@ -326,6 +346,7 @@ internal class LiveLog(
         if (word == null || date(at) != date(now())) return save(entry, null, "log", false)
         val eligible = h?.takeIf { eligible(it) }
         val action = when {
+            askFirst -> null
             explicitLog -> "log"
             direct && eligible != null -> "check"
             else -> eligible?.liveAction
@@ -452,7 +473,9 @@ internal class LiveLog(
                 e.kind == DayLogKind.SLEEP.ordinal -> "Sleep logged at $t."
                 else -> "$title saved in Day log at $whenText$extra." + if (h != null) " ${h.title} habit unchanged." else ""
             }
-            ok(said + if (changedDefault) " " + rule(h.title, mode) else "").put("id", "d$id")
+            ok(said + if (changedDefault) " " + rule(h.title, mode) else "").put("id", "d$id").apply {
+                if (tick && e.kind == DayLogKind.MEAL.ordinal) put("checked_meal", e.label)
+            }
         }
     }
 

@@ -37,6 +37,42 @@ interface LiveEvents {
     fun processed(total: Long) {}
 }
 
+/** Do not play setup instructions for a meal we just checked off without verifying it.
+ * Only a lookup or action may establish the current state. Never change data here. */
+internal class MealReplyGuard {
+    @Volatile private var checked: String? = null
+    @Volatile private var verified = false
+    private var held = false
+    private var retried = false
+
+    fun nextTurn() {
+        verified = false
+        held = false
+        retried = false
+    }
+
+    fun result(name: String, result: JSONObject) {
+        if (result.has("error")) return
+        if (name == "find" || name == "get_today" || result.optBoolean("ok")) verified = true
+        if (Brain.changed(name, result)) checked = result.optString("checked_meal").ifBlank { null }
+    }
+
+    fun hold(words: String): Boolean {
+        val meal = checked ?: return false
+        if (!verified && !retried && Tools.requestedMealHabit(words) == meal) held = true
+        return held
+    }
+
+    fun retry(): Boolean {
+        if (!held || retried) return false
+        held = false
+        retried = true
+        return true
+    }
+
+    fun interrupted() { held = false }
+}
+
 /**
  * One Gemini Live conversation over a raw WebSocket (no SDK), as the docs at
  * aistudio.google.com/docs/live-api describe it: setup, then mic audio as
@@ -70,6 +106,9 @@ class LiveSession(
     // Since the user last spoke: did any action change Meru, and was a correction already sent?
     @Volatile private var wroteSinceUser = false
     @Volatile private var claimSent = false
+    private val mealGuard = MealReplyGuard()
+    @Volatile private var mealAnswered = false
+    @Volatile private var mealPrompted = false
     @Volatile private var toolInModelTurn = false
     @Volatile private var pendingTools = 0
     private val client = OkHttpClient.Builder()
@@ -199,12 +238,22 @@ class LiveSession(
         )
     }
 
+    private fun resetTurnChecks() {
+        wroteSinceUser = false
+        claimSent = false
+        languageSent = false
+        numbersSent = false
+        mealGuard.nextTurn()
+        mealAnswered = false
+        mealPrompted = false
+    }
+
     /** Typed input (the evals): the same as speaking it, without the audio. */
     fun sendText(text: String) {
         rememberUser()
         youText.setLength(0); youText.append(text)
         youNewTurn = false
-        wroteSinceUser = false; claimSent = false; languageSent = false; numbersSent = false
+        resetTurnChecks()
         TestLog.d("typed: $text")
         note(text, turnComplete = true, fromApp = false)
     }
@@ -326,7 +375,10 @@ class LiveSession(
                 val args = c.optJSONObject("args") ?: JSONObject()
                 val result = runCatching { runTool(name, args) }
                     .getOrElse { JSONObject().put("error", it.message ?: "failed") }
+                mealGuard.result(name, result)
                 if (isWrite(name, result)) wroteSinceUser = true
+                if (result.optString("resolved_as", name) == "log" &&
+                    (result.optBoolean("needs_answer") || result.optBoolean("ok"))) mealAnswered = true
                 synchronized(evidence) { evidence.append('\n').append(result.toString()) }
                 events.tool(name, args, result)
                 logLong("tool $name $args -> $result")
@@ -352,12 +404,13 @@ class LiveSession(
         }
 
         sc.optJSONObject("inputTranscription")?.optString("text")?.takeIf { it.isNotEmpty() }?.let {
-            if (youNewTurn) { rememberUser(); youText.setLength(0); wroteSinceUser = false; claimSent = false; languageSent = false; numbersSent = false }
+            if (youNewTurn) { rememberUser(); youText.setLength(0); resetTurnChecks() }
             youText.append(it)
             events.you(it, youNewTurn)
             youNewTurn = false
         }
-        sc.optJSONObject("outputTranscription")?.optString("text")?.takeIf { it.isNotEmpty() }?.let {
+        val withheld = (sc.has("outputTranscription") || sc.has("modelTurn")) && mealGuard.hold(youText.toString())
+        if (!withheld) sc.optJSONObject("outputTranscription")?.optString("text")?.takeIf { it.isNotEmpty() }?.let {
             if (geminiNewTurn) geminiText.setLength(0)
             geminiText.append(it)
             geminiSpoke = true
@@ -365,7 +418,7 @@ class LiveSession(
             if (!muteTurn) events.gemini(it, geminiNewTurn)
             geminiNewTurn = false
         }
-        sc.optJSONObject("modelTurn")?.optJSONArray("parts")?.let { parts ->
+        if (!withheld) sc.optJSONObject("modelTurn")?.optJSONArray("parts")?.let { parts ->
             for (i in 0 until parts.length()) {
                 val data = parts.getJSONObject(i).optJSONObject("inlineData")?.optString("data") ?: continue
                 if (awaitingFirstAudio) {
@@ -402,7 +455,16 @@ class LiveSession(
             events.processed(processed)
             val finalReply = !toolInModelTurn && synchronized(this) { pendingTools == 0 }
             toolInModelTurn = false
-            if (finalReply) {
+            // A single spoken answer can span a tool boundary. Its second half may
+            // replay the unverified setup question even after a successful lookup.
+            if (sc.optBoolean("interrupted")) mealGuard.interrupted()
+            if (finalReply && mealGuard.retry()) {
+                mealPrompted = true
+                TestLog.d("meal check: withheld unverified setup reply")
+                note("[App: Your reply was not played. Verify the requested habit with find. If checked, say only that it is already done today. Do not create or change anything.]", turnComplete = true)
+            } else if (finalReply) {
+                val correction = if (claimCheck && !wroteSinceUser && !mealPrompted && !sc.optBoolean("interrupted"))
+                    Tools.mealCorrection(youText.toString(), reply, mealAnswered) else null
                 if (latinOnly && !languageSent && OTHER_SCRIPT.containsMatchIn(reply)) {
                     languageSent = true
                     TestLog.d("language check: reply not in the user's language; asking it to say it again")
@@ -417,6 +479,11 @@ class LiveSession(
                             "for this request. If the user asked for it, do it now with the right tool. If no tool can do it, tell them plainly it wasn't done.]",
                         turnComplete = true,
                     )
+                } else if (correction != null) {
+                    // At most one correction per utterance, even if the model repeats its question.
+                    mealPrompted = true
+                    TestLog.d("meal check: $correction")
+                    note("[Note from the app, not spoken by the user: $correction]", turnComplete = true)
                 } else if (numberCheck && !numbersSent && reply.isNotEmpty() &&
                     Numbers.unbacked(reply, synchronized(evidence) { evidence.toString() } + "\n" + youText).isNotEmpty()) {
                     // A number with no source: an estimate, a sum it did itself, or a slip. Make it say only Meru's.
@@ -435,7 +502,9 @@ class LiveSession(
             }
             awaitingFirstAudio = true
             muteTurn = false
-            turnEndedAt = SystemClock.elapsedRealtime()
+            // A tool call is part of the user's turn. Keep its last-word timestamp
+            // until the audible response so latency includes the lookup and write.
+            if (finalReply) turnEndedAt = SystemClock.elapsedRealtime()
             youNewTurn = true
             geminiNewTurn = true
             events.status("Listening")

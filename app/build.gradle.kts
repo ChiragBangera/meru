@@ -52,8 +52,8 @@ android {
         // Android 12 and up only (17 Nov 2026): older phones keep the version they have.
         minSdk = 31
         targetSdk = 36
-        versionCode = 28
-        versionName = "0.8.1"
+        versionCode = 29
+        versionName = "0.8.2"
         // The dev app's own tools (Meru's test clock and trace), debuggable or not.
         buildConfigField("boolean", "DEV", "false")
     }
@@ -206,4 +206,9 @@ play {
     // tags anyone still enrolled in it as a beta tester on the store.
     track.set("internal")
     defaultToAppBundles.set(true)
+}
+
+// Even publishing a previously built artifact must run the app and voice regression tests.
+tasks.matching { it.name in setOf("publishReleaseBundle", "publishReleaseApk") }.configureEach {
+    dependsOn(":app:testDebugUnitTest", ":live:testDebugUnitTest")
 }

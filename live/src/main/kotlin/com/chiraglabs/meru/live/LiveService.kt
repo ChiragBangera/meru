@@ -31,13 +31,15 @@ class LiveService : Service() {
 
     private val scope = MainScope()
     private var watching: Job? = null
+    private var watched: Conversation? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val call = Live.call(this)
         // Android needs the notification at once, whatever the action.
-        if (!foreground(notification(call, WidgetLook.of(call)))) { stopSelf(); return START_NOT_STICKY }
+        val initial = if (intent?.action == TOGGLE && !call.active) WidgetLook.Connecting else WidgetLook.of(call)
+        if (!foreground(notification(call, initial))) { stopSelf(); return START_NOT_STICKY }
         when (intent?.action) {
             TOGGLE -> if (call.active) call.end() else {
                 if (call.demo) call.reset()
@@ -52,7 +54,6 @@ class LiveService : Service() {
             }
             END -> call.end()
         }
-        if (!call.active) { finish(call); return START_NOT_STICKY }
         watch(call)
         return START_NOT_STICKY
     }
@@ -67,38 +68,44 @@ class LiveService : Service() {
 
     /** Follows the session: widget look and notification change with it; ends with it. */
     private fun watch(call: LiveCall) {
-        if (watching?.isActive == true) return
+        if (call.active && watched === call.chat && watching?.isActive == true) return
+        watching?.cancel()
+        watched = call.chat
         watching = scope.launch {
+            // Prepare the next frames while the socket connects, without delaying Connecting
+            // or holding the lock that publishes the current widget.
+            if (call.active && call.phase == Phase.Connecting) launch(Dispatchers.Default) {
+                if (LiveWidget.pinned(this@LiveService)) {
+                    for (next in listOf(WidgetLook.Listening, WidgetLook.Hearing, WidgetLook.Asking)) {
+                        ensureActive()
+                        LiveWidget.frames(next)
+                    }
+                }
+            }
             var shown: WidgetLook? = null
-            var since = 0L
             while (isActive && call.active) {
                 val look = WidgetLook.of(call)
-                val now = System.currentTimeMillis()
-                // You talking flickers with each pause: hold a look for a moment before changing it.
-                if (look != shown && (shown == null || now - since > 450 || look.rank > shown.rank)) {
+                if (look != shown) {
                     shown = look
-                    since = now
+                    val saved = call.chat.saved.size
                     getSystemService(NotificationManager::class.java).notify(ID, notification(call, look))
-                    withContext(Dispatchers.Default) { LiveWidget.show(this@LiveService, look, call.chat.saved.size) }
+                    withContext(Dispatchers.Default) { LiveWidget.show(this@LiveService, look, saved) }
                 }
-                delay(150)
+                delay(50)
             }
-            finish(call)
-        }
-    }
-
-    /** Ended: show how it went on the widget for a moment, then back to Talk. */
-    private fun finish(call: LiveCall) {
-        scope.launch {
+            // One job owns the final frame and reset. A new session cancels both.
             val saved = call.chat.saved.size
             if (call.phase == Phase.Done) {
+                getSystemService(NotificationManager::class.java).notify(ID, notification(call, WidgetLook.Done))
                 withContext(Dispatchers.Default) { LiveWidget.show(this@LiveService, WidgetLook.Done, saved) }
-                delay(if (saved > 0) 4000 else 1500)
+                delay(if (saved > 0) 1050 else 550)
             }
             if (!call.active) {
-                withContext(Dispatchers.Default) { LiveWidget.show(this@LiveService, WidgetLook.Idle, saved) }
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                withContext(Dispatchers.Default) { LiveWidget.refresh(this@LiveService) }
+                if (!call.active) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
             }
         }
     }
