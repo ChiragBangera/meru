@@ -1,5 +1,6 @@
 package com.chiraglabs.meru.ui.settings
 
+import com.chiraglabs.meru.ui.components.LiveButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -142,6 +143,8 @@ fun NotificationsPage(onBack: () -> Unit) {
         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
             Text("SETTINGS", style = MeruMono.kicker.copy(fontSize = 12.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            LiveButton()
         }
         Text(
             "Notifications",

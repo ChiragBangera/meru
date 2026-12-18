@@ -48,7 +48,7 @@ class RealMeru private constructor(private val context: Context, private val aut
         const val PERMISSION = "com.chiraglabs.meru.permission.VOICE"
         private const val RESULT = "json"
         private const val HEARD = "heard"
-        private const val CONTRACT_VERSION = 1
+        const val CONTRACT_VERSION = 2
 
         /** Meru's Play app, then its dev app. Meru's Play ID is from before it was called Meru. */
         private val AUTHORITIES = listOf("com.chiraglabs.sadhana.voice", "com.chiraglabs.sadhana.dev.voice")
@@ -94,7 +94,7 @@ class RealMeru private constructor(private val context: Context, private val aut
                     continue
                 }
                 val m = RealMeru(context.applicationContext, auth)
-                val v = m.call("version", JSONObject())
+                val v = m.call("version", JSONObject().put("version", CONTRACT_VERSION))
                 when {
                     v.has("version") && v.optInt("version") == CONTRACT_VERSION -> {
                         m.actions = v.optJSONArray("actions")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() }.orEmpty()

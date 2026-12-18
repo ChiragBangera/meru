@@ -1,8 +1,10 @@
 package com.chiraglabs.meru.voice
 
+import org.json.JSONArray
+import org.json.JSONObject
+
 /**
- * The connection between Meru and Meru Live, its optional voice companion. Meru Live holds
- * the internet access; Meru keeps none. Meru Live calls Meru's [VoiceProvider] with
+ * The standalone Meru Live calls Meru's [VoiceProvider] with
  * `ContentResolver.call(authority, action, argsJson, extras)` and gets back JSON.
  *
  * Only Meru Live may call it ([PERMISSION]; Android checks the caller's signing certificate).
@@ -26,7 +28,7 @@ object VoiceContract {
     const val HEARD = "heard"
 
     /** Version of this contract; bump when an action's meaning changes. */
-    const val VERSION = 1
+    const val VERSION = com.chiraglabs.meru.live.RealMeru.CONTRACT_VERSION
 
     const val BRIEF = "brief"
     const val GET_TODAY = "get_today"
@@ -56,4 +58,11 @@ object VoiceContract {
     const val TICK_CHECKLIST_ITEM = "tick_checklist_item"
     const val UNDO = "undo"
     const val VERSION_CALL = "version"
+
+    /** Published standalone builds through 0.1.4 send an empty request and accept only version 1. */
+    internal fun versionReply(request: JSONObject): JSONObject {
+        val legacy = request.optInt("version", 1) == 1
+        val actions = if (legacy) ACTIONS - setOf(REPORT, LOG_DAY, ADD_NOTE) else ACTIONS
+        return JSONObject().put("version", if (legacy) 1 else VERSION).put("actions", JSONArray(actions))
+    }
 }

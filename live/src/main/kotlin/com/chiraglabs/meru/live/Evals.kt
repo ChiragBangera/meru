@@ -310,7 +310,7 @@ object Evals {
         }
         val session = LiveSession(
             key, model, "Kore", Brain.instructions("English", NOW, ZONE, meru), Brain.tools(), false, tools::run, { null }, events,
-            isWrite = { name, result -> name in Brain.WRITES && result.optBoolean("ok") }, claimCheck = true, latinOnly = true, numberCheck = true,
+            isWrite = Brain::changed, claimCheck = true, latinOnly = true, numberCheck = true,
         )
         live = session
         session.start()

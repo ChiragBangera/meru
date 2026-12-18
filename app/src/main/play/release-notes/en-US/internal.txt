@@ -1,4 +1,4 @@
-• Meru Live is now part of Meru: talk to tick habits, log, add tasks, and ask "how was my week?". Settings → Meru Live, or add its widget. Off until you add your own free Google key.
-• Timed tasks remind you 10 minutes early by default.
-• Say "good night" and "good morning" to track sleep.
-• The bead and card are gone. If you used them, your usual reminders are back.
+• Tap the mic to open Meru Live or add its widget from Settings.
+• Meru Live asks before checking off a reported meal. Say “Always do that” to remember your choice for that habit.
+• Review your Day log, correct times and see meal patterns in Effort → Log reports.
+• Turn a logged activity into a daily habit and keep its history.

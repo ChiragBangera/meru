@@ -62,6 +62,7 @@ internal class ReportData(
  * number here must be right as written.
  */
 internal class Reports(private val d: ReportData, private val now: Long, private val zone: ZoneId) {
+    private val events by lazy { com.chiraglabs.meru.data.reportEvents(d.dayLog, d.habits, d.sessions).sortedBy { it.at } }
     private val today: LocalDate = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     private val day = d.book.millis(today)
 
@@ -71,7 +72,11 @@ internal class Reports(private val d: ReportData, private val now: Long, private
         val span = span(a.optString("range"), a.optString("from"), a.optString("to")) ?: return err(
             "range must be today, yesterday, this_week, last_week, last_7_days, this_month, last_month, last_30_days, this_year or all_time, or from and to as YYYY-MM-DD, not after today")
         // Notes, sleep and a day's log are about everything; the name, if any, is a search word for notes.
-        val about = if (measure in WHOLE) About(d.habits.filter { !it.deleted }, true, null, null, "everything") else subjects(a.optString("about")) ?: return lastMiss!!
+        val topic = a.optString("about").trim().lowercase()
+        val event = if (measure == "meals" && topic in MEAL_LABELS) topic
+            else if (measure == "times" && topic in MEAL_LABELS) loggedSubject(topic) else null
+        val about = if (event != null) About(emptyList(), false, null, null, event, logged = event)
+            else if (measure in WHOLE) About(d.habits.filter { !it.deleted }, true, null, null, "everything") else subjects(a.optString("about")) ?: return lastMiss!!
         val by = a.optString("by").lowercase().trim()
         val notes = a.optBoolean("notes")
         val out = Answer(span)
@@ -226,7 +231,8 @@ internal class Reports(private val d: ReportData, private val now: Long, private
     }
 
     private fun times(about: About, s: Span, by: String, out: Answer) {
-        about.logged?.let { what -> loggedTimes(what, s, by, out); return }
+        val category = about.habits.singleOrNull()?.logActivity?.takeIf { it in MEAL_LABELS }
+        (about.logged ?: category)?.let { what -> loggedTimes(what, s, by, out); return }
         val sources = mutableSetOf<String>()
         about.moment?.let { m -> momentLine(m, out); return }
         for (h in about.habits) {
@@ -312,9 +318,9 @@ internal class Reports(private val d: ReportData, private val now: Long, private
     private fun loggedSubject(words: String): String? {
         val ws = words.split(Regex("[^\\p{L}]+")).toSet()
         val meal = MEAL_LABELS.firstOrNull { it in ws }
-        if (meal != null && d.dayLog.any { it.kind == DayLogKind.MEAL.ordinal && it.label == meal }) return meal
-        if (ws.any { it in wakeWords } && d.dayLog.any { it.kind == DayLogKind.WAKE.ordinal }) return "wake"
-        if (ws.any { it in sleepWords } && d.dayLog.any { it.kind == DayLogKind.SLEEP.ordinal }) return "sleep"
+        if (meal != null && events.any { it.kind == DayLogKind.MEAL.ordinal && it.label == meal }) return meal
+        if (ws.any { it in wakeWords } && events.any { it.kind == DayLogKind.WAKE.ordinal }) return "wake"
+        if (ws.any { it in sleepWords } && events.any { it.kind == DayLogKind.SLEEP.ordinal }) return "sleep"
         return null
     }
 
@@ -325,9 +331,9 @@ internal class Reports(private val d: ReportData, private val now: Long, private
 
     private fun loggedTimes(what: String, s: Span, by: String, out: Answer) {
         val ms = when (what) {
-            "sleep" -> d.dayLog.filter { it.kind == DayLogKind.SLEEP.ordinal && !isNap(it) && s.has(nightOf(it.at)) }.map { Moment(nightOf(it.at), minuteOf(it.at), "said") }
-            "wake" -> d.dayLog.filter { it.kind == DayLogKind.WAKE.ordinal && s.has(date(it.at)) }.map { Moment(date(it.at), minuteOf(it.at), "said") }
-            else -> d.dayLog.filter { it.kind == DayLogKind.MEAL.ordinal && it.label == what && s.has(date(it.at)) }.map { Moment(date(it.at), minuteOf(it.at), "said") }
+            "sleep" -> events.filter { it.kind == DayLogKind.SLEEP.ordinal && !isNap(it) && s.has(nightOf(it.at)) }.map { Moment(nightOf(it.at), minuteOf(it.at), "said") }
+            "wake" -> events.filter { it.kind == DayLogKind.WAKE.ordinal && s.has(date(it.at)) }.map { Moment(date(it.at), minuteOf(it.at), "said") }
+            else -> events.filter { it.kind == DayLogKind.MEAL.ordinal && it.label == what && s.has(date(it.at)) }.map { Moment(date(it.at), minuteOf(it.at), "said") }
         }
         val title = when (what) { "sleep" -> "Bedtime"; "wake" -> "Waking"; else -> what.replaceFirstChar { it.uppercase() } }
         out.line(timeLine(title, ms, s, 0, by, perDay = false)
@@ -337,8 +343,8 @@ internal class Reports(private val d: ReportData, private val now: Long, private
     }
 
     private fun sleep(s: Span, out: Answer) {
-        val beds = d.dayLog.filter { it.kind == DayLogKind.SLEEP.ordinal && !isNap(it) && s.has(nightOf(it.at)) }
-        val wakes = d.dayLog.filter { it.kind == DayLogKind.WAKE.ordinal }
+        val beds = events.filter { it.kind == DayLogKind.SLEEP.ordinal && !isNap(it) && s.has(nightOf(it.at)) }
+        val wakes = events.filter { it.kind == DayLogKind.WAKE.ordinal }
         // A night: the last bedtime before a waking within 16 hours.
         val nights = beds.groupBy { nightOf(it.at) }.mapNotNull { (night, bs) ->
             val bed = bs.maxBy { it.at }
@@ -361,13 +367,13 @@ internal class Reports(private val d: ReportData, private val now: Long, private
         else if (slept.size == 1) out.line("Only 1 night with both times: ${duration(slept.single())} of sleep")
         val missing = nights.count { it.third == null }
         if (missing > 0) out.line("$missing ${plural(missing, "night")} without a waking time")
-        val naps = d.dayLog.count { it.kind == DayLogKind.SLEEP.ordinal && isNap(it) && s.has(date(it.at)) }
+        val naps = events.count { it.kind == DayLogKind.SLEEP.ordinal && isNap(it) && s.has(date(it.at)) }
         if (naps > 0) out.line("Naps: $naps")
     }
 
     private fun meals(about: About, s: Span, out: Answer) {
-        val es = d.dayLog.filter { (it.kind == DayLogKind.MEAL.ordinal || it.kind == DayLogKind.SNACK.ordinal || it.kind == DayLogKind.DRINK.ordinal) && s.has(date(it.at)) }
-        val only = about.logged?.takeIf { it in MEAL_LABELS }
+        val only = (about.logged ?: about.habits.singleOrNull()?.logActivity ?: about.title.lowercase().removePrefix("have ").removePrefix("eat ")).takeIf { it in MEAL_LABELS }
+        val es = events.filter { (only == null || it.label == only) && (it.kind == DayLogKind.MEAL.ordinal || it.kind == DayLogKind.SNACK.ordinal || it.kind == DayLogKind.DRINK.ordinal) && s.has(date(it.at)) }
         out.count(es.size)
         out.means = "when you said it, or the time you gave"
         if (es.isEmpty()) { out.line("No meals logged."); return }
@@ -378,13 +384,12 @@ internal class Reports(private val d: ReportData, private val now: Long, private
             val ms = g.map { Moment(date(it.at), minuteOf(it.at), "said") }
             val time = if (name in MEAL_LABELS) timeLine(name.replaceFirstChar { it.uppercase() }, ms, s, 0, "", perDay = false) else
                 "${name.replaceFirstChar { it.uppercase() }}: ${g.size}"
-            val top = g.flatMap { items(it.what) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(3)
-            out.line(time + if (top.isNotEmpty()) "; most often " + top.joinToString(", ") { "${it.key} (${it.value})" } else "")
+            val top = com.chiraglabs.meru.data.logFoods(g).take(3)
+            out.line(time + if (top.isNotEmpty()) "; most often " + top.joinToString(", ") { "${it.first} (${it.second})" } else "")
         }
     }
 
-    /** "dal, rice and curd" → dal, rice, curd. */
-    private fun items(what: String) = what.lowercase().split(Regex(",|\\band\\b|\\bwith\\b|&|\\+")).map { it.trim().removePrefix("a ").removePrefix("some ").trim() }.filter { it.length > 1 }
+
 
     private fun notes(about: String, s: Span, out: Answer) {
         val words = about.lowercase().trim()
@@ -500,7 +505,9 @@ internal class Reports(private val d: ReportData, private val now: Long, private
         data class E(val at: Long?, val text: String)
         val es = mutableListOf<E>()
         val titles = d.habits.associate { it.id to it.title }
-        d.sessions.filter { s.has(date(it.day)) }.forEach { e ->
+        val linked = d.dayLog.mapNotNull { it.sessionId }.toSet()
+        val checks = d.sessions.filter { it.id in linked }.associateBy { it.id }
+        d.sessions.filter { it.id !in linked && s.has(date(it.day)) }.forEach { e ->
             val trusted = !e.loggedLater && date(e.startedAt) == date(e.day)
             val what = when (e.source) {
                 EffortSource.CHECKIN.ordinal -> "${e.habitTitle} checked off"
@@ -519,7 +526,8 @@ internal class Reports(private val d: ReportData, private val now: Long, private
             es += E(e.at, when (e.kind) {
                 DayLogKind.SLEEP.ordinal -> "Went to sleep"; DayLogKind.WAKE.ordinal -> "Woke up"
                 DayLogKind.SNACK.ordinal -> "Snack"; DayLogKind.DRINK.ordinal -> "Drink"; else -> e.label.replaceFirstChar { it.uppercase() }.ifEmpty { "Meal" }
-            } + if (e.what.isNotBlank()) ": ${e.what}" else "")
+            } + (if (e.what.isNotBlank()) ": ${e.what}" else "") +
+                (checks[e.sessionId]?.let { " (${it.habitTitle} checked off)" } ?: ""))
         }
         if (notes) d.notes.filter { s.has(date(it.createdAt)) }.forEach { es += E(it.createdAt, "Note: ${it.text.take(120)}") }
         val timed = es.filter { it.at != null }.sortedBy { it.at }
@@ -667,14 +675,8 @@ internal class Reports(private val d: ReportData, private val now: Long, private
          * on a clock turned by 12 hours when that makes them closer together, so 23:40 and
          * 00:20 are 40 minutes apart, not 23 hours.
          */
-        fun typicalOf(minutes: List<Int>): Typical {
-            fun spread(xs: List<Int>) = xs.max() - xs.min()
-            val turned = minutes.map { (it + 720) % 1440 }
-            val useTurned = spread(turned) < spread(minutes)
-            val xs = (if (useTurned) turned else minutes).sorted()
-            val back = { m: Int -> if (useTurned) (m + 720) % 1440 else m }
-            val median = if (xs.size % 2 == 1) xs[xs.size / 2] else (xs[xs.size / 2 - 1] + xs[xs.size / 2]) / 2
-            return Typical(back(median), back(xs.first()), back(xs.last()))
+        fun typicalOf(minutes: List<Int>): Typical = com.chiraglabs.meru.data.logTimes(minutes).let {
+            Typical(it.median, it.lo, it.hi)
         }
     }
 }

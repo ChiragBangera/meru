@@ -47,6 +47,7 @@ fun MeruScreenHeader(
     subtitle: String? = null,
     scrolled: Boolean = false,
     tools: (@Composable RowScope.() -> Unit)? = null,
+    titleAction: (@Composable () -> Unit)? = null,
     below: (@Composable () -> Unit)? = null,
 ) {
     val shade by animateFloatAsState(
@@ -74,15 +75,21 @@ fun MeruScreenHeader(
                 )
                 if (tools != null) {
                     // Tools are 44 dp targets; pull the last one onto the gutter.
-                    Row(Modifier.offset(x = 10.dp), verticalAlignment = Alignment.CenterVertically, content = tools)
+                    Row(Modifier.offset(x = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LiveButton()
+                        tools()
+                    }
                 }
             }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.displayLarge,
-                color = ink,
-                modifier = Modifier.semantics { heading() },
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.displayLarge,
+                    color = ink,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                titleAction?.invoke()
+            }
             if (subtitle != null) {
                 Spacer(Modifier.height(4.dp))
                 Text(

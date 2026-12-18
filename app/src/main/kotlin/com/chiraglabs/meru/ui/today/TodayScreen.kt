@@ -119,6 +119,7 @@ fun TodayScreen(
     onOpenTimer: (habitId: Long, title: String, icon: String, limitSeconds: Int?, colorKey: String) -> Unit,
     onOpenHistory: (Long) -> Unit,
     onPlanDay: (Long) -> Unit = {},
+    onDayLog: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val state by habitsVm.state.collectAsStateWithLifecycle()
@@ -274,7 +275,12 @@ fun TodayScreen(
                 kicker = rememberTodayLabel(),
                 title = "Today",
                 scrolled = scrolled,
-                tools = { HeaderTool(MeruNavIcons.SettingsOutlined, "Settings", onOpenSettings) },
+                tools = {
+                    androidx.compose.material3.TextButton(onClick = onDayLog) {
+                        Text("Day log", maxLines = 1)
+                    }
+                    HeaderTool(MeruNavIcons.SettingsOutlined, "Settings", onOpenSettings)
+                },
             )
             LazyColumn(
                 state = listState,

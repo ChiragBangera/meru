@@ -52,4 +52,13 @@ class ConversationTest {
         assertFalse(timer.expired(81_999, 21_000, false))
         assertTrue(timer.expired(82_000, 21_000, false))
     }
+
+    @Test fun aQuestionAndACancellationAreNeverReceipts() {
+        chat.result("log", JSONObject("""{"needs_answer":true,"say":"Check off Lunch?"}"""))
+        chat.finishReply("")
+        assertEquals(Phase.Asking, chat.phase)
+        assertEquals("Check off Lunch?", chat.caption)
+        chat.result("log", JSONObject("""{"ok":true,"changed":false,"say":"Cancelled. Nothing saved."}"""))
+        assertTrue(chat.saved.isEmpty())
+    }
 }

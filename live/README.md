@@ -4,19 +4,68 @@ Meru Live is the voice companion to [Meru](../README.md). You talk (or type), an
 makes the change in Meru: ticks a habit, logs a count or minutes, adds a task, puts an
 event on your calendar, or tells you how your week went.
 
-It is a separate app on purpose. Meru has no internet permission and keeps it. Meru Live
-is the only part that goes online, only during a session you start, and only with your
-own API key.
+Meru includes Live. It uses your own API key and connects during a session you
+start. A standalone build is also available.
+
+## Meals and check-offs
+
+| What you say | What happens |
+| --- | --- |
+| “I had…” | Live asks what you had. If the meal is unclear, it asks which meal. |
+| “I had lunch at 3 pm” | With a matching check habit planned today, Live asks before checking it off and saving the meal. |
+| “Yes” | Live checks off Lunch at 3 pm. One Day log row shows both the meal and its check-off. |
+| “Just log it” | Live saves the meal and leaves the habit alone. |
+| “No” or “Cancel” | Live drops the open question. Earlier changes stay in place. |
+| “Lunch done” | Live checks off an unambiguous eligible Lunch habit directly. It can link a meal logged earlier today. |
+| “I had dinner at 9:30 pm” with no Dinner habit | Live first offers a daily Dinner habit with a check at 9:30 pm. You can also say “Just log it”. |
+| “Actually, lunch was at 3:30” | Live updates the meal and its linked check-off. If there are several entries it asks which one. |
+| “What did I do today?” | Live can read the day's log, counting a linked meal and check-off once. Ask for notes separately. |
+
+Say **“Always do that”** when answering or just after saving to remember the
+action for that habit. **“Ask me again for Lunch”** or **Settings → Meru Live →
+Ask again** clears that habit's choice. An explicit one-time choice leaves the
+default intact. **“Undo that”** reverses the last change in the session.
+
+Automatic matching covers simple breakfast, lunch, dinner, snack and wake-up
+checks planned for today. A walk after lunch is a different habit. Live asks
+when several habits match and leaves checklists, paused habits and rest days alone.
+
+**Today → Day log** and **Settings → Meru Live → Day log** include earlier
+entries. A pencil opens the time picker. Edits stay on the original date and
+cannot go into the future. Earlier meals without a linked check-off stay logged
+only until you explicitly check them off.
+
+## Log reports and conversion
+
+**Effort → Log reports** and **Today → Day log → Reports** open the same view.
+Choose an activity and a period of 7, 30 or 90 days or all time. Each dot is
+one event at its local time. The dashed line marks the median. The weekday
+bars count distinct dates, so two dinners on Tuesday contribute two dots and
+one Tuesday. Food counts come from the descriptions you provided. History
+shows every entry in the period, including unlinked entries.
+
+Use **Convert to habit** to start a daily check habit today. The dialog
+leaves today open by default. You can select one of today's entries to check
+off at the recorded time. All past entries remain available under **Log
+report** on the habit, even after a rename. Earlier dates have no planned
+checks, so they do not affect consistency or streaks. New manual check-offs
+with known times join the chart. A linked meal and check-off appear once.
+
+You can also say “Turn my dinner logs into a habit” or “Make that a habit”
+after saving a meal. Add “and check it off” to use an entry from today.
+Live asks which one if several match. Undo in the same session restores the
+original log.
 
 ## Get it
 
-**In Meru (0.8.0 and later):** Settings → Meru Live → Talk to Meru, or add the Meru Live
-widget. Nothing to install; it updates with Meru through Google Play.
+**In Meru**, tap the mic on a main screen or open **Settings → Meru Live →
+Talk to Meru**. Choose **Add widget** there to start from the home screen.
+Android asks before placing the widget on supported launchers.
 
-**As a separate app**, for anyone who wants voice apart from Meru: it's published here,
-not on Google Play. You need
-[Meru](https://play.google.com/store/apps/details?id=com.chiraglabs.sadhana) 0.7.0 or
-later first.
+**As a separate app**, install [Meru](https://play.google.com/store/apps/details?id=com.chiraglabs.sadhana)
+first. The standalone build in this tree uses voice protocol version 2 and
+requires Meru 0.8.1 or later. Meru 0.8.1 also accepts older version 1 clients
+with their original actions. Use the built-in mic for the full Day log flow.
 
 1. Download `MeruLive-<version>.apk` from the
    [latest release](https://github.com/ChiragBangera/meru/releases/latest).

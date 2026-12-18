@@ -1,5 +1,6 @@
 package com.chiraglabs.meru.ui.calendar
 
+import com.chiraglabs.meru.ui.components.LiveButton
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -164,6 +165,7 @@ fun PlanTomorrowScreen(
                     CalendarModel.dayLabel(day).uppercase(Locale.getDefault())
                 }
                 Text(kicker, style = MeruMono.kicker, color = ink2, modifier = Modifier.weight(1f))
+                LiveButton()
                 IconButton(onClick = onClose, modifier = Modifier.size(44.dp)) {
                     Icon(Icons.Rounded.Close, "Close", tint = ink2, modifier = Modifier.size(22.dp))
                 }

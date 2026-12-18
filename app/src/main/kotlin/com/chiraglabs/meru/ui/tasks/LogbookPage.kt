@@ -1,5 +1,6 @@
 package com.chiraglabs.meru.ui.tasks
 
+import com.chiraglabs.meru.ui.components.LiveButton
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -137,6 +138,7 @@ fun LogbookPage(
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconTap(TaskIcons.Back, "Back", 22) { close() }
                         Spacer(Modifier.weight(1f))
+                        LiveButton()
                         IconTap(TaskIcons.More, "Logbook actions", 20) { menu = true }
                     }
                 }

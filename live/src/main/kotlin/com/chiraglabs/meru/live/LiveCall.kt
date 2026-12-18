@@ -122,7 +122,7 @@ internal class LiveCall(context: Context) {
                         }
                     },
                     { if (current == generation) audio else null }, events, settings.waitMs,
-                    isWrite = { name, result -> name in Brain.WRITES && result.optBoolean("ok") },
+                    isWrite = Brain::changed,
                     claimCheck = true, latinOnly = true, numberCheck = true,
                 )
                 socket = session
