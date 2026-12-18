@@ -33,9 +33,15 @@ Meru Live is the voice companion: "I drank two glasses of water", "remind me
 to call the plumber tomorrow at 10", "good night", "how was my week?". It makes
 the change in Meru, or answers from the same numbers as Meru's own screens.
 
-It's part of Meru since 0.8.0 (Settings → Meru Live, and a home-screen widget)
-and stays off until you open it and add your own Gemini API key. It goes online
-only during a session you start; there are no accounts or servers of ours.
+Tap the mic on a main screen to talk, or use **Settings → Meru Live → Add widget**.
+Live stays off until you open it and add your own Gemini API key. It goes online
+only during a session you start. There are no accounts or servers of ours.
+
+Open **Today → Day log** to see meals and check-offs together and edit their times.
+**Effort → Log reports** charts your entries even if you have no habit.
+You can [convert a log to a habit](live/README.md#log-reports-and-conversion)
+without losing earlier times or food details.
+
 Anyone who'd rather keep voice in a separate app can install the standalone
 Meru Live APK from this repository's
 [releases](https://github.com/ChiragBangera/meru/releases/latest); it reaches

@@ -1,5 +1,6 @@
 package com.chiraglabs.meru.ui.settings
 
+import com.chiraglabs.meru.ui.components.LiveButton
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -152,6 +153,8 @@ fun BackupPage(vm: SettingsViewModel, onBack: () -> Unit) {
         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
             Text("SETTINGS", style = MeruMono.kicker.copy(fontSize = 12.sp), color = ink2)
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            LiveButton()
         }
         Text(
             "Backup",

@@ -75,6 +75,7 @@ class RepositoryEffortLogTest {
         override fun observeAllIncludingDeleted(): Flow<List<HabitEntity>> =
             flow { emit(habits.values.toList()) }
         override suspend fun getById(id: Long): HabitEntity? = habits[id]
+        override suspend fun setLiveAction(id: Long, action: String?) { habits[id]?.let { upsert(it.copy(liveAction = action)) } }
         override suspend fun upsert(habit: HabitEntity) {
             val id = if (habit.id == 0L) nextHabitId++ else habit.id
             habits[id] = habit.copy(id = id)
@@ -135,6 +136,10 @@ class RepositoryEffortLogTest {
             val id = nextId++
             sessions += session.copy(id = id)
             return id
+        }
+        override suspend fun retimeCheck(id: Long, at: Long) {
+            val idx = sessions.indexOfFirst { it.id == id }
+            if (idx >= 0) sessions[idx] = sessions[idx].copy(startedAt = at, endedAt = at)
         }
         override suspend fun updateNote(id: Long, note: String) {
             val idx = sessions.indexOfFirst { it.id == id }

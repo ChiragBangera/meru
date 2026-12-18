@@ -3,8 +3,6 @@ package com.chiraglabs.meru.voice
 import com.chiraglabs.meru.data.AppDatabase
 import com.chiraglabs.meru.data.ChecklistItem
 import com.chiraglabs.meru.data.CountBehavior
-import com.chiraglabs.meru.data.DayLogEntity
-import com.chiraglabs.meru.data.DayLogKind
 import com.chiraglabs.meru.data.NoteEntity
 import com.chiraglabs.meru.data.DayRows
 import com.chiraglabs.meru.data.FrequencyMode
@@ -61,10 +59,14 @@ class VoiceActions(
     private val lock = Mutex()
     private val undo = ArrayDeque<Pair<String, suspend () -> Unit>>()
 
+    private val liveLog = LiveLog(repo, db, now, zone, ::remember)
+
     /** One action. [args] as the model sent them; [heard] = what the user actually said lately, newest last. */
     suspend fun call(name: String, rawArgs: JSONObject, heard: List<String> = emptyList()): JSONObject = lock.withLock {
         // No text argument is longer than a long note; an error that echoes one stays small too.
         val args = JSONObject().apply { rawArgs.keys().forEach { k -> val v = rawArgs.opt(k); put(k, if (v is String && v.length > MAX_TEXT) v.take(MAX_TEXT) else v) } }
+        val spoken = heard.lastOrNull()?.takeIf { it.isNotBlank() } ?: args.optString("said")
+        if (name !in setOf(VoiceContract.LOG_DAY, VoiceContract.CHECK_HABIT, VoiceContract.ADD_HABIT)) liveLog.clear()
         val out = runCatching {
             when (name) {
                 VoiceContract.BRIEF -> JSONObject().put("brief", brief())
@@ -72,18 +74,21 @@ class VoiceActions(
                 VoiceContract.GET_STATS -> stats(args.optString("span"), args.optString("habit"))
                 VoiceContract.REPORT -> Reports(reportData(), now(), zone).run(args)
                 VoiceContract.FIND -> find(args.optString("query"))
-                VoiceContract.CHECK_HABIT -> checkHabit(args.optString("habit"), args.optBoolean("done", true), args.optString("said"))
+                VoiceContract.CHECK_HABIT -> checkHabit(args, spoken)
                 VoiceContract.ADD_COUNT -> addCount(args.optString("habit"), args.optDouble("amount", 1.0), args.optString("said"))
                 VoiceContract.LOG_MINUTES -> logMinutes(args.optString("habit"), args.optDouble("minutes", 0.0), args.optString("said"))
                 VoiceContract.TICK_STEP -> tickStep(args.optString("habit"), args.optString("step"), args.optBoolean("done", true), args.optString("said"))
-                VoiceContract.ADD_HABIT -> addHabit(args, heard)
+                VoiceContract.ADD_HABIT -> liveLog.answerCreate(args, spoken) ?: run {
+                    liveLog.clear()
+                    addHabit(args, heard)
+                }
                 VoiceContract.UPDATE_HABIT -> updateHabit(args)
                 VoiceContract.ADD_TASK -> addTask(args)
                 VoiceContract.UPDATE_TASK -> updateTask(args)
                 VoiceContract.COMPLETE_TASK -> completeTask(args.optString("task"), args.optString("said"))
                 VoiceContract.TICK_CHECKLIST_ITEM -> tickItem(args.optString("task"), args.optString("item"), args.optBoolean("done", true), args.optString("said"))
                 VoiceContract.UNDO -> undoLast()
-                VoiceContract.LOG_DAY -> logDay(args)
+                VoiceContract.LOG_DAY -> liveLog.run(args, spoken)
                 VoiceContract.ADD_NOTE -> addNote(args)
                 else -> err("unknown action $name")
             }
@@ -242,22 +247,49 @@ class VoiceActions(
 
     // ---------------------------------------------------------------- habits
 
-    private suspend fun checkHabit(ref: String, done: Boolean, said: String): JSONObject {
-        val h = habit(ref, said) ?: return miss!!
+    private suspend fun checkHabit(args: JSONObject, spoken: String): JSONObject {
+        val done = args.optBoolean("done", true)
+        if (!done && spoken.isNotBlank() &&
+            !Regex("""\b(uncheck|untick|undo|reopen|clear|remove|reverse|not done|didn't|did not|mark .*open)\b""",
+                RegexOption.IGNORE_CASE).containsMatchIn(spoken)) return err("Ask before removing a check-off.")
+        if (done) liveLog.answerCheck(args, spoken)?.let { return it }
+        val h = habit(args.optString("habit"), args.optString("said")) ?: return miss!!
+        if (done) liveLog.fromCheck(h, args, spoken)?.let { return it }
+        liveLog.clear()
+        val atGiven = args.optString("at")
         val d = day
+        // "I had lunch at 3", said at 10 pm: done at 15:00, not at the moment it was said.
+        val at = atGiven.trim().takeIf { it.isNotEmpty() }?.let { g ->
+            val t = clock(g) ?: return err("at must be HH:MM")
+            today.atTime(t).atZone(zone).toInstant().toEpochMilli().also { if (it > now()) return err("$g is later than now; ask the user when it was done") }
+        }
         val before = db.habitDao().completionForDay(h.id, d)
         val steps = decodeSteps(h.stepsJson, forDay = d)
-        when {
-            steps.isNotEmpty() && done -> steps.forEachIndexed { i, s -> if (!s.done) repo.completeStep(h, i, d) }
-            done -> if (before == null) repo.completeCheckIn(h, d) else if (!rowDone(h)) repo.toggleCheckIn(h, d)
-            else -> repo.removeCheckIn(h, d)
+        if (steps.isNotEmpty()) return err("Ask which step of ${h.title} to change, then use tick_step.")
+        if (done && (!Schedule.isScheduledOn(h, d) || repo.planBook.first().isRestDay(h.id, d))) return err("${h.title} isn't planned today.")
+        val sessions = db.effortSessionDao().getSessionsForDayAndSource(h.id, d, com.chiraglabs.meru.data.EffortSource.CHECKIN.ordinal)
+        if (done && before != null && (before.value >= maxOf(h.target, 1.0) || rowDone(h))) {
+            if (at != null && sessions.size == 1 && sessions.single().startedAt != at &&
+                Regex("""\b(actually|change|correct|move|instead)\b""", RegexOption.IGNORE_CASE).containsMatchIn(spoken)) {
+                val original = sessions.single()
+                repo.retimeCheck(original.id, at, now())
+                remember("change ${h.title} time") { repo.retimeCheck(original.id, original.startedAt, now()) }
+                return ok("${h.title} check-off moved to ${hhmm(at)}.")
+            }
+            return ok("${h.title} is already done. Nothing changed.").put("changed", false)
         }
+        if (!done && before == null) return ok("${h.title} is already open. Nothing changed.").put("changed", false)
+        if (done) {
+            if (before == null) repo.completeCheckIn(h, d, at ?: now()) else repo.toggleCheckIn(h, d)
+        } else repo.removeCheckIn(h, d)
         remember("check ${h.title}") {
             val fresh = db.habitDao().getById(h.id) ?: return@remember
-            if (steps.isNotEmpty()) db.habitDao().upsert(fresh.copy(stepsJson = h.stepsJson))
-            if (before == null) repo.removeCheckIn(fresh, d) else db.habitDao().upsertCompletion(before)
+            if (before == null) repo.removeCheckIn(fresh, d) else {
+                db.habitDao().upsertCompletion(before)
+                if (!done) sessions.forEach { db.effortSessionDao().insert(it) }
+            }
         }
-        return ok("${h.title}: ${progress(h)}.")
+        return ok("${h.title}: ${progress(h)}" + (at?.takeIf { done && before == null }?.let { ", at ${hhmm(it)}" } ?: "") + ".")
     }
 
     private suspend fun rowDone(h: HabitEntity) = rows().firstOrNull { it.habit.id == h.id }?.doneToday == true
@@ -291,7 +323,7 @@ class VoiceActions(
                 repo.addEffort(h, d, minutes)
                 remember("minutes ${h.title}") { repo.removeEffort(h, d, minutes) }
             }
-            TrackingMode.DONE.ordinal -> return checkHabit("h${h.id}", true, said)
+            TrackingMode.DONE.ordinal -> return checkHabit(JSONObject().put("habit", "h${h.id}").put("said", said), said)
             else -> return wrongKind(h, "log_minutes")
         }
         return ok("${h.title}: ${progress(h)}.")
@@ -486,57 +518,13 @@ class VoiceActions(
     }
 
     private suspend fun undoLast(): JSONObject {
-        val (label, back) = undo.removeLastOrNull() ?: return err("nothing to undo")
+        val (label, back) = undo.lastOrNull() ?: return err("nothing to undo")
         back()
+        undo.removeLast()
         return ok("Undone ($label).")
     }
 
     // ---------------------------------------------------------------- the day log and notes
-
-    /**
-     * Sleep, waking, a meal, snack or drink. The time is now, or the time the user gave ([a] at,
-     * HH:MM): a time later than now is yesterday's ("I slept at 11", said at 7). Saying the same
-     * kind twice within 10 minutes is one entry, so a repeated "good night" isn't two bedtimes.
-     */
-    private suspend fun logDay(a: JSONObject): JSONObject {
-        val kind = when (a.optString("kind").lowercase().trim()) {
-            "sleep" -> DayLogKind.SLEEP; "wake" -> DayLogKind.WAKE; "meal" -> DayLogKind.MEAL
-            "snack" -> DayLogKind.SNACK; "drink" -> DayLogKind.DRINK
-            else -> return err("kind must be sleep, wake, meal, snack or drink")
-        }
-        val given = a.optString("at").trim()
-        val at = if (given.isEmpty()) now() else {
-            val t = clock(given) ?: return err("at must be HH:MM")
-            var d = today.atTime(t).atZone(zone).toInstant().toEpochMilli()
-            if (d > now()) d = today.minusDays(1).atTime(t).atZone(zone).toInstant().toEpochMilli()
-            d
-        }
-        var label = a.optString("label").lowercase().trim().takeIf { it in MEALS }.orEmpty()
-        if (kind == DayLogKind.MEAL && label.isEmpty()) label = mealAt(at)
-        val what = a.optString("what").trim().take(200)
-        val all = repo.dayLog.first()
-        all.lastOrNull { it.kind == kind.ordinal && kotlin.math.abs(it.at - at) < 10 * 60_000L && it.label == label }?.let { same ->
-            return ok("Already logged ${dayWord(kind, label)} at ${hhmm(same.at)}; nothing changed.")
-        }
-        val id = repo.addDayLog(DayLogEntity(kind = kind.ordinal, at = at, label = label, what = what, timeGiven = given.isNotEmpty(), createdAt = now()))
-        remember("log ${kind.name.lowercase()}") { repo.deleteDayLog(id) }
-        val extra = when (kind) {
-            DayLogKind.WAKE -> all.lastOrNull { it.kind == DayLogKind.SLEEP.ordinal && it.at < at && at - it.at < 16 * 3_600_000L }
-                ?.let { s -> " after ${Reports.duration((at - s.at) / 60_000.0)} of sleep (asleep at ${hhmm(s.at)})" }.orEmpty()
-            else -> if (what.isNotEmpty()) ": $what" else ""
-        }
-        return ok("${dayWord(kind, label).replaceFirstChar { it.uppercase() }} logged at ${hhmm(at)}$extra.").put("id", "d$id")
-    }
-
-    private fun dayWord(kind: DayLogKind, label: String) = when (kind) {
-        DayLogKind.SLEEP -> "sleep"; DayLogKind.WAKE -> "waking"; DayLogKind.SNACK -> "a snack"; DayLogKind.DRINK -> "a drink"
-        DayLogKind.MEAL -> label.ifEmpty { "a meal" }
-    }
-
-    /** A meal with no name, named by its time; the voice says it back, so a wrong guess is heard and corrected. */
-    private fun mealAt(at: Long): String = Instant.ofEpochMilli(at).atZone(zone).hour.let { h ->
-        when { h < 11 -> "breakfast"; h < 16 -> "lunch"; else -> "dinner" }
-    }
 
     private fun hhmm(ms: Long) = LocalTime.ofInstant(Instant.ofEpochMilli(ms), zone).format(DateTimeFormatter.ofPattern("HH:mm"))
 
@@ -716,7 +704,6 @@ class VoiceActions(
         const val DEFAULT_BEFORE = 10
         private const val MAX_TEXT = 1_000
         private const val MAX_ANSWER = 8_000
-        private val MEALS = setOf("breakfast", "lunch", "dinner")
 
         private val STOP = setOf(
             "the", "a", "an", "my", "to", "for", "of", "and", "habit", "task", "i", "did", "do", "done", "went", "go", "some", "today",

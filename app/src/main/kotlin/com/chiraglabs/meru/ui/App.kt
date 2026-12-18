@@ -336,7 +336,7 @@ fun MeruApp(
             val isPlanDay = currentDestination?.route?.startsWith("planDay/") == true
             // Selecting tasks: the batch bar takes the dock's place (TaskBatch board).
             var tasksSelecting by remember { mutableStateOf(false) }
-            val hidesDock = isSettingsRoute || isOnTimerScreen || isPlanDay || (tasksSelecting && currentDestination?.route == "tasks")
+            val hidesDock = currentDestination?.route?.startsWith("logReports/") == true || currentDestination?.route == "dayLog" || isSettingsRoute || isOnTimerScreen || isPlanDay || (tasksSelecting && currentDestination?.route == "tasks")
             val ground = MaterialTheme.colorScheme.background
             Column(
                 Modifier
@@ -463,6 +463,7 @@ fun MeruApp(
                     ) {
                         composable("today") {
                             TodayScreen(
+                                onDayLog = { navController.navigate("dayLog") { launchSingleTop = true } },
                                 habitsVm = habitsVm,
                                 tasksVm = tasksVm,
                                 onOpenSettings = openSettings,
@@ -544,6 +545,7 @@ fun MeruApp(
                                 habitId = habitId,
                                 viewModel = vm,
                                 onBack = { navController.popBackStack() },
+                                onLogReport = { key -> navController.navigate("logReports/$key") { launchSingleTop = true } },
                                 onEditHabit = { habit -> editingHabitId = habit.id },
                                 onLogDay = { day -> backfillDay = day },
                                 // Start, Sit again and Extend today's goal open start options (HabitDetail board).
@@ -641,6 +643,7 @@ fun MeruApp(
                         composable("effort") {
                             EffortScreen(
                                 vm = effortVm,
+                                onLogReports = { navController.navigate("logReports/all") { launchSingleTop = true } },
                                 onOpenSettings = openSettings,
                                 onHabitsChanged = { app.notifications.rescheduleAll() },
                                 onOpenHistory = { habitId ->
@@ -660,11 +663,26 @@ fun MeruApp(
                                 onOpenSettings = openSettings,
                             )
                         }
+                        composable("dayLog") {
+                            com.chiraglabs.meru.ui.today.DayLogScreen(app.repository,
+                                onReports = { navController.navigate("logReports/all") { launchSingleTop = true } },
+                                onBack = { navController.popBackStack() })
+                        }
+                        composable("logReports/{topic}") { back ->
+                            com.chiraglabs.meru.ui.today.LogReportsScreen(
+                                repo = app.repository,
+                                initialKey = back.arguments?.getString("topic"),
+                                onBack = { navController.popBackStack() },
+                                onOpenHabit = { id -> navController.navigate("habitHistory/$id") { launchSingleTop = true } },
+                                onCreated = { app.notifications.rescheduleAll() },
+                            )
+                        }
                         composable("settings") {
                             val settingsVm: com.chiraglabs.meru.ui.settings.SettingsViewModel = viewModel(
                                 factory = com.chiraglabs.meru.ui.settings.SettingsViewModelFactory(app.repository, app.settings),
                             )
                             SettingsScreen(
+                                onDayLog = { navController.navigate("dayLog") { launchSingleTop = true } },
                                 vm = settingsVm,
                                 onBack = { navController.popBackStack() },
                                 onOpenNotifications = { navController.navigate("settings/notifications") { launchSingleTop = true } },

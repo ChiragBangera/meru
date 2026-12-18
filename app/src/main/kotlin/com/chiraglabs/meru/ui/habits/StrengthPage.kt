@@ -1,5 +1,6 @@
 package com.chiraglabs.meru.ui.habits
 
+import com.chiraglabs.meru.ui.components.LiveButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -103,6 +104,8 @@ internal fun StrengthPage(onBack: () -> Unit) {
     ) {
         Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
             IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+            Spacer(Modifier.weight(1f))
+            LiveButton()
         }
         Text(
             "How strength works",

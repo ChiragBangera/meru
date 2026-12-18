@@ -1,5 +1,7 @@
 package com.chiraglabs.meru.ui.habits
 
+import com.chiraglabs.meru.ui.components.LiveButton
+import com.chiraglabs.meru.ui.components.LiveButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -147,6 +149,7 @@ fun HabitHistoryScreen(
     onStartTimer: ((HabitEntity, Int?) -> Unit)? = null,
     /** Open the past-day sheet for a day (local midnight). */
     onLogDay: ((Long) -> Unit)? = null,
+    onLogReport: (String) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val habit = state.habit ?: run {
@@ -216,6 +219,10 @@ fun HabitHistoryScreen(
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", modifier = Modifier.size(22.dp))
                 }
                 Spacer(Modifier.weight(1f))
+                habit.logActivity?.let { key ->
+                    androidx.compose.material3.TextButton(onClick = { onLogReport(key) }) { Text("Log report") }
+                }
+                LiveButton()
                 IconButton(onClick = { onShareHabit(habit, plan?.score?.streak ?: 0, state.totalMinutes) }, modifier = Modifier.size(44.dp)) {
                     Icon(Icons.Outlined.IosShare, "Share", modifier = Modifier.size(20.dp))
                 }
@@ -1885,6 +1892,8 @@ private fun FullLogPage(title: String, countLine: String, entries: List<LogEntry
             IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", modifier = Modifier.size(22.dp))
             }
+            Spacer(Modifier.weight(1f))
+            LiveButton()
         }
         Text(
             title,

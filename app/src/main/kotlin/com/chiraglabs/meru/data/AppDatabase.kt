@@ -28,7 +28,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DayLogEntity::class,
         NoteEntity::class,
     ],
-    version = 25,
+    version = 26,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -694,6 +694,15 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // Existing log entries remain independent until the user links one explicitly.
+        val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE habits ADD COLUMN liveAction TEXT")
+                db.execSQL("ALTER TABLE habits ADD COLUMN logActivity TEXT")
+                db.execSQL("ALTER TABLE day_log ADD COLUMN sessionId INTEGER")
+            }
+        }
+
         private fun seedStages(db: SupportSQLiteDatabase) {
             DEFAULT_STAGES.forEach { s ->
                 db.execSQL(
@@ -730,6 +739,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_22_23,
                 MIGRATION_23_24,
                 MIGRATION_24_25,
+                MIGRATION_25_26,
             )
         }
 

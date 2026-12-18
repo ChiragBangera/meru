@@ -1,5 +1,6 @@
 package com.chiraglabs.meru.ui.focus
 
+import com.chiraglabs.meru.ui.components.LiveButton
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.expandVertically
@@ -460,6 +461,7 @@ private fun FocusRun(
                 androidx.compose.material3.Text("Minimize", style = t(13.sp, FontWeight.Bold, Focus.ink(0.75f)))
             }
             Spacer(Modifier.weight(1f))
+            LiveButton()
             if (open) {
                 Pill("Open session")
             } else {

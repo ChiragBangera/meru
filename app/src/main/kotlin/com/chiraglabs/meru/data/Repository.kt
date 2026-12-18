@@ -1193,7 +1193,7 @@ class Repository(
     private fun isLoggedLater(day: Long): Boolean =
         day < Schedule.startOfDayMillis(System.currentTimeMillis())
 
-    suspend fun completeCheckIn(habit: HabitEntity, day: Long) = runInTransaction {
+    suspend fun completeCheckIn(habit: HabitEntity, day: Long, at: Long? = null, note: String = "") = runInTransaction {
         if (habitDao.completionForDay(habit.id, day) != null) return@runInTransaction
         val later = isLoggedLater(day)
         habitDao.insertCompletion(
@@ -1204,7 +1204,8 @@ class Repository(
                 loggedLater = later,
             ),
         )
-        val now = System.currentTimeMillis()
+        // The time it was done: when the user said ("I had lunch at 3"), else now.
+        val now = at ?: System.currentTimeMillis()
         effortSessionDao.insert(
             EffortSessionEntity(
                 habitId = habit.id,
@@ -1215,6 +1216,7 @@ class Repository(
                 endedAt = now,
                 minutes = 0.0,
                 source = EffortSource.CHECKIN.ordinal,
+                note = note,
                 loggedLater = later,
             ),
         )
@@ -1857,6 +1859,63 @@ class Repository(
 
     val dayLog: Flow<List<DayLogEntity>> get() = dayLogDao?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList())
     val notes: Flow<List<NoteEntity>> get() = noteDao?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    /** Keep a check-off and its Day log entry at the same time, whichever screen edited it. */
+    suspend fun retimeCheck(sessionId: Long, at: Long, now: Long = System.currentTimeMillis()) = runInTransaction {
+        val session = requireNotNull(effortSessionDao.getById(sessionId)) { "That check-off is no longer there." }
+        require(session.source == EffortSource.CHECKIN.ordinal && !session.note.startsWith("Step: ")) { "Choose a simple check-off." }
+        require(at <= now && Schedule.startOfDayMillis(at) == session.day) { "Choose a time on the same day, no later than now." }
+        effortSessionDao.retimeCheck(sessionId, at)
+        dayLogDao?.retimeLinked(sessionId, at)
+    }
+
+    suspend fun retimeDayLog(id: Long, at: Long, now: Long = System.currentTimeMillis()) = runInTransaction {
+        val dao = requireNotNull(dayLogDao)
+        val entry = requireNotNull(dao.getById(id)) { "That entry is no longer there." }
+        require(at <= now && Schedule.startOfDayMillis(at) == Schedule.startOfDayMillis(entry.at)) { "Choose a time on the same day, no later than now." }
+        val check = entry.sessionId?.let { effortSessionDao.getById(it) }
+        if (check != null) retimeCheck(check.id, at, now)
+        else dao.update(entry.copy(at = at, timeGiven = true, sessionId = null))
+    }
+
+    /** Keep the original history. Only a selected entry from today becomes a check-off. */
+    suspend fun convertLog(topic: LogTopic, check: DayLogEntity?, now: Long = System.currentTimeMillis()): HabitEntity {
+        lateinit var habit: HabitEntity
+        runInTransaction {
+            val dao = requireNotNull(dayLogDao)
+            val rows = dao.getAll().filter { it.topic == topic && it.at <= now }
+            require(rows.isNotEmpty()) { "There are no entries to convert." }
+            val today = Schedule.startOfDayMillis(now)
+            if (check != null) {
+                require(check in rows && Schedule.startOfDayMillis(check.at) == today) { "Select a current entry from today." }
+                require(check.sessionId?.let { effortSessionDao.getById(it) } == null) { "That entry is already checked off." }
+            }
+            habit = createLogHabit(topic, now)
+            if (check != null) {
+                completeCheckIn(habit, today, check.at, check.what)
+                val session = effortSessionDao.getSessionsForDayAndSource(habit.id, today, EffortSource.CHECKIN.ordinal).single()
+                dao.update(check.copy(sessionId = session.id))
+            }
+        }
+        return habit
+    }
+
+    /** Call inside the same transaction as the check-off to guard against two simultaneous creates. */
+    internal suspend fun createLogHabit(topic: LogTopic, now: Long): HabitEntity {
+        require(habitDao.getAll().none { !it.deleted && topic.matches(it) }) {
+            "A ${topic.title} habit already exists. Check your active and paused habits."
+        }
+        val icon = when (topic.kind) {
+            DayLogKind.SLEEP -> "sleep"
+            DayLogKind.WAKE -> "morning"
+            DayLogKind.DRINK -> "hydration"
+            else -> "nutrition"
+        }
+        val draft = HabitEntity(title = topic.title, icon = icon, logActivity = topic.key, createdAt = now)
+        return draft.copy(id = writeHabit(draft))
+    }
+
+    suspend fun forgetLiveAction(habitId: Long) = habitDao.setLiveAction(habitId, null)
+
     suspend fun addDayLog(entry: DayLogEntity): Long = dayLogDao?.insert(entry) ?: 0L
     suspend fun deleteDayLog(id: Long) { dayLogDao?.delete(id) }
     suspend fun addNote(note: NoteEntity): Long = noteDao?.insert(note) ?: 0L

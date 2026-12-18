@@ -101,6 +101,7 @@ fun EffortScreen(
     onHabitsChanged: () -> Unit = {},
     onOpenHistory: ((Long) -> Unit)? = null,
     onOpenSettings: () -> Unit = {},
+    onLogReports: () -> Unit = {},
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     // Fully drawn once Effort is on screen (startup metrics, Play vitals).
@@ -140,6 +141,9 @@ fun EffortScreen(
                 kicker = state?.rangeKicker.orEmpty(),
                 title = "Effort",
                 scrolled = scrolled,
+                titleAction = {
+                    androidx.compose.material3.FilledTonalButton(onClick = onLogReports) { Text("Log reports") }
+                },
                 tools = {
                     if (state != null && !state.isEmpty) HeaderTool(Icons.Outlined.IosShare, "Share") { sharing = true }
                     HeaderTool(MeruNavIcons.SettingsOutlined, "Settings", onOpenSettings)

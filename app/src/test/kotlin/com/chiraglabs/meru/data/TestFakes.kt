@@ -137,6 +137,7 @@ class FakeHabitDao : HabitDao {
         habitsEmitter.map { list -> list.filter { it.pausedAt != null } }
     override fun observeAllIncludingDeleted(): Flow<List<HabitEntity>> = habitsEmitter.asStateFlow()
     override suspend fun getById(id: Long): HabitEntity? = habits[id]
+    override suspend fun setLiveAction(id: Long, action: String?) { habits[id]?.let { upsert(it.copy(liveAction = action)) } }
     override suspend fun upsert(habit: HabitEntity) {
         val id = if (habit.id == 0L) nextHabitId++ else habit.id
         habits[id] = habit.copy(id = id)
@@ -252,6 +253,11 @@ class FakeEffortSessionDao : EffortSessionDao {
         sessions += session.copy(id = id)
         emit()
         return id
+    }
+    override suspend fun retimeCheck(id: Long, at: Long) {
+        val idx = sessions.indexOfFirst { it.id == id }
+        if (idx >= 0) sessions[idx] = sessions[idx].copy(startedAt = at, endedAt = at)
+        emit()
     }
     override suspend fun updateNote(id: Long, note: String) {
         val idx = sessions.indexOfFirst { it.id == id }

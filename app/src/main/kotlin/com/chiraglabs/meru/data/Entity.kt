@@ -275,6 +275,10 @@ data class HabitEntity(
     val why: String = "",
     /** How Meru nudges it: 0 Quiet, 1 Normal, 2 Firm (Meru 0.2, Room v23). */
     val nudge: Int = NUDGE_NORMAL,
+    /** Live defaults for reports of this activity. Null asks, "check" also ticks, "log" only logs. */
+    val liveAction: String? = null,
+    /** Stable report category for habits created from the Day log, even after a rename. */
+    val logActivity: String? = null,
 ) {
     val isAccumulating: Boolean
         get() = trackingMode == TrackingMode.COUNT.ordinal && countBehavior == CountBehavior.ACCUMULATING.ordinal

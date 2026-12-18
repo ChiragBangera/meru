@@ -29,6 +29,8 @@ data class DayLogEntity(
     /** The user gave the time ("I slept at 11"), rather than it being the moment they said it. */
     val timeGiven: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
+    /** Link to this particular check-in, never to a later re-check of the same habit. */
+    val sessionId: Long? = null,
 )
 
 @Dao
@@ -38,6 +40,15 @@ interface DayLogDao {
 
     @Query("SELECT * FROM day_log ORDER BY at ASC, id ASC")
     suspend fun getAll(): List<DayLogEntity>
+
+    @androidx.room.Update
+    suspend fun update(entry: DayLogEntity): Int
+
+    @Query("SELECT * FROM day_log WHERE id = :id")
+    suspend fun getById(id: Long): DayLogEntity?
+
+    @Query("UPDATE day_log SET at = :at, timeGiven = 1 WHERE sessionId = :sessionId")
+    suspend fun retimeLinked(sessionId: Long, at: Long)
 
     @Insert
     suspend fun insert(entry: DayLogEntity): Long

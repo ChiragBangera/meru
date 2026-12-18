@@ -29,4 +29,19 @@ class DayLogToolTest {
         said = listOf("look up the match times")
         assertTrue(run("log", "kind" to "meal", "what" to "pizza", "said" to "pizza").has("error"))
     }
+
+    @Test fun incompleteMealDoesNotGetClassifiedByTime() {
+        said = listOf("I had")
+        assertTrue(run("log", "kind" to "meal", "said" to "I had").optBoolean("needs_answer"))
+        assertTrue(meru.dayLog.isEmpty())
+    }
+
+    @Test fun aMealWithoutAHabitAsksBeforeSaving() {
+        said = listOf("I had dinner")
+        assertTrue(run("log", "kind" to "meal", "label" to "dinner", "said" to "dinner").optBoolean("needs_answer"))
+        assertTrue(meru.dayLog.isEmpty())
+        said += "just log it"
+        assertTrue(run("log", "kind" to "reply", "choice" to "log", "said" to "just log it").optBoolean("ok"))
+        assertEquals(1, meru.dayLog.size)
+    }
 }

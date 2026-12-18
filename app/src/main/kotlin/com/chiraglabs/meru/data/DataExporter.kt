@@ -112,6 +112,8 @@ object DataExporter {
             o.put("trackingMode", h.trackingMode)
             o.put("countBehavior", h.countBehavior)
             o.put("unitLabel", h.unitLabel ?: JSONObject.NULL)
+            o.put("liveAction", h.liveAction ?: JSONObject.NULL)
+            o.put("logActivity", h.logActivity ?: JSONObject.NULL)
             o.put("linkedTagId", h.linkedTagId ?: JSONObject.NULL)
             o.put("target", h.target)
             o.put("unit", h.unit)
@@ -362,7 +364,7 @@ object DataExporter {
             root.put("day_log", JSONArray().apply {
                 log.forEach { e ->
                     put(JSONObject().put("id", e.id).put("kind", e.kind).put("at", formatIso(e.at)).put("label", e.label)
-                        .put("what", e.what).put("timeGiven", e.timeGiven).put("createdAt", formatIso(e.createdAt)))
+                        .put("sessionId", e.sessionId ?: JSONObject.NULL).put("what", e.what).put("timeGiven", e.timeGiven).put("createdAt", formatIso(e.createdAt)))
                 }
             })
         }
@@ -675,6 +677,8 @@ object DataExporter {
                 category = o.optString("category", ""),
                 countBehavior = o.optInt("countBehavior", CountBehavior.TARGETED.ordinal),
                 unitLabel = if (o.isNull("unitLabel")) null else o.optString("unitLabel"),
+                logActivity = LogTopic.byKey(o.optString("logActivity"))?.key,
+                liveAction = o.optString("liveAction").takeIf { it == "check" || it == "log" },
                 linkedTagId = if (o.isNull("linkedTagId")) null else o.optLong("linkedTagId"),
                 distributedReminderJson = if (o.isNull("distributedReminderJson")) null else o.optString("distributedReminderJson"),
                 momentId = optLongOrNull(o, "momentId"),
@@ -882,7 +886,7 @@ object DataExporter {
             savedLinks = savedLinks,
             dayLog = listOrNull("day_log") { o ->
                 DayLogEntity(id = o.getLong("id"), kind = o.getInt("kind").coerceIn(0, DayLogKind.entries.size - 1), at = parseMillis(o, "at"),
-                    label = o.optString("label", ""), what = o.optString("what", ""), timeGiven = o.optBoolean("timeGiven", false),
+                    sessionId = optLongOrNull(o, "sessionId"), label = o.optString("label", ""), what = o.optString("what", ""), timeGiven = o.optBoolean("timeGiven", false),
                     createdAt = parseMillis(o, "createdAt"))
             },
             notes = listOrNull("notes") { o ->

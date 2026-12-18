@@ -85,6 +85,9 @@ interface HabitDao {
     @Query("SELECT * FROM habits ORDER BY createdAt ASC")
     fun observeAllIncludingDeleted(): Flow<List<HabitEntity>>
 
+    @Query("UPDATE habits SET liveAction = :action WHERE id = :id")
+    suspend fun setLiveAction(id: Long, action: String?)
+
     @Query("SELECT * FROM habits WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): HabitEntity?
 
@@ -162,6 +165,9 @@ interface EffortSessionDao {
 
     @androidx.room.Insert
     suspend fun insert(session: EffortSessionEntity): Long
+
+    @Query("UPDATE effort_sessions SET startedAt = :at, endedAt = :at WHERE id = :id")
+    suspend fun retimeCheck(id: Long, at: Long)
 
     @Query("UPDATE effort_sessions SET note = :note WHERE id = :id")
     suspend fun updateNote(id: Long, note: String)

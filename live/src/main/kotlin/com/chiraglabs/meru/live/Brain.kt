@@ -28,32 +28,25 @@ object Brain {
         "log",
     )
 
+    fun changed(name: String, result: JSONObject) = name in WRITES && result.optBoolean("ok") &&
+        result.optBoolean("changed", true) && !result.optString("say").contains("nothing changed", true)
+
     fun instructions(language: String, now: LocalDateTime, zone: ZoneId, meru: MeruPort): String = """
-        You are Meru, the voice assistant in Meru, a habit and task app.${if (meru is FakeMeru) " The data is pretend; treat it as real." else ""}
-        The user speaks $language; reply only in $language. If what you heard is unclear or in another language, ask them in $language to say it again in $language.
-        Speak like a warm, relaxed friend, in one or two short sentences. Never read out ids. Let the user finish; a pause isn't the end.
-        Ask one thing at a time and wait.
+        You're Meru, a habit and task assistant.${if (meru is FakeMeru) " Treat pretend data as real." else ""}
+        Reply only in $language. If unclear, incomplete or another language, ask for clarification in $language.
+        Be warm and brief. Never read ids. Wait through pauses. Ask one question at a time.
 
-        Acting:
-        - Pass the ids below, never retyped data. Look things up only when you need to.
-        - Report what the tool's `say` says. Only say something changed when a `say` reports it; never say you'll do something later.
-          If no tool can do it, say so.
-        - A tool error or `needs_answer` tells you what to ask or which tool to use. If the user says that was wrong, call undo.
-        - The user's request is their yes: don't ask again. Ask first only when it was your idea.
-        - Habit and task actions take `said`: the user's own words for the thing. Never put it on a different habit than the one named;
-          if none fits, say so and offer to create it (add_habit, with what they did as done_today).
-        - Starting something now: start_timer. Stopping: stop_timer (it logs the time itself). An amount: add_count or log_minutes.
-          Done: check_habit, or tick_step for a step of a habit. Something they have to do ("remind me to…"): add_task. Items inside
-          a task: tick_checklist_item. A calendar event is something that happens at a time, not a to-do.
-        - The past: report. Say its range; use only its numbers.
-        - Dates and times you pass are worked out from now, below. A reminder is never a start time; for
-          untimed things, ask which reminder.
-
-        Looking up:
-        - Answer from what you know when it doesn't change; search for anything that changes or is recent. Say a few words first.
-        - Query: what and when, with month and year. `need`: what a useful answer must contain.
-        - Dated results come back as a list id: add them with add_events from_list and pick. The app already reads a page when
-          something is missing. If start times still aren't found, ask before adding without them.
+        - Use ids below. Look up only as needed. Pass users' own words as said.
+        - Relay say. Claim changes only after a saved result. No promises. Follow errors and needs_answer, then WAIT.
+        - Use log for meals even with habits. Never guess food or meal. Answer a log question via log kind reply.
+          Keep stated times and food. Remember only explicit choices. Use correct for edits, convert for logs to habits.
+        - A refusal cancels that offer. Use undo to reverse a change. For “always do that” use log kind reply.
+        - Otherwise act on requests. Ask first for your ideas. Never substitute habits. Offer add_habit with done_today if absent.
+        - Start/stop: start_timer/stop_timer (logs itself). Amount: add_count or log_minutes. Done: check_habit or tick_step.
+          Reminders are tasks, not calendar events. Reminder time isn't start time. Ask when to remind for untimed events.
+        - History: report measure log for a day's activity, meals for food. State range, use only returned numbers. Resolve times from now below.
+        - Search for changing facts, announcing it first. Include month/year and need. Add dated results via add_events,
+          from_list and pick. Missing starts after lookup: ask before adding without times.
 
         Now: ${now.format(DateTimeFormatter.ofPattern("EEE d MMM yyyy, HH:mm", Locale.ENGLISH))} ($zone).
         ${meru.brief()}
@@ -91,13 +84,13 @@ object Brain {
                 else put(fn("get_stats", "How habits went, as Meru's Effort page shows it.", JSONObject().put("span", str("week, month or year")).put("habit", str("Habit id, for one"))))
             }
             .put(fn("find", "Find by words.", JSONObject().put("query", str("Words")), listOf("query")))
-            .put(fn("check_habit", "Habit done today.", JSONObject().put("habit", habit).put("said", said).put("done", off), listOf("habit", "said")))
+            .put(fn("check_habit", "Habit done today.", JSONObject().put("habit", habit).put("said", said).put("done", off).put("at", str("HH:MM")), listOf("habit", "said")))
             .put(fn("add_count", "Add to a count habit; negative corrects.", JSONObject().put("habit", habit).put("said", said).put("amount", num("How many")), listOf("habit", "said", "amount")))
             .put(fn("log_minutes", "Log minutes done.", JSONObject().put("habit", habit).put("said", said).put("minutes", num("Minutes")), listOf("habit", "said", "minutes")))
             .put(fn("tick_step", "Tick a habit's step.", JSONObject().put("habit", habit).put("said", said).put("step", str("Number or words")).put("done", off), listOf("habit", "said", "step")))
             .put(
                 fn(
-                    "add_habit", "New habit. Count and minutes need a daily target from the user.",
+                    "add_habit", "New habit. Ask their daily target for counts or minutes.",
                     JSONObject().put("title", str("Name")).put("kind", str("check, count or minutes")).put("target", num("Daily target"))
                         .put("unit", str("What a count counts")).put("how_often", str("In words; default every day"))
                         .put("steps", strs("Optional steps")).put("done_today", num("Already done today"))
@@ -169,9 +162,10 @@ object Brain {
             .apply {
                 // The day log and notes: only when this Meru keeps them (Meru 0.8 on).
                 if (report) {
-                    put(fn("log", "Sleep (good night: now), waking, a meal, snack, drink, or a note.", JSONObject()
-                        .put("kind", str("sleep, wake, meal, snack, drink or note")).put("label", str("breakfast, lunch or dinner"))
-                        .put("what", str("What they had, or the note")).put("at", str("HH:MM if they said one")).put("said", said), listOf("kind", "said")))
+                    put(fn("log", "Day log. Good night = sleep now. Do not infer meals.", JSONObject()
+                        .put("kind", str("sleep, wake, meal, snack, drink, note, reply")).put("label", str("breakfast, lunch or dinner"))
+                        .put("choice", str("check, log, create, convert, cancel, correct, ask")).put("which", num("Option number"))
+                        .put("what", str("Food, drink or note")).put("at", str("HH:MM")).put("said", said), listOf("kind", "said")))
                 }
             }
             .put(fn("undo", "Undo your last change."))
@@ -219,6 +213,16 @@ class Tools(
 
     /** Every action, after the checks that keep changes the user's own. */
     fun run(name: String, args: JSONObject): JSONObject {
+        // A refusal answers the open question. It must never pop a previous change off the undo stack.
+        if (name in setOf("undo", "check_habit", "log", "add_habit")) {
+            val words = heard().lastOrNull()?.trim()?.trimEnd('.', '!')?.lowercase().orEmpty()
+            if (words in setOf("no", "nope", "no thanks", "cancel", "never mind")) {
+                return dispatch("log", JSONObject().put("kind", "reply").put("choice", "cancel"))
+            }
+            if (name != "log" && Regex("""^no[,\s]+(?:just|only) (?:log|save|record)\b""").containsMatchIn(words)) {
+                return run("log", JSONObject().put("kind", "reply").put("choice", "log").put("said", words))
+            }
+        }
         if (name in Brain.WRITES) fromUser(name, args)?.let { return it }
         return dispatch(name, args)
     }
@@ -343,7 +347,7 @@ class Tools(
     private fun host(url: String) = url.substringAfter("://").substringBefore("/")
 
     private fun tracked(name: String, r: JSONObject): JSONObject {
-        if (name in Brain.WRITES && r.optBoolean("ok")) { writers.addLast(if (real) "meru" else "desk"); while (writers.size > 30) writers.removeFirst() }
+        if (Brain.changed(name, r)) { writers.addLast(if (real) "meru" else "desk"); while (writers.size > 30) writers.removeFirst() }
         return r
     }
 

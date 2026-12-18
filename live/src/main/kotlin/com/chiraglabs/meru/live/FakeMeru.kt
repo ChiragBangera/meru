@@ -145,17 +145,44 @@ class FakeMeru(
         else -> err("unknown tool $name")
     }
 
-    /** Pretend day log and notes, shaped like Meru's answers (Meru's VoiceActions.logDay). */
+    /** Pretend day log and notes for offline demos. */
     val dayLog get() = state.dayLog
     val notes get() = state.notes
 
-    private fun logDay(a: JSONObject): JSONObject = write("log ${a.optString("kind")}") {
+    private var pendingLog: JSONObject? = null
+
+    private fun logDay(request: JSONObject): JSONObject = write("log ${request.optString("kind")}") {
+        val reply = request.optString("kind") == "reply"
+        val a = if (reply) pendingLog ?: return@write err("Which entry?") else request
+        pendingLog = null
         val kind = a.optString("kind").lowercase().trim()
-        if (kind !in listOf("sleep", "wake", "meal", "snack", "drink")) return@write err("kind must be sleep, wake, meal, snack or drink")
+        if (kind !in listOf("sleep", "wake", "meal", "snack", "drink")) return@write err("Unknown kind")
         val given = a.optString("at").trim()
         var at = if (given.isEmpty()) now() else (clock(given)?.let { now().toLocalDate().atTime(it) } ?: return@write err("at must be HH:MM"))
-        if (at.isAfter(now())) at = at.minusDays(1)
-        val label = a.optString("label").lowercase().trim().ifEmpty { if (kind == "meal") (if (at.hour < 11) "breakfast" else if (at.hour < 16) "lunch" else "dinner") else "" }
+        if (at.isAfter(now())) {
+            if (kind != "sleep") return@write err("That time is later than now.")
+            at = at.minusDays(1)
+        }
+        val label = a.optString("label").lowercase().trim()
+        fun ask(text: String) = JSONObject().put("needs_answer", true).put("say", text)
+        if (kind == "meal" && label !in listOf("breakfast", "lunch", "dinner")) return@write ask("Which meal was it?")
+        val name = if (kind == "meal") label else kind
+        val matched = state.habits.singleOrNull { it.kind == Kind.CHECK && it.steps.isEmpty() && it.title.equals(name, true) }
+        val choice = request.optString("choice")
+        val said = request.optString("said").lowercase()
+        if (choice == "cancel") return@write ok("Nothing saved.").put("changed", false)
+        val create = reply && matched == null && choice == "create" && listOf("add", "create", "make").any { it in said }
+        if ((kind in listOf("meal", "snack") || kind == "wake" && matched != null) && (!reply || matched == null && !create && choice != "log") &&
+            "log" !in said && !("done" in said && matched != null)) {
+            pendingLog = JSONObject(a.toString()).put("at", at.format(DateTimeFormatter.ofPattern("HH:mm")))
+            return@write ask(if (matched != null) "Check off ${matched.title} and save in Day log?" else "Create a daily $name habit and check it off, or just log it?")
+        }
+        if (create) state = state.copy(habits = state.habits + Habit("h${nextHabit++}",
+            name.replaceFirstChar { it.uppercase() }, Kind.CHECK, checked = true))
+        if (matched != null && choice != "log" && "log" !in said) {
+            if (matched.complete) return@write ok("${matched.title} already checked. Nothing changed.")
+            replace(matched.copy(checked = true))
+        }
         val word = when (kind) { "sleep" -> "Sleep"; "wake" -> "Waking"; "snack" -> "A snack"; "drink" -> "A drink"; else -> label.replaceFirstChar { it.uppercase() } }
         state = state.copy(dayLog = state.dayLog + (kind to at))
         val what = a.optString("what").trim()

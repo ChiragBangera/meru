@@ -29,11 +29,10 @@ class VoiceProvider : ContentProvider() {
         if (ctx.checkCallingPermission(VoiceContract.PERMISSION) != PackageManager.PERMISSION_GRANTED) {
             throw SecurityException("Meru Live only")
         }
-        if (method == VoiceContract.VERSION_CALL) return answer(JSONObject().put("version", VoiceContract.VERSION)
-            .put("actions", org.json.JSONArray(VoiceContract.ACTIONS)))
         // Only Meru Live gets here, but the door still bounds what it accepts.
         if ((arg?.length ?: 0) > MAX_ARGS) return answer(JSONObject().put("error", "arguments too long"))
         val args = runCatching { JSONObject(arg ?: "{}") }.getOrElse { return answer(JSONObject().put("error", "arguments must be JSON")) }
+        if (method == VoiceContract.VERSION_CALL) return answer(VoiceContract.versionReply(args))
         val heard = extras?.getStringArrayList(VoiceContract.HEARD).orEmpty().takeLast(10).map { it.take(2_000) }
         return answer(runBlocking { actions.call(method, args, heard) })
     }

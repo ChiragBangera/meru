@@ -41,9 +41,9 @@ class Migration17to18Test {
     }
 
     @Test
-    fun `migration list chains 1 to 25 without gaps`() {
+    fun `migration list chains 1 to 26 without gaps`() {
         val steps = AppDatabase.ALL_MIGRATIONS.map { it.startVersion to it.endVersion }
-        assertEquals((1..24).map { it to it + 1 }, steps)
+        assertEquals((1..25).map { it to it + 1 }, steps)
     }
 
     @Test

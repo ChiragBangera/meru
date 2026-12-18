@@ -1,5 +1,6 @@
 package com.chiraglabs.meru.ui.settings
 
+import com.chiraglabs.meru.ui.components.LiveButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -102,8 +103,12 @@ fun TagsPage(vm: SettingsViewModel, onBack: () -> Unit) {
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(bottom = 32.dp),
     ) {
-        IconButton(onClick = onBack, modifier = Modifier.padding(start = 8.dp, top = 4.dp).size(44.dp)) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to settings", tint = ink, modifier = Modifier.size(22.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 10.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = ink, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            LiveButton()
         }
         Text(
             "Tags",

@@ -16,6 +16,7 @@ internal class Conversation {
     var caption by mutableStateOf("")
     var tokens by mutableLongStateOf(0L)
     var reminderChoice by mutableStateOf(false)
+    private var logQuestion: String? = null
     var question by mutableStateOf(false)
     val turns = mutableStateListOf<Turn>()
     val saved get() = turns.filter { it.change && !it.undone }
@@ -26,6 +27,7 @@ internal class Conversation {
     fun speech(user: Boolean, words: String, fresh: Boolean) {
         if (fresh && user) {
             question = false
+            logQuestion = null
             receiptVisible = false
             error = null
         }
@@ -47,7 +49,11 @@ internal class Conversation {
 
     fun result(name: String, result: JSONObject) {
         if (name == "add_events") reminderChoice = result.optBoolean("needs_answer")
-        if (!result.optBoolean("ok") || name !in Brain.WRITES) return
+        if (name == "log" || name == "check_habit") {
+            logQuestion = result.optString("say").takeIf { result.optBoolean("needs_answer") && it.isNotBlank() }
+            logQuestion?.let { caption = it }
+        }
+        if (!Brain.changed(name, result)) return
         val text = result.optString("say").trim()
         if (name == "undo") {
             val i = lastChange
@@ -56,7 +62,7 @@ internal class Conversation {
             caption = text
             return
         }
-        if (text.isEmpty() || text.contains("nothing changed", ignoreCase = true)) return
+        if (text.isEmpty()) return
         val problems = result.optJSONArray("problems")
         val detail = if (problems == null || problems.length() == 0) text else
             text + "\n" + (0 until problems.length()).joinToString("\n") { problems.optString(it) }
@@ -65,8 +71,8 @@ internal class Conversation {
     }
 
     fun finishReply(reply: String) {
-        question = reminderChoice || reply.trimEnd().endsWith('?') || reply.trimEnd().endsWith('？')
-        if (reply.isNotBlank()) caption = reply
+        question = logQuestion != null || reminderChoice || reply.trimEnd().endsWith('?') || reply.trimEnd().endsWith('？')
+        if (reply.isNotBlank()) caption = reply else logQuestion?.let { caption = it }
         phase = if (question) Phase.Asking else Phase.Listening
     }
 
@@ -74,6 +80,7 @@ internal class Conversation {
         phase = Phase.Done
         question = false
         reminderChoice = false
+        logQuestion = null
         caption = ""
     }
 }

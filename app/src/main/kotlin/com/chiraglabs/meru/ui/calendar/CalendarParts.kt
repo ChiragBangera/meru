@@ -1,5 +1,6 @@
 package com.chiraglabs.meru.ui.calendar
 
+import com.chiraglabs.meru.ui.components.LiveButton
 import androidx.compose.ui.zIndex
 
 import androidx.compose.ui.semantics.heading
@@ -147,6 +148,7 @@ fun CalendarHeader(
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                     )
                 }
+                LiveButton()
                 if (onOpenSettings != null) {
                     // A 44 dp target pulled onto the gutter, where the other tabs keep theirs.
                     Box(Modifier.offset(x = 10.dp)) {

@@ -1,5 +1,8 @@
 package com.chiraglabs.meru.ui.settings
 
+import com.chiraglabs.meru.ui.components.LiveButton
+import com.chiraglabs.meru.ui.components.LiveButton
+import com.chiraglabs.meru.ui.components.LiveButton
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -116,6 +119,7 @@ fun SettingsScreen(
     /** Settings › Meru while it's on, its setup while it's off. */
     onOpenBackup: () -> Unit = {},
     onOpenTags: () -> Unit = {},
+    onDayLog: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -165,8 +169,12 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .padding(bottom = 40.dp),
     ) {
-        IconButton(onClick = onBack, modifier = Modifier.padding(start = 8.dp, top = 4.dp).size(44.dp)) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = ink, modifier = Modifier.size(22.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 10.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = ink, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            LiveButton()
         }
         Text(
             "Settings",
@@ -180,6 +188,9 @@ fun SettingsScreen(
             color = ink2,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp),
         )
+
+        SectionLabel("Meru Live")
+        AppPanel { MeruLiveRow(onDayLog) }
 
         // ── APPEARANCE ──
         SectionLabel("Appearance")
@@ -210,10 +221,6 @@ fun SettingsScreen(
                 }
             }
         }
-
-        // ── MERU LIVE ── (16 Dec 2026: the voice companion shouldn't be hidden.)
-        SectionLabel("Meru Live")
-        AppPanel { MeruLiveRow() }
 
         // ── YOUR DAY ──
         SectionLabel("Your day")
