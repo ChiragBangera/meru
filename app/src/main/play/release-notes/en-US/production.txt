@@ -1,4 +1,3 @@
-• Tap the mic to open Meru Live or add its widget from Settings.
-• Meru Live asks before checking off a reported meal. Say “Always do that” to remember your choice for that habit.
-• Review your Day log, correct times and see meal patterns in Effort → Log reports.
-• Turn a logged activity into a daily habit and keep its history.
+• Meru Live now keeps your meal question open while it checks your habits. Confirming Lunch checks off the existing habit at the reported time.
+• Asking again about a completed meal avoids duplicate check-offs.
+• The home screen widget shows animated listening bars and responds faster when you start, speak or finish.

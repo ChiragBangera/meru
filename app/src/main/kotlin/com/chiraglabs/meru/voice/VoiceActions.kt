@@ -66,7 +66,9 @@ class VoiceActions(
         // No text argument is longer than a long note; an error that echoes one stays small too.
         val args = JSONObject().apply { rawArgs.keys().forEach { k -> val v = rawArgs.opt(k); put(k, if (v is String && v.length > MAX_TEXT) v.take(MAX_TEXT) else v) } }
         val spoken = heard.lastOrNull()?.takeIf { it.isNotBlank() } ?: args.optString("said")
-        if (name !in setOf(VoiceContract.LOG_DAY, VoiceContract.CHECK_HABIT, VoiceContract.ADD_HABIT)) liveLog.clear()
+        // A model may verify today's list between asking about a meal and routing the answer.
+        if (name !in setOf(VoiceContract.LOG_DAY, VoiceContract.CHECK_HABIT, VoiceContract.ADD_HABIT,
+                VoiceContract.GET_TODAY, VoiceContract.FIND, VoiceContract.REPORT, VoiceContract.GET_STATS)) liveLog.clear()
         val out = runCatching {
             when (name) {
                 VoiceContract.BRIEF -> JSONObject().put("brief", brief())
@@ -239,10 +241,15 @@ class VoiceActions(
         val q = query.trim()
         if (q.isEmpty()) return err("say what to look for")
         val out = JSONArray()
-        habits().filter { matches(q, it.title) }.forEach { out.put(JSONObject().put("id", "h${it.id}").put("habit", it.title).put("progress", progress(it))) }
+        val hs = habits().filter { matches(q, it.title) }
+        hs.forEach { out.put(JSONObject().put("id", "h${it.id}").put("habit", it.title).put("progress", progress(it))) }
         db.taskDao().observeAll().first().filter { t -> matches(q, t.title) || decodeChecklist(t.checklistJson).any { matches(q, it.title) } }
             .take(10).forEach { out.put(taskJson(it).put("done", it.done)) }
+        // Said plainly, so "create a new Lunch habit and mark it done" hears Lunch is done
+        // instead of an offer to make a second one (phone eval, 18 Dec 2026).
+        val done = rows().filter { r -> r.doneToday && hs.any { it.id == r.habit.id } }.map { it.habit.title }
         return JSONObject().put("matches", out).put("count", out.length())
+            .apply { if (done.isNotEmpty()) put("say", "${done.joinToString(", ")} already checked off today. Nothing to create.") }
     }
 
     // ---------------------------------------------------------------- habits
@@ -581,7 +588,7 @@ class VoiceActions(
     private fun mismatch(said: String, title: String, what: String, other: HabitEntity? = null) = err(
         "the user said '$said' but that $what is '$title'. Don't log it somewhere else. " +
             (other?.let { "Did they mean h${it.id} ${it.title}? " } ?: "") +
-            "Ask them: use '$title' anyway, or create a new habit for it with add_habit (then log what they did on it).",
+            "Ask which existing habit they mean. Use find before offering to create anything.",
     )
 
     private fun wrongKind(h: HabitEntity, tool: String) = err(

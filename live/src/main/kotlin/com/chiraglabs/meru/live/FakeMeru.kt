@@ -74,6 +74,7 @@ data class MeruState(
 class FakeMeru(
     private val now: () -> LocalDateTime = { LocalDateTime.now() },
     private val zone: ZoneId = ZoneId.systemDefault(),
+    private val existingLunch: Boolean = false,
     private val onChange: () -> Unit = {},
 ) : MeruPort {
     override val label = "pretend Meru"
@@ -104,7 +105,7 @@ class FakeMeru(
                 Habit("h4", "Run", Kind.CHECK),
                 Habit("h5", "Morning routine", Kind.CHECK, steps = listOf(Step("Make bed", true), Step("Stretch"), Step("Journal"))),
                 Habit("h6", "Pushups", Kind.COUNT, 50.0, "pushups"),
-            ),
+            ) + if (existingLunch) listOf(Habit("hLunch", "Lunch", Kind.CHECK)) else emptyList(),
             tasks = listOf(
                 Task("t1", "Call the bank", today, LocalTime.of(10, 0), priority = 2),
                 Task("t2", "Pay electricity bill", today.minusDays(1), priority = 1),
@@ -168,6 +169,9 @@ class FakeMeru(
         if (kind == "meal" && label !in listOf("breakfast", "lunch", "dinner")) return@write ask("Which meal was it?")
         val name = if (kind == "meal") label else kind
         val matched = state.habits.singleOrNull { it.kind == Kind.CHECK && it.steps.isEmpty() && it.title.equals(name, true) }
+        if (matched?.complete == true && !reply && request.optString("choice") != "log") {
+            return@write ok("${matched.title} already checked. Nothing changed.").put("changed", false)
+        }
         val choice = request.optString("choice")
         val said = request.optString("said").lowercase()
         if (choice == "cancel") return@write ok("Nothing saved.").put("changed", false)
@@ -186,7 +190,10 @@ class FakeMeru(
         val word = when (kind) { "sleep" -> "Sleep"; "wake" -> "Waking"; "snack" -> "A snack"; "drink" -> "A drink"; else -> label.replaceFirstChar { it.uppercase() } }
         state = state.copy(dayLog = state.dayLog + (kind to at))
         val what = a.optString("what").trim()
-        ok("$word logged at ${at.format(DateTimeFormatter.ofPattern("HH:mm"))}" + (if (what.isNotEmpty()) ": $what" else "") + ".")
+        val checked = if (matched != null && choice != "log" && "log" !in said) "$word checked off and" else word
+        ok("$checked logged at ${at.format(DateTimeFormatter.ofPattern("HH:mm"))}" + (if (what.isNotEmpty()) ": $what" else "") + ".").apply {
+            if (kind == "meal" && (create || matched != null && choice != "log" && "log" !in said)) put("checked_meal", label)
+        }
     }
 
     /** Pretend history for report, shaped like Meru's answer (the real numbers come from Meru's Reports). */
@@ -277,7 +284,10 @@ class FakeMeru(
             .forEach { out.put(taskJson(it, now().toLocalDate()).put("done", it.done)) }
         if (kind.isBlank() || kind == "event") state.events.filter { matches(q, it.title) }.take(10)
             .forEach { out.put(JSONObject().put("id", it.id).put("event", it.title).put("when", human(it.date, it.time))) }
+        // Like Meru: a habit already done today is said plainly, so no second one is offered.
+        val done = if (kind.isBlank() || kind == "habit") state.habits.filter { it.complete && matches(q, it.title) }.map { it.title } else emptyList()
         JSONObject().put("matches", out).put("count", out.length())
+            .apply { if (done.isNotEmpty()) put("say", "${done.joinToString(", ")} already checked off today. Nothing to create.") }
     }
 
     private fun checkHabit(ref: String, done: Boolean, said: String): JSONObject = write("check ${ref}") {
@@ -714,7 +724,12 @@ class FakeMeru(
     private fun addHabit(a: JSONObject): JSONObject = write("add habit") {
         val title = a.optString("title").trim()
         if (title.isEmpty()) return@write err("no title")
-        state.habits.firstOrNull { it.title.equals(title, true) || matches(title, it.title) }?.let { h -> return@write err("there is already a habit ${h.id} ${h.title}: use it") }
+        state.habits.firstOrNull { it.title.equals(title, true) || matches(title, it.title) }?.let { h ->
+            if (h.title.equals(title, true) && h.kind == Kind.CHECK && h.complete) {
+                return@write ok("${h.title} is already checked off today. Nothing changed.").put("changed", false)
+            }
+            return@write err("there is already a habit ${h.id} ${h.title}: use it")
+        }
         // "Did my stretches" is a step of a habit, not a new habit (eval 15 Dec: Stretches was created).
         state.habits.firstNotNullOfOrNull { h -> h.steps.withIndex().firstOrNull { (_, st) -> matches(title, st.title) || matches(st.title, title) }?.let { h to it } }
             ?.takeIf { !a.optBoolean("not_a_step") }

@@ -74,7 +74,7 @@ class DiagnosticsActivity : ComponentActivity() {
 
     // Pretend Meru, shaped like the real one. Nothing touches the real app.
     private var version by mutableIntStateOf(0)
-    private val meru = FakeMeru(onChange = { runOnUiThread { version++ } })
+    private val meru = FakeMeru(existingLunch = true, onChange = { runOnUiThread { version++ } })
     private val lines = mutableStateListOf<Line>()
     private val gaps = mutableStateListOf<Long>()
     private var status by mutableStateOf("Not started")
@@ -233,6 +233,10 @@ class DiagnosticsActivity : ComponentActivity() {
                         enabled = !editing && !evalRunning && key.isNotBlank(),
                         onClick = { runEvals(key.trim(), model.trim()) },
                     ) { Text(if (evalRunning) "Checking…" else "Run checks (${Evals.cases.size})") }
+                    TextButton(
+                        enabled = !editing && !evalRunning && key.isNotBlank(),
+                        onClick = { runEvals(key.trim(), model.trim(), setOf(Evals.LUNCH_CASE)) },
+                    ) { Text("Test lunch") }
                     val failed = prefs.getString("failed", "").orEmpty().split(",").filter { it.isNotBlank() }
                     if (failed.isNotEmpty() && !evalRunning) {
                         Spacer(Modifier.width(8.dp))
@@ -267,6 +271,9 @@ class DiagnosticsActivity : ComponentActivity() {
                         Item((if (h.complete) "✓ " else "○ ") + h.title + p, h.complete)
                     }
                     HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    m.dayLog.forEach { (kind, at) ->
+                        Item("Day log · $kind · ${at.toLocalTime().withSecond(0).withNano(0)}", false)
+                    }
                     m.tasks.forEach { t ->
                         val c = if (t.checklist.isEmpty()) "" else "  ·  " + t.checklist.joinToString(" ") { (if (it.done) "✓" else "○") + it.title }
                         Item(
@@ -329,7 +336,9 @@ class DiagnosticsActivity : ComponentActivity() {
         Thread {
             runCatching {
                 Evals.run(key, model, getExternalFilesDir(null), only) { line -> runOnUiThread { lines.add(Line("tool", line)); status = line.take(60) } }
-                prefs.edit().putString("failed", Evals.lastFailed.joinToString(",")).apply()
+                val previous = prefs.getString("failed", "").orEmpty().split(",").filter { it.isNotBlank() }
+                val keep = if (only == null) emptyList() else previous.filterNot { it in only }
+                prefs.edit().putString("failed", (keep + Evals.lastFailed).distinct().joinToString(",")).apply()
             }.onFailure { e -> runOnUiThread { lines.add(Line("tool", "checks stopped: ${e.message}")) } }
             runOnUiThread {
                 evalRunning = false
@@ -364,7 +373,7 @@ class DiagnosticsActivity : ComponentActivity() {
             override fun tokens(total: Int) = runOnUiThread { tokens = total }
             override fun searched(queries: String) = runOnUiThread { if (queries.isNotBlank()) lines.add(Line("tool", "→ Google: $queries")) }
             override fun tool(name: String, args: JSONObject, result: JSONObject) = runOnUiThread {
-                val what = result.optString("error").ifBlank { null }?.let { "failed: $it" } ?: "ok"
+                val what = result.optString("say").ifBlank { result.optString("error").ifBlank { "ok" } }
                 lines.add(Line("tool", "→ $name ${args.toString().take(80)}  ($what)"))
             }
             override fun ended(reason: String) = runOnUiThread {
@@ -382,7 +391,7 @@ class DiagnosticsActivity : ComponentActivity() {
         TestLog.d("settings: language $language, sound $route, mic boost $boost; instructions ${instructions.length} chars, tools ${Brain.tools().toString().length} chars")
         val s = LiveSession(
             key, model, voice, instructions, Brain.tools(), search, tools::run, { audio }, events, waitMs,
-            isWrite = { name, result -> name in Brain.WRITES && result.optBoolean("ok") },
+            isWrite = Brain::changed,
             claimCheck = language == "English",
             latinOnly = language == "English",
         )

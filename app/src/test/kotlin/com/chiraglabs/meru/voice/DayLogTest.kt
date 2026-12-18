@@ -176,7 +176,7 @@ class DayLogTest {
         clock = at(today.plusDays(1),22,10)
         say(meal())
         assertEquals(2, sessions().size)
-        ask(meal("I had dinner", "dinner", "21:30"))
+        ask(meal("I had dinner at 9:30 pm", "dinner", "21:30"))
         say(reply("No, just log it", "log"))
         assertEquals(2, sessions().size)
         clock = at(today.plusDays(2),22,10)
@@ -496,7 +496,7 @@ class DayLogTest {
 
     @Test fun bareYesDoesNotChooseBetweenCreatingAndLogging() {
         clock = at(today,22,10)
-        ask(meal("I had dinner", "dinner", "21:30"))
+        ask(meal("I had dinner at 9:30 pm", "dinner", "21:30"))
         ask(reply("Yes", "create"))
         assertTrue(entries().isEmpty())
         say(reply("Just log it", "log"))
@@ -732,6 +732,93 @@ class DayLogTest {
         say(reply("Make that a habit", "convert"))
         assertEquals("Dinner",runBlocking { repo.habits.first().single().title })
         assertTrue(sessions().isEmpty())
+        assertEquals(1, entries().size)
+    }
+
+
+    @Test fun existingLunchSurvivesLookupsAndFollowupWithoutRepeatingItsName() {
+        add("Lunch")
+        clock = at(today, 15, 32)
+        ask(speak("I just now had lunch.", "log", "kind" to "meal", "label" to "lunch"))
+        assertTrue(sessions().isEmpty() && entries().isEmpty())
+        call("find", "query" to "lunch")
+        call("get_today")
+        clock += 60_000L
+        say(speak("No, just mark the existing one done.", "check_habit", "habit" to "Lunch"))
+        assertEquals(at(today, 15, 32), sessions().single().startedAt)
+        assertEquals(1, entries().size)
+        val retry = speak("Create a new Lunch habit and mark it done", "add_habit", "title" to "Lunch", "kind" to "check", "done_today" to 1)
+        assertTrue(retry.toString(), say(retry).contains("already", true))
+        assertEquals(1, runBlocking { repo.habits.first().size })
+        assertEquals(1, sessions().size)
+        assertEquals(1, entries().size)
+    }
+
+    @Test fun mealSpokenAsNowCanRecoverFromWrongToolOrId() {
+        val id = add("Lunch")
+        val q = speak("I just now had lunch", "add_habit", "title" to "Lunch", "kind" to "check", "done_today" to 1)
+        ask(q)
+        assertTrue(q.getString("say").contains("check", true))
+        assertFalse(q.getString("say").contains("create", true))
+        assertTrue(entries().isEmpty())
+        say(speak("No, just mark the existing one done", "undo"))
+        assertEquals(id, "h" + sessions().single().habitId)
+        assertEquals(1, entries().size)
+    }
+
+    @Test fun duplicateLunchCreationReturnsARealChoiceEvenIfNoOfferIsPending() {
+        add("Lunch")
+        val q = speak("Create a new lunch habit and mark it done", "add_habit", "title" to "Lunch", "kind" to "check", "done_today" to 1)
+        ask(q)
+        assertFalse(q.getString("say").contains("create", true))
+        assertTrue(sessions().isEmpty())
+        say(reply("Mark the existing one done", "check"))
+        assertEquals(1, sessions().size)
+        assertEquals(1, runBlocking { repo.habits.first().size })
+    }
+
+    @Test fun nowAndABadHabitReferenceStillAskAboutExistingLunch() {
+        add("Lunch")
+        val result = speak("I had lunch", "check_habit", "habit" to "h999", "at" to "now")
+        ask(result)
+        assertTrue(result.getString("say").contains("Lunch"))
+        say(reply("Yes", "check"))
+        assertEquals(1, entries().size)
+        assertEquals(1, sessions().size)
+    }
+
+
+    @Test fun phoneReplayCompletingATaskWithLunchIdAnswersTheMealQuestion() {
+        val id = add("Lunch")
+        ask(speak("I just now had lunch.", "log", "kind" to "meal", "label" to "lunch"))
+        val done = speak("No, just mark the existing one done.", "complete_task", "task" to id)
+        assertTrue(say(done).contains("Lunch"))
+        assertEquals("lunch", done.getString("checked_meal"))
+        assertEquals(id, "h" + sessions().single().habitId)
+        assertEquals(1, entries().size)
+        val retry = speak("Create a new Lunch habit and mark it done", "log", "kind" to "reply", "choice" to "create")
+        assertTrue(say(retry).contains("already", true))
+        assertEquals(1, sessions().size)
+    }
+
+
+    @Test fun plainMealAndShortYesIgnoreInventedTimesAndTaskCalls() {
+        val id = add("Lunch")
+        clock = at(today, 15, 32)
+        ask(speak("I had lunch.", "log", "kind" to "meal", "label" to "lunch", "at" to "10:31"))
+        clock += 60_000L
+        say(speak("Yes", "complete_task", "task" to id))
+        assertEquals(at(today, 15, 32), sessions().single().startedAt)
+        assertEquals(at(today, 15, 32), entries().single().at)
+    }
+
+
+    @Test fun realMicrophonePauseAfterNoStillConfirmsExistingLunch() {
+        val id = add("Lunch")
+        ask(speak("I just now had lunch.", "log", "kind" to "meal", "label" to "lunch"))
+        val r = speak("No. Just mark the existing one done.", "complete_task", "task" to id)
+        assertEquals("lunch", r.optString("checked_meal"))
+        assertEquals(id, "h" + sessions().single().habitId)
         assertEquals(1, entries().size)
     }
 

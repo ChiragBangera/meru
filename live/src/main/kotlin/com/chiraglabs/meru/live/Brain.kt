@@ -38,10 +38,10 @@ object Brain {
 
         - Use ids below. Look up only as needed. Pass users' own words as said.
         - Relay say. Claim changes only after a saved result. No promises. Follow errors and needs_answer, then WAIT.
-        - Use log for meals even with habits. Never guess food or meal. Answer a log question via log kind reply.
+        - Use log for meals even with habits. Never guess food or meal. Use log kind reply for answers, never complete_task.
           Keep stated times and food. Remember only explicit choices. Use correct for edits, convert for logs to habits.
-        - A refusal cancels that offer. Use undo to reverse a change. For “always do that” use log kind reply.
-        - Otherwise act on requests. Ask first for your ideas. Never substitute habits. Offer add_habit with done_today if absent.
+        - A bare no cancels. Use undo to reverse a change. For “always do that” use log kind reply.
+        - Act on requests. Ask before your ideas. Never substitute. Before adding habits use find. No targets for checks.
         - Start/stop: start_timer/stop_timer (logs itself). Amount: add_count or log_minutes. Done: check_habit or tick_step.
           Reminders are tasks, not calendar events. Reminder time isn't start time. Ask when to remind for untimed events.
         - History: report measure log for a day's activity, meals for food. State range, use only returned numbers. Resolve times from now below.
@@ -90,8 +90,8 @@ object Brain {
             .put(fn("tick_step", "Tick a habit's step.", JSONObject().put("habit", habit).put("said", said).put("step", str("Number or words")).put("done", off), listOf("habit", "said", "step")))
             .put(
                 fn(
-                    "add_habit", "New habit. Ask their daily target for counts or minutes.",
-                    JSONObject().put("title", str("Name")).put("kind", str("check, count or minutes")).put("target", num("Daily target"))
+                    "add_habit", "Only if find has no match. Checks need no target.",
+                    JSONObject().put("title", str("Name")).put("kind", str("check, count or minutes")).put("target", num("Counts or minutes only"))
                         .put("unit", str("What a count counts")).put("how_often", str("In words; default every day"))
                         .put("steps", strs("Optional steps")).put("done_today", num("Already done today"))
                         .put("not_a_step", bool("Only if the user wants it apart from a step of that name")),
@@ -211,16 +211,62 @@ class Tools(
      */
     private val openable = mutableSetOf<String>()
 
+    // Preserve the question across lookups. Meru still checks expiry, eligibility and identity.
+    private var awaitingLogAnswer = false
+
     /** Every action, after the checks that keep changes the user's own. */
     fun run(name: String, args: JSONObject): JSONObject {
+        val result = route(name, args)
+        // A lookup of a completed habit is evidence of an earlier change. Give the
+        // model the same explicit no-op receipt as a duplicate add_habit call.
+        if (name == "find") {
+            val meal = requestedMealHabit(heard().lastOrNull().orEmpty())
+            val matches = result.optJSONArray("matches")
+            if (meal != null && matches?.length() == 1) {
+                val match = matches.optJSONObject(0)
+                if (match != null && match.optString("habit").equals(meal, true) && match.optString("progress") == "done") {
+                    val title = match.getString("habit")
+                    result.put("say", "$title was already checked off today. Nothing changed.")
+                        .put("changed", false).put("next", "Relay say and stop. No new check or habit.")
+                }
+            }
+        }
+        if (name in Brain.WRITES) {
+            val action = result.optString("resolved_as", name)
+            awaitingLogAnswer = action in setOf("log", "check_habit", "add_habit") && result.optBoolean("needs_answer")
+        }
+        return result
+    }
+
+    private fun route(name: String, args: JSONObject): JSONObject {
         // A refusal answers the open question. It must never pop a previous change off the undo stack.
-        if (name in setOf("undo", "check_habit", "log", "add_habit")) {
-            val words = heard().lastOrNull()?.trim()?.trimEnd('.', '!')?.lowercase().orEmpty()
+        if (name in Brain.WRITES) {
+            // Speech recognition may put a full stop or a dash after "No".
+            // Normalize pauses only for matching. The original transcript still goes to Meru.
+            val words = heard().lastOrNull()?.lowercase()?.replace(SPOKEN_PAUSE, " ")?.trim().orEmpty()
+            // A plain meal report is a question for the day log, even if the model
+            // guessed a habit id or tried to create it. Never infer this from tool arguments.
+            val meal = MEAL_REPORT.matchEntire(words)?.groupValues?.get(1)
+            val normalized = when {
+                meal != null -> JSONObject().put("kind", "meal").put("label", meal)
+                awaitingLogAnswer && EXISTING_CHECK.matches(words) ->
+                    JSONObject().put("kind", "reply").put("choice", "check")
+                // Keep the id check on explicit check_habit calls. A task call cannot
+                // legitimately confirm a meal, even if the model supplied a real task id.
+                awaitingLogAnswer && name != "check_habit" && CONFIRM_LOG.matches(words) ->
+                    JSONObject().put("kind", "reply")
+                else -> null
+            }
+            if (normalized != null) {
+                normalized.put("said", words)
+                fromUser("log", normalized)?.let { return it }
+                return dispatch("log", normalized).also { if (name != "log") it.put("resolved_as", "log") }
+            }
             if (words in setOf("no", "nope", "no thanks", "cancel", "never mind")) {
                 return dispatch("log", JSONObject().put("kind", "reply").put("choice", "cancel"))
             }
             if (name != "log" && Regex("""^no[,\s]+(?:just|only) (?:log|save|record)\b""").containsMatchIn(words)) {
-                return run("log", JSONObject().put("kind", "reply").put("choice", "log").put("said", words))
+                return route("log", JSONObject().put("kind", "reply").put("choice", "log").put("said", words)).put("resolved_as", "log")
             }
         }
         if (name in Brain.WRITES) fromUser(name, args)?.let { return it }
@@ -447,6 +493,12 @@ class Tools(
             .apply { if (problems.isNotEmpty()) put("problems", JSONArray(problems)) }
     }
 
+    /** A tap is its own request. Never interpret the previous utterance as the tap. */
+    internal fun undoFromReceipt(): JSONObject {
+        awaitingLogAnswer = false
+        return undo()
+    }
+
     private fun undo(): JSONObject {
         val who = writers.removeLastOrNull() ?: return if (real) meru.call("undo", JSONObject()) else desk.call("undo", JSONObject())
         return when {
@@ -497,6 +549,28 @@ class Tools(
         /** Sites that show nothing without a login or a full browser; reading them only burns tokens. */
         /** The user's last words say yes to what Meru Live offered. */
         private val CONSENT_WORDS = Regex("\\b(yes|yeah|yep|yup|sure|ok|okay|please|go ahead|do it|sounds good|correct|right)\\b")
+        // Full utterances only. A named time, food, correction or negation needs normal parsing.
+        private val SPOKEN_PAUSE = Regex("""[\s,.!…—–]+""")
+        private val MEAL_REPORT = Regex("""(?:i(?:'ve| have)? )?(?:(?:just now|just|now|already) )?(?:had|ate|finished) (?:my )?(breakfast|lunch|dinner)(?: just now| now| today)?""")
+        private val CREATE_MEAL = Regex("""(?:please )?(?:add|create|make) (?:a )?(?:new )?(breakfast|lunch|dinner) habit(?: and (?:mark it (?:as )?done|check it off))?""")
+
+        internal fun requestedMealHabit(user: String) =
+            CREATE_MEAL.matchEntire(user.trim().trimEnd('.', '!').lowercase())?.groupValues?.get(1)
+
+        /** Catch a spoken refusal or setup question that skipped Meru entirely. */
+        internal fun mealCorrection(user: String, reply: String, answered: Boolean): String? {
+            val words = user.trim().trimEnd('.', '!').lowercase()
+            return when {
+                !answered && MEAL_REPORT.matches(words) ->
+                    "Use log for the reported meal now. Relay its answer and wait."
+                CREATE_MEAL.matches(words) && reply.trimEnd().endsWith('?') ->
+                    "Check find for that habit first. If already done, say so and stop. A check-off has no daily target."
+                else -> null
+            }
+        }
+
+        private val CONFIRM_LOG = Regex("""(?:yes|yeah|yep|okay|ok|sure|please do|do it|go ahead)(?:,? please)?""")
+        private val EXISTING_CHECK = Regex("""(?:no[,\s]+)?(?:just )?(?:mark|check|tick) (?:off )?(?:the )?(?:existing|current) (?:one|habit)(?: (?:as )?(?:done|off|complete))?""")
         /** The user's last words ask for this kind of change. */
         private val INTENT = mapOf(
             "undo" to Regex("\\b(undo|wrong|remove|delete|cancel|revert|take (it|that) back|not right|didn't|no)\\b"),

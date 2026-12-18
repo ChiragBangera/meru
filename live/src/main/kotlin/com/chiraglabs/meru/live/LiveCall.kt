@@ -94,15 +94,18 @@ internal class LiveCall(context: Context) {
         screen?.invoke(true)
         job = scope.launch {
             try {
+                val keys = async(Dispatchers.IO) {
+                    LiveKeys.read(prefs, "key") to LiveKeys.read(prefs, "tavily")
+                }
                 val port = if (settings.pretend) fake else {
                     val (real, why) = withContext(Dispatchers.IO) { LiveHost.findMeru(host) }
                     real ?: return@launch end(why)
                 }
-                val (key, tavily, instructions) = withContext(Dispatchers.IO) {
-                    Triple(LiveKeys.read(prefs, "key"), LiveKeys.read(prefs, "tavily"),
-                        Brain.instructions(settings.language, LocalDateTime.now(), ZoneId.systemDefault(), port) +
-                            (if (settings.pretend) "" else PhoneCalendar(host).brief().let { if (it.isEmpty()) "" else "\n$it" }))
+                val instructions = withContext(Dispatchers.IO) {
+                    Brain.instructions(settings.language, LocalDateTime.now(), ZoneId.systemDefault(), port) +
+                        (if (settings.pretend) "" else PhoneCalendar(host).brief().let { if (it.isEmpty()) "" else "\n$it" })
                 }
+                val (key, tavily) = keys.await()
                 if (key.isBlank()) return@launch end("Enter your Gemini key in Settings.")
                 val events = CallEvents(current)
                 lateinit var session: LiveSession
@@ -126,10 +129,11 @@ internal class LiveCall(context: Context) {
                     claimCheck = true, latinOnly = true, numberCheck = true,
                 )
                 socket = session
-                if (!typing && !openAudio()) return@launch end("Microphone unavailable. You can still type.")
+                // Handshake and local audio setup can overlap. Mic packets wait for setupComplete.
                 session.start()
+                if (!typing && !openAudio()) return@launch end("Microphone unavailable. You can still type.")
                 while (isActive && active) {
-                    delay(125)
+                    delay(50)
                     playing = audio?.speaking == true
                     if (!playing && goodbye) { end(); break }
                     if (quiet.expired(SystemClock.elapsedRealtime(), if (transmit) audio?.lastVoiceAt ?: 0L else 0L,
@@ -237,7 +241,7 @@ internal class LiveCall(context: Context) {
             try {
                 val result = withContext(Dispatchers.IO) {
                     synchronized(engine) {
-                        if (conversation.lastChange != target) null else engine.run("undo", JSONObject())
+                        if (conversation.lastChange != target) null else engine.undoFromReceipt()
                     }
                 }
                 if (result?.optBoolean("ok") == true) {
@@ -293,7 +297,7 @@ internal class LiveCall(context: Context) {
     }
 
     /** You are talking right now (heard in the last moment), for the widget's colour. */
-    fun hearingYou() = transmit && audio?.let { SystemClock.elapsedRealtime() - it.lastVoiceAt < 700 } == true
+    fun hearingYou() = transmit && audio?.let { SystemClock.elapsedRealtime() - it.lastVoiceAt < 220 } == true
 
     private fun openAudio(): Boolean {
         if (host.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
@@ -351,10 +355,10 @@ internal class LiveCall(context: Context) {
         old?.stop()
     }
 
-    private fun updateWidget() {
+    private fun updateWidget(refreshNow: Boolean = true) {
         if (!demo && !options.pretend) {
             val count = chat.saved.size
-            scope.launch(Dispatchers.IO) { runCatching { LiveWidget.updateCount(host.applicationContext, count) } }
+            scope.launch(Dispatchers.IO) { runCatching { LiveWidget.updateCount(host.applicationContext, count, refreshNow) } }
         }
     }
 
@@ -436,7 +440,7 @@ internal class LiveCall(context: Context) {
         socket?.stop()
         socket = null
         closeAudio()
-        if (ready) updateWidget()
+        if (ready) updateWidget(refreshNow = false)
         chat.end()
         chat.error = error
         screen?.invoke(false)

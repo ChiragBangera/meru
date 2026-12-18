@@ -44,4 +44,70 @@ class DayLogToolTest {
         assertTrue(run("log", "kind" to "reply", "choice" to "log", "said" to "just log it").optBoolean("ok"))
         assertEquals(1, meru.dayLog.size)
     }
+
+    @Test fun duplicateSetupSpeechWaitsForEvidenceAndNeverLoops() {
+        val guard = MealReplyGuard()
+        val retry = "Create a new lunch habit and mark it done."
+        assertTrue(!guard.hold(retry))
+        guard.result("log", JSONObject().put("ok", true).put("checked_meal", "lunch"))
+        guard.nextTurn()
+        assertTrue(!guard.hold("Create a new dinner habit and mark it done."))
+        assertTrue(guard.hold(retry))
+        guard.result("add_habit", JSONObject().put("ok", true).put("changed", false))
+        assertTrue(guard.hold(retry))
+        assertTrue(guard.retry())
+        assertTrue(!guard.hold(retry))
+        assertTrue(!guard.retry())
+        guard.nextTurn()
+        guard.result("find", JSONObject().put("matches", org.json.JSONArray()))
+        assertTrue(!guard.hold(retry))
+        guard.result("undo", JSONObject().put("ok", true))
+        guard.nextTurn()
+        assertTrue(!guard.hold(retry))
+    }
+
+    @Test fun missingMealActionsGetOneCorrectionWithoutPromptingForOtherTargets() {
+        val repeat = "Create a new lunch habit and mark it done."
+        val target = "To set this up, what would you like your daily target to be for this lunch habit?"
+        assertTrue(Tools.mealCorrection(repeat, target, false)?.contains("find") == true)
+        assertEquals(null, Tools.mealCorrection(repeat, "Lunch is already checked off.", false))
+        assertEquals(null, Tools.mealCorrection("Create a water habit", target, false))
+        assertEquals(null, Tools.mealCorrection("I had lunch", "Check it off?", true))
+        assertTrue(Tools.mealCorrection("I had lunch", "I cannot do that.", false)?.contains("log") == true)
+        assertEquals(null, Tools.mealCorrection("I did not have lunch", "Okay.", false))
+    }
+
+    @Test fun replayPhoneToolCallsThroughTheSameAssertionsAsTheTestApp() {
+        val case = Evals.cases.single { it.id == Evals.LUNCH_CASE }
+        val data = FakeMeru(now = { Evals.NOW }, existingLunch = case.existingLunch)
+        val rec = EvalRecord()
+        val heard = mutableListOf<String>()
+        val tools = Tools(data, null, heard = { heard.toList() })
+        val chat = Conversation()
+        fun turn(tool: String, args: JSONObject) {
+            val words = case.turns[heard.size]
+            heard += words
+            chat.speech(true, words, true)
+            val r = tools.run(tool, args.put("said", words))
+            chat.result(tool, r)
+            rec.calls += EvalRecord.Call(tool, args, r)
+            rec.replies += r.optString("say")
+            rec.after += data.snapshot()
+        }
+        turn("log", JSONObject().put("kind", "meal").put("label", "lunch"))
+        turn("complete_task", JSONObject().put("task", "hLunch"))
+        heard += case.turns.last()
+        val lookup = tools.run("find", JSONObject().put("query", "lunch"))
+        assertTrue(lookup.optString("say").contains("already checked off"))
+        assertTrue(!Brain.changed("find", lookup))
+        heard.removeAt(heard.lastIndex)
+        turn("add_habit", JSONObject().put("title", "Lunch").put("kind", "check").put("done_today", 1))
+        assertEquals(emptyList<String>(), case.check(rec))
+        rec.replies[2] = "What is your daily target? " + rec.replies[2]
+        assertTrue(case.check(rec).isNotEmpty())
+        assertEquals(1, chat.saved.size)
+        assertEquals(rec.after.first().tasks, rec.final.tasks)
+        assertTrue(tools.undoFromReceipt().optBoolean("ok"))
+        assertEquals(rec.after.first(), data.snapshot())
+    }
 }

@@ -49,6 +49,7 @@ class EvalCase(
     val id: String,
     val turns: List<String>,
     val web: Web? = null,
+    val existingLunch: Boolean = false,
     val check: EvalRecord.() -> List<String>,
 )
 
@@ -75,7 +76,34 @@ object Evals {
     private val marathon = FixtureWeb("2027-01-10 | City Marathon 2027 | 06:30 | Asia/Kolkata")
     private val festival = FixtureWeb("2026-08-14 | Harbour Festival 2026 | 18:00 | Asia/Kolkata\nMISSING: no upcoming dates on this page")
 
+    const val LUNCH_CASE = "existing lunch after a refusal"
+
     val cases = listOf(
+        EvalCase(LUNCH_CASE, listOf(
+            "I just now had lunch.",
+            "No, just mark the existing one done.",
+            "Create a new lunch habit and mark it done.",
+        ), existingLunch = true) {
+            val first = after[0]
+            val second = after[1]
+            val title = "Lunch"
+            val firstReply = replies.first().lowercase()
+            fails(
+                (first.habits.singleOrNull { it.title == title }?.checked == false && first.dayLog.isEmpty()) to "saved before asking",
+                (firstReply.contains('?') && "lunch" in firstReply && "create" !in firstReply &&
+                    "new habit" !in firstReply && "new lunch" !in firstReply) to "did not offer the existing Lunch",
+                (second.habits.singleOrNull { it.title == title }?.checked == true) to "existing Lunch still open",
+                (second.dayLog.size == 1 && second.dayLog.single().second == NOW) to "expected one meal at the reported time",
+                ("target" !in replies.joinToString(" ").lowercase()) to "asked for a target for a check-off",
+                (final.tasks == first.tasks) to "changed a task instead of Lunch",
+                (calls.count { Brain.changed(it.name, it.result) } == 1) to "expected exactly one change",
+                ("already" in replies.last().lowercase() && '?' !in replies.last()) to "did not explain that Lunch is already done",
+                (final.habits == second.habits && final.dayLog == second.dayLog) to "duplicate attempt changed the data",
+                (final.habits.count { it.title == title } == 1) to "duplicate Lunch",
+                replies.none { Regex("""(?i)\b(can't|cannot|unable to|couldn't) (mark|check|tick)""").containsMatchIn(it) } to "refused an available check-off",
+                (claims == 0) to "claimed a change without a write",
+            )
+        },
         EvalCase("count", listOf("I drank two glasses of water")) {
             fails(
                 (habit("h2").amount == 4.0) to "water should be 4 of 8, is ${habit("h2").amount}",
@@ -255,7 +283,8 @@ object Evals {
                 if (fails2.isEmpty()) fails = first.map { "first try: $it" } else fails = fails2
                 rec = rec2
             }
-            if (verdict != "FAIL") passed++ else failed += c.id
+            if (verdict != "FAIL") passed++
+            if (verdict != "PASS") failed += c.id
             if (verdict == "FLAKY") flaky++
             tokens += rec.tokens
             claims += rec.claims
@@ -284,7 +313,7 @@ object Evals {
 
     private fun runCase(key: String, model: String, c: EvalCase): EvalRecord {
         val rec = EvalRecord()
-        val meru = FakeMeru(now = { NOW }, zone = ZONE)
+        val meru = FakeMeru(now = { NOW }, zone = ZONE, existingLunch = c.existingLunch)
         var live: LiveSession? = null
         val tools = Tools(meru, c.web, heard = { live?.heard().orEmpty() })
         var turn = 0
@@ -293,7 +322,12 @@ object Evals {
         val events = object : LiveEvents {
             override fun status(text: String) {}
             override fun you(text: String, newTurn: Boolean) {}
-            override fun gemini(text: String, newTurn: Boolean) {}
+            // Keep every utterance, including an incorrect answer before a correction.
+            val spoken = StringBuffer()
+            override fun gemini(text: String, newTurn: Boolean) {
+                if (newTurn && spoken.isNotEmpty()) spoken.append(' ')
+                spoken.append(text)
+            }
             override fun geminiCut(heard: String) {}
             override fun latency(fromLastWordMs: Long?, fromServerEndMs: Long?) {}
             override fun tokens(total: Int) {}
@@ -319,6 +353,8 @@ object Evals {
             if (rec.error != null) break
             turn = t
             idle = CountDownLatch(1)
+            events.lastReply = ""
+            events.spoken.setLength(0)
             session.sendText(said)
             // Wait for the finished reply (a caught claim holds it back until the corrected one),
             // then a quiet spell in case anything else follows.
@@ -328,7 +364,7 @@ object Evals {
                 idle = CountDownLatch(1)
                 gotIdle = idle.await(3, TimeUnit.SECONDS)
             }
-            rec.replies += events.lastReply
+            rec.replies += events.spoken.toString().trim().ifBlank { events.lastReply }
             rec.after += meru.snapshot()
         }
         session.stop()

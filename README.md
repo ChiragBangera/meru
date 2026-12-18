@@ -67,8 +67,15 @@ Android 12 (API 31) and later.
 
 ```sh
 ./gradlew :app:assembleDebug       # the dev app (".dev" id), installs beside a Play copy
-./gradlew :app:testDebugUnitTest   # unit, Robolectric and Room migration tests
+./gradlew :app:testDebugUnitTest :live:testDebugUnitTest   # app, Room, voice and widget tests
 ```
+
+Publishing a release APK or bundle to Play runs both offline test suites. They replay
+the Lunch conversation through the real database and the voice tools. For a live
+model check before release, use **Test lunch** in the debug Live diagnostics.
+It uses a fresh sample habit, typed turns and the configured Gemini key. Check the
+saved state and replies in the eval report. A retry marked FLAKY needs inspection.
+Separately check microphone timing and widget animation on a phone.
 
 A release build needs your own signing key: put `keyAlias`, `keyPassword` and
 `storePassword` in `keystore.properties` and the key at

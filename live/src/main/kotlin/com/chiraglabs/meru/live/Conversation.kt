@@ -49,13 +49,14 @@ internal class Conversation {
 
     fun result(name: String, result: JSONObject) {
         if (name == "add_events") reminderChoice = result.optBoolean("needs_answer")
-        if (name == "log" || name == "check_habit") {
+        val action = result.optString("resolved_as", name)
+        if (action in setOf("log", "check_habit", "add_habit")) {
             logQuestion = result.optString("say").takeIf { result.optBoolean("needs_answer") && it.isNotBlank() }
             logQuestion?.let { caption = it }
         }
         if (!Brain.changed(name, result)) return
         val text = result.optString("say").trim()
-        if (name == "undo") {
+        if (action == "undo") {
             val i = lastChange
             if (i >= 0) turns[i] = turns[i].copy(undone = true)
             receiptVisible = false
@@ -72,7 +73,7 @@ internal class Conversation {
 
     fun finishReply(reply: String) {
         question = logQuestion != null || reminderChoice || reply.trimEnd().endsWith('?') || reply.trimEnd().endsWith('？')
-        if (reply.isNotBlank()) caption = reply else logQuestion?.let { caption = it }
+        caption = logQuestion ?: reply.ifBlank { caption }
         phase = if (question) Phase.Asking else Phase.Listening
     }
 
