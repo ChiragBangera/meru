@@ -31,4 +31,12 @@ class UpdaterTest {
     @Test fun noApkMeansNothingToUpdate() {
         assertNull(Updater.pick(JSONArray("""[{"html_url":"a","assets":[${asset("app-release.aab")}]}]""")))
     }
+
+    @Test fun automaticChecksWaitTwelveHoursEvenInAFreshProcess() {
+        val now = 1_800_000_000_000L
+        assertTrue(Updater.dueForCheck(0L, now))
+        assertFalse(Updater.dueForCheck(now - 60_000L, now))
+        assertFalse(Updater.dueForCheck(now - 12 * 60 * 60 * 1000L + 1, now))
+        assertTrue(Updater.dueForCheck(now - 12 * 60 * 60 * 1000L, now))
+    }
 }

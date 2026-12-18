@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.os.SystemClock
 import kotlinx.coroutines.*
 
 /**
@@ -76,18 +77,29 @@ class LiveService : Service() {
             // or holding the lock that publishes the current widget.
             if (call.active && call.phase == Phase.Connecting) launch(Dispatchers.Default) {
                 if (LiveWidget.pinned(this@LiveService)) {
-                    for (next in listOf(WidgetLook.Listening, WidgetLook.Hearing, WidgetLook.Asking)) {
+                    // Listening is needed next, then Hearing, so leave those two in the two-look cache.
+                    for (next in listOf(WidgetLook.Asking, WidgetLook.Hearing, WidgetLook.Listening)) {
                         ensureActive()
                         LiveWidget.frames(next)
                     }
                 }
             }
             var shown: WidgetLook? = null
+            var shownCompleted = call.chat.completed
+            var savedUntil = 0L
             while (isActive && call.active) {
-                val look = WidgetLook.of(call)
+                val now = SystemClock.elapsedRealtime()
+                val completed = call.chat.completed
+                if (completed != shownCompleted) {
+                    shownCompleted = completed
+                    savedUntil = now + 2000
+                    shown = null
+                }
+                val look = if (now < savedUntil) WidgetLook.Saved else WidgetLook.of(call)
                 if (look != shown) {
                     shown = look
                     val saved = call.chat.saved.size
+                    TestLog.d("widget ${look.name} saved=$saved")
                     getSystemService(NotificationManager::class.java).notify(ID, notification(call, look))
                     withContext(Dispatchers.Default) { LiveWidget.show(this@LiveService, look, saved) }
                 }

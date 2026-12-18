@@ -102,7 +102,7 @@ internal class LiveCall(context: Context) {
                     real ?: return@launch end(why)
                 }
                 val instructions = withContext(Dispatchers.IO) {
-                    Brain.instructions(settings.language, LocalDateTime.now(), ZoneId.systemDefault(), port) +
+                    Brain.instructions(settings.language, LocalDateTime.now(), ZoneId.systemDefault(), port, talkBack = settings.talkBack) +
                         (if (settings.pretend) "" else PhoneCalendar(host).brief().let { if (it.isEmpty()) "" else "\n$it" })
                 }
                 val (key, tavily) = keys.await()
@@ -114,7 +114,9 @@ internal class LiveCall(context: Context) {
                 val engine = Tools(port, WebSearch(key, tavily), note = events::progress, heard = { session.heard() }, calendar = calendar)
                 tools = engine
                 session = LiveSession(
-                    key, settings.model, settings.voice, instructions, Brain.tools(real = !settings.pretend, report = settings.pretend || "report" in port.actions), false,
+                    key, settings.model, settings.voice, instructions,
+                    Brain.tools(real = !settings.pretend, report = settings.pretend || "report" in port.actions,
+                        actions = if (settings.pretend) emptySet() else port.actions), false,
                     { name, args ->
                         synchronized(engine) {
                             if (generation != current) JSONObject().put("error", "session ended")
@@ -127,6 +129,7 @@ internal class LiveCall(context: Context) {
                     { if (current == generation) audio else null }, events, settings.waitMs,
                     isWrite = Brain::changed,
                     claimCheck = true, latinOnly = true, numberCheck = true,
+                    talkBack = settings.talkBack,
                 )
                 socket = session
                 // Handshake and local audio setup can overlap. Mic packets wait for setupComplete.
@@ -195,7 +198,9 @@ internal class LiveCall(context: Context) {
             chat.phase = Phase.Working
             chat.caption = "Checking what was saved…"
         }
-        override fun idle(reply: String) = post {
+        override fun idle(reply: String) = post { finishReply(reply) }
+        override fun silentSaved() = post { finishReply("") }
+        private fun finishReply(reply: String) {
             sending = false
             chat.finishReply(reply)
             // "Bye", or "good night" (they're going to sleep): end once the reply has been heard.

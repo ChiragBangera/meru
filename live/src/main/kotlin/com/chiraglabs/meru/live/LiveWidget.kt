@@ -15,15 +15,22 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.util.SizeF
 import android.widget.RemoteViews
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
-import kotlin.math.sin
 
 /** What the widget shows: the ring's mood and the words under it. */
-internal enum class WidgetLook(val phase: Phase) {
-    Idle(Phase.Ready), Connecting(Phase.Connecting), Listening(Phase.Listening),
-    Hearing(Phase.Listening), Working(Phase.Working), Speaking(Phase.Speaking),
-    Asking(Phase.Asking), Muted(Phase.Muted), Done(Phase.Done);
+internal enum class WidgetLook(val phase: Phase, val level: Float, val cream: Boolean) {
+    Idle(Phase.Ready, 0f, false),
+    Connecting(Phase.Connecting, 0f, false),
+    Listening(Phase.Listening, 0f, false),
+    /** You are talking: the ring turns cream and swells, as in the app. */
+    Hearing(Phase.Listening, .8f, true),
+    Working(Phase.Working, 0f, false),
+    Speaking(Phase.Speaking, 0f, false),
+    Asking(Phase.Asking, 0f, false),
+    Muted(Phase.Muted, 0f, false),
+    Done(Phase.Done, 0f, false),
+    /** A change just landed in a live session: a brief green ring and Done. */
+    Saved(Phase.Done, 0f, false);
 
     fun label(saved: Int) = when (this) {
         Idle -> "Talk to Meru"
@@ -34,6 +41,7 @@ internal enum class WidgetLook(val phase: Phase) {
         Speaking -> "Meru is speaking"
         Asking -> "Your turn"
         Muted -> "Mic off"
+        Saved -> "Done"
         Done -> when (saved) { 0 -> "Session ended"; 1 -> "1 change saved"; else -> "$saved changes saved" }
     }
 
@@ -61,72 +69,74 @@ class LiveWidget : AppWidgetProvider() {
     companion object {
         const val TALK = "com.chiraglabs.meru.live.TALK"
         const val TYPE = "com.chiraglabs.meru.live.TYPE"
-        private const val SIDE = 160
-        private const val FRAMES = 12
+        /**
+         * 48 frames at 30 fps keep the ring's motion smooth without a visible step between
+         * frames. 158 px frames stay inside the ~4.9 MB launcher budget for one look, and stay
+         * soft like the ring's glow; the ring has no small text to lose.
+         */
+        private const val SIDE = 158
+        private const val FRAMES = 48
 
-        // Six loops and three stills together stay below 8 MB. Keep them across turns.
-        private val drawn = ConcurrentHashMap<WidgetLook, List<Bitmap>>()
+        /** Two looks kept drawn (resting and the current one); each is about 4.8 MB. */
+        private val drawn = object : LinkedHashMap<WidgetLook, List<Bitmap>>(8, .75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<WidgetLook, List<Bitmap>>) = size > 2
+        }
 
         fun updateCount(context: Context, count: Int, refreshNow: Boolean) {
             context.getSharedPreferences("meru_live", 0).edit().putInt("widget_count", count).apply()
             if (refreshNow) refresh(context)
         }
 
+        /** Redraw at rest (after setup changes, a finished session, or the launcher asking). */
         fun refresh(context: Context) = show(context, WidgetLook.Idle, -1)
 
-        // Rasterize the expensive filaments once per state. Only transform that bitmap and
-        // paint the voice indicator for each frame. A whole loop costs 1.23 MB in RemoteViews.
-        internal fun frames(look: WidgetLook): List<Bitmap> = drawn.computeIfAbsent(look) {
-            fun bitmap() = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888)
-            val base = bitmap()
-            RingRenderer().draw(Canvas(base), SIDE.toFloat(), look.phase, 0f, 0f)
-            if (look in setOf(WidgetLook.Idle, WidgetLook.Done, WidgetLook.Muted)) return@computeIfAbsent listOf(base.asShared())
+        /**
+         * One seamless loop of the ring, one ring in every frame. The renderer snaps its
+         * time-dependent waves to whole cycles per loop, so the last frame runs straight into
+         * the first, never rewinding or cross-fading two rings (18 Dec 2026).
+         */
+        internal fun frames(look: WidgetLook): List<Bitmap> {
+            // Done and Saved are the same green ring; Saved just carries the brief "Done" label.
+            val source = if (look == WidgetLook.Saved) WidgetLook.Done else look
+            synchronized(drawn) { drawn[source] }?.let { return it }
+            val loop = drawLoop(source)
+            return synchronized(drawn) { drawn.getOrPut(source) { loop } }
+        }
 
-            val hearing = look == WidgetLook.Hearing
-            val mic = hearing || look == WidgetLook.Listening || look == WidgetLook.Asking
-            val ring = Paint(Paint.FILTER_BITMAP_FLAG).apply {
-                if (hearing) colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(.22f) })
+        private fun drawLoop(look: WidgetLook): List<Bitmap> {
+            val ring = RingRenderer()
+            val cream = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(.22f) })
             }
-            val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = when (look) {
-                    WidgetLook.Asking -> 0xffedbcff.toInt()
-                    WidgetLook.Hearing -> 0xfffff8ea.toInt()
-                    else -> 0xffffc779.toInt()
-                }
-            }
-            val mid = SIDE / 2f
-            List(FRAMES) { k ->
-                val t = (2 * PI * k / FRAMES).toFloat()
-                val frame = bitmap()
-                val c = Canvas(frame)
-                c.translate(mid, mid)
-                c.save()
-                val scale = when (look) {
-                    WidgetLook.Hearing -> 1.09f + .055f * sin(2 * t)
-                    WidgetLook.Speaking -> 1f + .08f * sin(2 * t)
-                    else -> 1f + .035f * sin(t)
-                }
-                c.scale(scale, scale)
-                c.rotate(if (mic) 10f * sin(t) else k * 360f / FRAMES)
-                c.drawBitmap(base, -mid, -mid, ring)
-                c.restore()
-                if (mic) {
-                    // Offset the five bars so they never rise in unison. This is a listening
-                    // cue. Only the brighter, larger Hearing state depends on detected speech.
-                    for (i in -2..2) {
-                        val wave = .5f + .32f * sin(2*t + i*1.7f) + .18f * sin(3*t - i*.9f)
-                        val half = 3f + wave * (if (hearing) 18f else 12f)
-                        val x = i * 7f
-                        c.drawRoundRect(x-2.3f, -half, x+2.3f, half, 2.3f, 2.3f, ink)
+            val scratch = if (look.cream) Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888) else null
+            return List(FRAMES) { k ->
+                val angle = (2 * PI * k / FRAMES).toFloat()
+                val frame = if (scratch == null) {
+                    Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888).also {
+                        ring.drawLoop(Canvas(it), SIDE.toFloat(), look.phase, look.level, angle)
+                    }
+                } else {
+                    scratch.eraseColor(0)
+                    ring.drawLoop(Canvas(scratch), SIDE.toFloat(), look.phase, look.level, angle)
+                    Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888).also {
+                        Canvas(it).drawBitmap(scratch, 0f, 0f, cream)
                     }
                 }
-                // Keep immutable shared memory so repeat updates need no pixel copy over Binder.
                 frame.asShared()
             }
         }
 
         internal fun pinned(context: Context) = AppWidgetManager.getInstance(context)
             .getAppWidgetIds(ComponentName(context, LiveWidget::class.java)).isNotEmpty()
+
+        /** Idle uses its own slower, still smooth flip (50 ms instead of 33 ms): clearly at rest, not listening. */
+        internal fun idleLayout(base: Int) = when (base) {
+            R.layout.widget_compact -> R.layout.widget_idle_compact
+            R.layout.widget_square -> R.layout.widget_idle_square
+            R.layout.widget_wide -> R.layout.widget_idle_wide
+            R.layout.widget_large -> R.layout.widget_idle_large
+            else -> base
+        }
 
         @Synchronized
         internal fun show(context: Context, look: WidgetLook, saved: Int) {
@@ -147,13 +157,20 @@ class LiveWidget : AppWidgetProvider() {
             val loop = frames(look)
             val resting = look == WidgetLook.Idle
             val ended = look == WidgetLook.Done
-            fun layout(resource: Int, animate: Boolean) = RemoteViews(context.packageName, resource).apply {
+            val savedNow = look == WidgetLook.Saved
+            fun layout(resource: Int, animate: Boolean) = RemoteViews(
+                context.packageName, if (resting) idleLayout(resource) else resource,
+            ).apply {
                 removeAllViews(R.id.ring)
                 (if (animate) loop else loop.take(1)).forEach { picture ->
                     addView(R.id.ring, RemoteViews(context.packageName, R.layout.widget_frame).apply { setImageViewBitmap(R.id.frame, picture) })
                 }
                 setOnClickPendingIntent(R.id.talk, tap)
-                setContentDescription(R.id.talk, if (resting || ended) context.getString(R.string.talk) else "${look.label(count)}. Tap to end.")
+                setContentDescription(R.id.talk, when {
+                    resting || ended -> context.getString(R.string.talk)
+                    savedNow -> "Done. Tap to end."
+                    else -> "${look.label(count)}. Tap to end."
+                })
                 when (resource) {
                     R.layout.widget_large -> {
                         setTextViewText(R.id.label, if (resting || ended) context.getString(R.string.talk) else "Tap to end")

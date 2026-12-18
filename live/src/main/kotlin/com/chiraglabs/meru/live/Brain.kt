@@ -2,6 +2,7 @@ package com.chiraglabs.meru.live
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -23,32 +24,48 @@ interface Web {
 object Brain {
     /** Actions that change Meru. A reply that claims a change with none of these is caught. */
     val WRITES = setOf(
-        "check_habit", "add_count", "log_minutes", "tick_step", "add_habit", "update_habit", "start_timer", "stop_timer",
-        "add_task", "update_task", "complete_task", "tick_checklist_item", "add_events", "update_event", "undo",
-        "log",
+        "check_habit", "add_count", "log_minutes", "tick_step", "add_habit", "update_habit",
+        "start_timer", "stop_timer", "pause_timer", "resume_timer", "pause_habit", "resume_habit", "delete_habit",
+        "add_task", "update_task", "complete_task", "tick_checklist_item", "delete_task",
+        "add_events", "update_event", "undo", "log",
     )
 
     fun changed(name: String, result: JSONObject) = name in WRITES && result.optBoolean("ok") &&
         result.optBoolean("changed", true) && !result.optString("say").contains("nothing changed", true)
 
-    fun instructions(language: String, now: LocalDateTime, zone: ZoneId, meru: MeruPort): String = """
+    fun instructions(language: String, now: LocalDateTime, zone: ZoneId, meru: MeruPort, talkBack: Boolean = true): String = """
         You're Meru, a habit and task assistant.${if (meru is FakeMeru) " Treat pretend data as real." else ""}
         Reply only in $language. If unclear, incomplete or another language, ask for clarification in $language.
         Be warm and brief. Never read ids. Wait through pauses. Ask one question at a time.
 
-        - Use ids below. Look up only as needed. Pass users' own words as said.
-        - Relay say. Claim changes only after a saved result. No promises. Follow errors and needs_answer, then WAIT.
-        - Use log for meals even with habits. Never guess food or meal. Use log kind reply for answers, never complete_task.
+        How to act:
+        - Resolve first. The summary below is only the session start; call find for anything added or changed this session,
+          not listed or unclear, and use its id. Never say Meru doesn't have something without find.
+          If several match, ask which one. Never guess or substitute a different item.
+        - Change only what the user asked. Pass their own words as said. Relay say. Claim changes only after a saved result.
+          No promises. Follow errors and needs_answer, then WAIT. Use undo to reverse the last change.
+        - Tasks: add_task, update_task (fields, stage, checklist, tags; clear_due/clear_notes), complete_task,
+          tick_checklist_item, delete_task.
+        - Habits: check_habit, add_count (negative corrects), log_minutes, tick_step; timers for time habits:
+          start_timer, stop_timer (logs itself), pause_timer, resume_timer. add_habit and update_habit (fields, how_often,
+          when, remind_at, add/remove steps), pause_habit, resume_habit, delete_habit (archive; forever only if they said so).
+          Steps belong to check habits. Before adding a habit use find. Checks need no target.
+          If frequency, plan or reminder wasn't given, add with defaults (every day, a nudge); don't ask for them first.
+        - Use log for meals even with habits; for a plain meal report call log at once, with no comment or question first.
+          Never guess food or meal. Use log kind reply for answers, never complete_task.
           Keep stated times and food. Remember only explicit choices. Use correct for edits, convert for logs to habits.
-        - A bare no cancels. Use undo to reverse a change. For “always do that” use log kind reply.
-        - Act on requests. Ask before your ideas. Never substitute. Before adding habits use find. No targets for checks.
-        - Start/stop: start_timer/stop_timer (logs itself). Amount: add_count or log_minutes. Done: check_habit or tick_step.
-          Reminders are tasks, not calendar events. Reminder time isn't start time. Ask when to remind for untimed events.
-        - History: report measure log for a day's activity, meals for food. State range, use only returned numbers. Resolve times from now below.
+          A note ("note that…", "remember…") uses log kind note, never add_events.
+        - A bare no cancels. For “always do that” use log kind reply.
+        - Act on requests. Ask before your ideas. Never substitute.
+        - Reminders are tasks, not calendar events. Reminder time isn't start time. Ask when to remind for untimed events.
+        - History: report (measure log for a day's activity, meals for food). State range, use only returned numbers.
+          Resolve times from now below.
         - Search for changing facts, announcing it first. Include month/year and need. Add dated results via add_events,
           from_list and pick. Missing starts after lookup: ask before adding without times.
 
+        ${if (talkBack) "Talk back on: after a change that needs no answer, say nothing—no confirmation, no question, no extra remark. Speak only to answer a question or ask one." else ""}
         Now: ${now.format(DateTimeFormatter.ofPattern("EEE d MMM yyyy, HH:mm", Locale.ENGLISH))} ($zone).
+        Today is ${now.format(DateTimeFormatter.ISO_LOCAL_DATE)}; tomorrow is ${now.plusDays(1).format(DateTimeFormatter.ISO_LOCAL_DATE)}.
         ${meru.brief()}
     """.trimIndent()
 
@@ -56,8 +73,11 @@ object Brain {
      * The actions. [real]: a session on the user's own Meru, where events are Meru tasks or
      * phone-calendar entries, so there's no event store to change: update_event is left out
      * (it would only ever answer "use update_task"), which keeps every turn smaller.
+     * [actions]: what the connected Meru answers. Empty means all (pretend Meru and tests);
+     * when given, actions added after voice version 2 are offered only if that Meru has them.
      */
-    fun tools(real: Boolean = false, report: Boolean = true): JSONArray {
+    fun tools(real: Boolean = false, report: Boolean = true, actions: Set<String> = emptySet()): JSONArray {
+        fun has(action: String) = actions.isEmpty() || action in actions
         fun fn(name: String, desc: String, props: JSONObject = JSONObject(), required: List<String> = emptyList()) = JSONObject()
             .put("name", name).put("description", desc)
             .put("parameters", JSONObject().put("type", "OBJECT").put("properties", props).put("required", JSONArray(required)))
@@ -68,9 +88,11 @@ object Brain {
         val habit = str("Habit id")
         val task = str("Task id")
         val said = str("The user's own words")
-        val off = bool("false to undo it")
+        val off = bool("false to undo or untick it; leave out to mark done (check off = true)")
+        val whenDesc = str("HH:MM, after <moment or habit>, before <moment>, or anytime")
         val remindAt = str("Untimed event: HH:MM on the day, or none, as the user chose")
         val remindBefore = num("Minutes before; 0 = at the time")
+        val howOften = str("every day, weekdays, weekends, days like Mon,Wed, N times a week/month, every N days")
         return JSONArray()
             .put(fn("get_today", "Full detail of today."))
             .apply {
@@ -83,52 +105,72 @@ object Brain {
                     listOf("measure", "range")))
                 else put(fn("get_stats", "How habits went, as Meru's Effort page shows it.", JSONObject().put("span", str("week, month or year")).put("habit", str("Habit id, for one"))))
             }
-            .put(fn("find", "Find by words.", JSONObject().put("query", str("Words")), listOf("query")))
-            .put(fn("check_habit", "Habit done today.", JSONObject().put("habit", habit).put("said", said).put("done", off).put("at", str("HH:MM")), listOf("habit", "said")))
-            .put(fn("add_count", "Add to a count habit; negative corrects.", JSONObject().put("habit", habit).put("said", said).put("amount", num("How many")), listOf("habit", "said", "amount")))
-            .put(fn("log_minutes", "Log minutes done.", JSONObject().put("habit", habit).put("said", said).put("minutes", num("Minutes")), listOf("habit", "said", "minutes")))
-            .put(fn("tick_step", "Tick a habit's step.", JSONObject().put("habit", habit).put("said", said).put("step", str("Number or words")).put("done", off), listOf("habit", "said", "step")))
+            .put(fn("find", "Find habits, tasks or events by words.", JSONObject().put("query", str("Words")), listOf("query")))
+            .put(fn("check_habit", "Mark a habit done or not done today.", JSONObject().put("habit", habit).put("said", said).put("done", off).put("at", str("HH:MM if they said when")), listOf("habit", "said")))
+            .put(fn("add_count", "Add to a count habit; negative corrects.", JSONObject().put("habit", habit).put("said", said).put("amount", num("How many")).put("at", str("HH:MM if they said when")), listOf("habit", "said", "amount")))
+            .put(fn("log_minutes", "Log minutes done on a time habit.", JSONObject().put("habit", habit).put("said", said).put("minutes", num("Minutes")).put("at", str("HH:MM if they said when")), listOf("habit", "said", "minutes")))
+            .put(fn("tick_step", "Tick or untick a habit's step.", JSONObject().put("habit", habit).put("said", said).put("step", str("Number or words")).put("done", off), listOf("habit", "said", "step")))
             .put(
                 fn(
                     "add_habit", "Only if find has no match. Checks need no target.",
-                    JSONObject().put("title", str("Name")).put("kind", str("check, count or minutes")).put("target", num("Counts or minutes only"))
-                        .put("unit", str("What a count counts")).put("how_often", str("In words; default every day"))
-                        .put("steps", strs("Optional steps")).put("done_today", num("Already done today"))
+                    JSONObject().put("title", str("Name")).put("kind", str("check, count, minutes or total (running count, no goal)"))
+                        .put("target", num("Counts or minutes only")).put("unit", str("What a count counts")).put("how_often", howOften)
+                        .put("when", whenDesc).put("remind_at", str("HH:MM or none; defaults to the plan's time or 9:00"))
+                        .put("steps", strs("Optional steps (check habits only)")).put("done_today", num("Already done today"))
                         .put("not_a_step", bool("Only if the user wants it apart from a step of that name")),
                     listOf("title", "kind"),
                 ),
             )
             .put(
                 fn(
-                    "update_habit", "Change a habit.",
-                    JSONObject().put("habit", habit).put("title", str("New name")).put("target", num("Daily target"))
-                        .put("unit", str("Unit")).put("how_often", str("In words")).put("add_steps", strs("Steps")),
+                    "update_habit", "Change a habit's fields, schedule, plan, reminder or steps.",
+                    JSONObject().put("habit", habit).put("said", said).put("title", str("New name")).put("target", num("Daily target"))
+                        .put("unit", str("Unit")).put("how_often", howOften).put("when", whenDesc)
+                        .put("remind_at", str("HH:MM or none")).put("add_steps", strs("Steps to add"))
+                        .put("remove_steps", strs("Steps to remove by words or number")),
                     listOf("habit"),
                 ),
             )
-            .put(fn("start_timer", "Start the focus timer.", JSONObject().put("for", str("Habit or task id")).put("said", said).put("minutes", num("Planned minutes, if said")), listOf("for", "said")))
-            .put(fn("stop_timer", "Stop the timer; it logs the time itself.", JSONObject().put("minutes", num("Only if they say how long"))))
+            .apply {
+                if (has("pause_habit")) put(fn("pause_habit", "Pause a habit (leaves Today; streak safe).",
+                    JSONObject().put("habit", habit).put("said", said).put("until", str("YYYY-MM-DD it comes back, or empty until resumed")), listOf("habit")))
+                if (has("resume_habit")) put(fn("resume_habit", "Resume a paused habit.", JSONObject().put("habit", habit).put("said", said), listOf("habit")))
+                if (has("delete_habit")) put(fn("delete_habit", "Archive a habit; forever=true deletes its whole history (only if they said forever/permanently).",
+                    JSONObject().put("habit", habit).put("said", said).put("forever", bool("true only when the user said forever or permanently")), listOf("habit")))
+            }
+            .apply {
+                if (has("start_timer") && has("stop_timer")) {
+                    put(fn("start_timer", "Start the focus timer for a time habit.", JSONObject().put("for", str("Time habit id")).put("said", said).put("minutes", num("Planned minutes, if said")), listOf("for", "said")))
+                    put(fn("stop_timer", "Stop the timer; it logs the time itself.", JSONObject().put("minutes", num("Only if they say how long"))))
+                }
+                if (has("pause_timer")) put(fn("pause_timer", "Pause the running focus timer."))
+                if (has("resume_timer")) put(fn("resume_timer", "Resume the paused focus timer."))
+            }
             .put(
                 fn(
                     "add_task", "New task.",
                     JSONObject().put("title", str("Short title")).put("due_date", str("YYYY-MM-DD")).put("due_time", str("HH:MM"))
-                        .put("priority", str("high, medium or low")).put("checklist", strs("Items inside it"))
-                        .put("repeat", str("In words")).put("notes", str("Note")).put("remind_before", remindBefore),
+                        .put("priority", str("high, medium or low")).put("stage", str("Stage name, e.g. Doing"))
+                        .put("checklist", strs("Items inside it")).put("repeat", str("In words")).put("notes", str("Note"))
+                        .put("remind_before", remindBefore).put("tags", strs("Tag names")),
                     listOf("title"),
                 ),
             )
             .put(
                 fn(
                     "update_task", "Change a task.",
-                    JSONObject().put("task", task).put("title", str("Title")).put("due_date", str("YYYY-MM-DD")).put("due_time", str("HH:MM"))
-                        .put("priority", str("high, medium or low")).put("stage", str("next, doing, waiting or done"))
-                        .put("repeat", str("In words, or none")).put("notes", str("Note")).put("add_checklist", strs("Items"))
-                        .put("remind_before", remindBefore),
+                    JSONObject().put("task", task).put("said", said).put("title", str("Title")).put("due_date", str("YYYY-MM-DD")).put("due_time", str("HH:MM"))
+                        .put("clear_due", bool("true to remove the due date")).put("priority", str("high, medium or low"))
+                        .put("stage", str("Stage: next, doing, waiting, done or custom; done completes, another reopens")).put("repeat", str("In words, or none"))
+                        .put("notes", str("Note")).put("clear_notes", bool("true to empty the note"))
+                        .put("add_checklist", strs("Items to add")).put("remove_checklist", strs("Items to remove by words or number"))
+                        .put("remind_before", remindBefore).put("add_tags", strs("Tag names")).put("remove_tags", strs("Tag names")),
                     listOf("task"),
                 ),
             )
             .put(fn("complete_task", "Task done.", JSONObject().put("task", task).put("said", said), listOf("task", "said")))
-            .put(fn("tick_checklist_item", "Tick a checklist item.", JSONObject().put("task", task).put("said", said).put("item", str("Number or words")).put("done", off), listOf("task", "said", "item")))
+            .put(fn("tick_checklist_item", "Tick or untick a checklist item.", JSONObject().put("task", task).put("said", said).put("item", str("Number or words")).put("done", off), listOf("task", "said", "item")))
+            .apply { if (has("delete_task")) put(fn("delete_task", "Delete a task (undoable).", JSONObject().put("task", task).put("said", said), listOf("task"))) }
             .put(
                 fn(
                     "add_events", "Add events: from_list for looked-up ones; events only for up to 3 the user told you.",
@@ -213,6 +255,10 @@ class Tools(
 
     // Preserve the question across lookups. Meru still checks expiry, eligibility and identity.
     private var awaitingLogAnswer = false
+    /** The app asked when to remind about an untimed event: the user's short reply is its answer. */
+    private var awaitingEventAnswer = false
+    /** The user's words when the app asked where events go, so their short answer counts as consent. */
+    private var whereAskedFor: String? = null
 
     /** Every action, after the checks that keep changes the user's own. */
     fun run(name: String, args: JSONObject): JSONObject {
@@ -234,6 +280,8 @@ class Tools(
         if (name in Brain.WRITES) {
             val action = result.optString("resolved_as", name)
             awaitingLogAnswer = action in setOf("log", "check_habit", "add_habit") && result.optBoolean("needs_answer")
+            awaitingEventAnswer = name == "add_events" && result.optBoolean("needs_answer") && result.optString("ask") != "where"
+            if (name != "add_events") whereAskedFor = null
         }
         return result
     }
@@ -251,6 +299,9 @@ class Tools(
                 meal != null -> JSONObject().put("kind", "meal").put("label", meal)
                 awaitingLogAnswer && EXISTING_CHECK.matches(words) ->
                     JSONObject().put("kind", "reply").put("choice", "check")
+                // "Always just log it" answers the question even if the model sent kind=meal (not reply).
+                awaitingLogAnswer && LOG_ONLY_REPLY.matches(words) ->
+                    JSONObject().put("kind", "reply").put("choice", "log")
                 // Keep the id check on explicit check_habit calls. A task call cannot
                 // legitimately confirm a meal, even if the model supplied a real task id.
                 awaitingLogAnswer && name != "check_habit" && CONFIRM_LOG.matches(words) ->
@@ -262,15 +313,55 @@ class Tools(
                 fromUser("log", normalized)?.let { return it }
                 return dispatch("log", normalized).also { if (name != "log") it.put("resolved_as", "log") }
             }
-            if (words in setOf("no", "nope", "no thanks", "cancel", "never mind")) {
+            // An answer to an open event question ("no reminder", "nine am") is not a cancellation of a meal question.
+            if (awaitingEventAnswer && name == "add_events" && words in setOf("cancel", "never mind")) {
+                awaitingEventAnswer = false
+                return JSONObject().put("ok", true).put("say", "Cancelled. Nothing added.").put("changed", false)
+            }
+            if (words in setOf("no", "nope", "no thanks", "cancel", "never mind") && !(awaitingEventAnswer && name == "add_events")) {
                 return dispatch("log", JSONObject().put("kind", "reply").put("choice", "cancel"))
             }
             if (name != "log" && Regex("""^no[,\s]+(?:just|only) (?:log|save|record)\b""").containsMatchIn(words)) {
                 return route("log", JSONObject().put("kind", "reply").put("choice", "log").put("said", words)).put("resolved_as", "log")
             }
         }
+        // "Create a habit called Journaling" means a separate habit even if Journal is a step of another.
+        if (name == "add_habit" && !args.optBoolean("not_a_step", false) &&
+            Regex("""\b(new habit|habit called|habit named|create a habit|add a habit|make a habit)\b""")
+                .containsMatchIn(heard().lastOrNull().orEmpty().lowercase())) {
+            args.put("not_a_step", true)
+        }
+        // The model can be a day off on "tomorrow" near midnight (UTC vs the phone's date): fix the day it meant.
+        if (name in setOf("add_task", "update_task", "add_events")) {
+            relativeDay(heard().lastOrNull().orEmpty())?.let { day ->
+                when (name) {
+                    "add_task", "update_task" -> args.put("due_date", day.toString())
+                    "add_events" -> if (args.optString("from_list").isBlank()) {
+                        val events = args.optJSONArray("events")
+                        if (events != null) for (i in 0 until events.length()) {
+                            val e = events.optJSONObject(i) ?: continue
+                            val date = e.optString("date")
+                            if (events.length() == 1 || date.isBlank() || date == desk.currentDate().toString()) {
+                                e.put("date", day.toString())
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if (name in Brain.WRITES) fromUser(name, args)?.let { return it }
         return dispatch(name, args)
+    }
+
+    /** The day the user last meant by "today", "tonight", "tomorrow" or "the day after tomorrow", if any. */
+    private fun relativeDay(words: String): LocalDate? {
+        val m = Regex("""\b(day after tomorrow|tomorrow|today|tonight)\b""").findAll(words.lowercase()).lastOrNull() ?: return null
+        val days = when (m.value) {
+            "day after tomorrow" -> 2L
+            "tomorrow" -> 1L
+            else -> 0L
+        }
+        return desk.currentDate().plusDays(days)
     }
 
     /**
@@ -288,6 +379,16 @@ class Tools(
         // request for this kind of change counts (security review, 17 Dec 2026).
         if (last == lookedUpFor) return if (asks) null else notAsked
         if (asks) return null
+        // A bare "Meru" or "tasks" answers the app's own "where do these events go?" question.
+        if (name == "add_events" && whereAskedFor != null) {
+            val answer = last.trim()
+            if (answer != whereAskedFor && answer.split(Regex("\\s+")).size <= 6 && WHERE_WORDS.containsMatchIn(answer)) return null
+        }
+        // "Nine am", "no reminder", "add them anyway": the user's short reply to the reminder question.
+        if (name == "add_events" && awaitingEventAnswer) {
+            val answer = last.trim()
+            if (answer != lookedUpFor && answer.split(Regex("\\s+")).size <= 6 && !answer.endsWith("?")) return null
+        }
         // "Yes" only as a short answer ("yes", "ok, do it"), not a "please" inside another request.
         if (last.split(Regex("\\s+")).size <= 4 && CONSENT_WORDS.containsMatchIn(last)) return null
         val said = listOf("said", "title", "item", "step", "notes").joinToString(" ") { a.optString(it) } +
@@ -307,7 +408,7 @@ class Tools(
     private fun overlaps(a: String, b: String): Boolean {
         fun ws(t: String) = t.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 && it !in STOP_WORDS }.toSet()
         val bw = ws(b)
-        return ws(a).any { w -> bw.any { it == w || (w.length >= 4 && it.length >= 4 && (it.startsWith(w.take(4)) || w.startsWith(it.take(4)))) } }
+        return ws(a).any { w -> bw.any { it == w || it.startsWith(w.take(5)) || w.startsWith(it.take(5)) } }
     }
 
     private fun canOpen(url: String): Boolean {
@@ -393,7 +494,10 @@ class Tools(
     private fun host(url: String) = url.substringAfter("://").substringBefore("/")
 
     private fun tracked(name: String, r: JSONObject): JSONObject {
-        if (Brain.changed(name, r)) { writers.addLast(if (real) "meru" else "desk"); while (writers.size > 30) writers.removeFirst() }
+        // Undo removes a change; it never adds another entry to the undo stack.
+        if (name != "undo" && Brain.changed(name, r)) {
+            writers.addLast(if (real) "meru" else "desk"); while (writers.size > 30) writers.removeFirst()
+        }
         return r
     }
 
@@ -415,10 +519,14 @@ class Tools(
                 return JSONObject().put("error", "the phone calendar isn't turned on: the user can allow it in Meru Live's Settings. Or add them to Meru.")
             asked.startsWith("meru") -> "meru"
             destination != null -> destination!!
-            calendarOn -> return JSONObject().put("needs_answer", true)
-                .put("say", "Ask the user once: Meru (as tasks) or the phone calendar? Then call add_events again.")
+            calendarOn -> {
+                whereAskedFor = heard().lastOrNull()?.trim()?.lowercase()
+                return JSONObject().put("needs_answer", true).put("ask", "where")
+                    .put("say", "Ask the user once: Meru (as tasks) or the phone calendar? Then call add_events again.")
+            }
             else -> "meru"
         }
+        whereAskedFor = null
         val r = desk.call(name, args)
         if (!r.optBoolean("ok")) return r
         if (!real) { writers.addLast("desk"); return r }
@@ -549,6 +657,7 @@ class Tools(
         /** Sites that show nothing without a login or a full browser; reading them only burns tokens. */
         /** The user's last words say yes to what Meru Live offered. */
         private val CONSENT_WORDS = Regex("\\b(yes|yeah|yep|yup|sure|ok|okay|please|go ahead|do it|sounds good|correct|right)\\b")
+        private val WHERE_WORDS = Regex("\\b(meru|tasks?|calendar|phone)\\b")
         // Full utterances only. A named time, food, correction or negation needs normal parsing.
         private val SPOKEN_PAUSE = Regex("""[\s,.!…—–]+""")
         private val MEAL_REPORT = Regex("""(?:i(?:'ve| have)? )?(?:(?:just now|just|now|already) )?(?:had|ate|finished) (?:my )?(breakfast|lunch|dinner)(?: just now| now| today)?""")
@@ -556,6 +665,9 @@ class Tools(
 
         internal fun requestedMealHabit(user: String) =
             CREATE_MEAL.matchEntire(user.trim().trimEnd('.', '!').lowercase())?.groupValues?.get(1)
+
+        internal fun isMealReport(user: String) =
+            MEAL_REPORT.matches(user.trim().trimEnd('.', '!').lowercase())
 
         /** Catch a spoken refusal or setup question that skipped Meru entirely. */
         internal fun mealCorrection(user: String, reply: String, answered: Boolean): String? {
@@ -569,15 +681,22 @@ class Tools(
             }
         }
 
-        private val CONFIRM_LOG = Regex("""(?:yes|yeah|yep|okay|ok|sure|please do|do it|go ahead)(?:,? please)?""")
+        private val CONFIRM_LOG = Regex("""(?:yes|yeah|yep|okay|ok|sure|please do|do it|go ahead)(?:,?\s*always(?:\s+do\s+that)?|,?\s*from now on|,?\s*every time)?(?:,?\s*please)?""")
+        private val LOG_ONLY_REPLY = Regex("""(?:no[,\s]+)?(?:always\s+)?(?:just\s+|only\s+)?(?:log|save|record)(?: it| that)?(?: only)?(?:,?\s*please)?""")
         private val EXISTING_CHECK = Regex("""(?:no[,\s]+)?(?:just )?(?:mark|check|tick) (?:off )?(?:the )?(?:existing|current) (?:one|habit)(?: (?:as )?(?:done|off|complete))?""")
         /** The user's last words ask for this kind of change. */
         private val INTENT = mapOf(
             "undo" to Regex("\\b(undo|wrong|remove|delete|cancel|revert|take (it|that) back|not right|didn't|no)\\b"),
-            "stop_timer" to Regex("\\b(stop|done|finish|finished|end|pause)\\b"),
+            "stop_timer" to Regex("\\b(stop|done|finish|finished|end)\\b"),
+            "pause_timer" to Regex("\\b(pause|hold)\\b"),
+            "resume_timer" to Regex("\\b(resume|continue|unpause)\\b"),
             "start_timer" to Regex("\\b(start|starting|begin|timer|focus)\\b"),
-            "update_task" to Regex("\\b(move|change|rename|reschedule|push|due|remind|priority|later|earlier|tomorrow|today|stage|doing|waiting|repeat|every)\\b"),
-            "update_habit" to Regex("\\b(change|rename|target|goal|every|days?|weekdays?|pause|steps?)\\b"),
+            "delete_task" to Regex("\\b(delete|remove|get rid of|throw away|drop|erase|trash)\\b"),
+            "update_task" to Regex("\\b(move|change|rename|reschedule|push|due|remind|priority|later|earlier|tomorrow|today|stage|doing|waiting|repeat|every|clear|remove|delete|note|notes|pin|tag|tags|untag|checklist|set)\\b"),
+            "update_habit" to Regex("\\b(change|rename|target|goal|every|days?|weekdays?|weekends?|times?|month|remind|when|schedule|plan|steps?|remove|delete|track)\\b"),
+            "pause_habit" to Regex("\\b(pause|break|hold|vacation|away|stop tracking)\\b"),
+            "resume_habit" to Regex("\\b(resume|unpause|bring back|back on|continue)\\b"),
+            "delete_habit" to Regex("\\b(delete|remove|archive|erase|wipe|retire)\\b"),
             "log" to Regex("\\b(good ?night|good ?morning|sleep|bed|woke|wake|awake|ate|eat|eating|had|having|lunch|breakfast|dinner|snack|drink|drank|coffee|tea|note|remember|write|jot)\\b"),
             "add_events" to Regex("\\b(add|put|save|schedule|calendar|all|first|them|those)\\b"),
             "update_event" to Regex("\\b(move|change|delete|remove|reschedule|remind)\\b"),
@@ -590,15 +709,35 @@ class Tools(
 
         /** Numbers in what someone said: "25", "twenty five", "a hundred", "half an hour". */
         fun numbers(text: String): List<Double> {
-            val t = text.lowercase().replace('-', ' ')
+            val t = text.lowercase().replace('-', ' ').replace(Regex("(?<=\\d),(?=\\d)"), "")
             val out = Regex("\\d+(\\.\\d+)?").findAll(t).map { it.value.toDouble() }.toMutableList()
             val w = t.split(Regex("[^a-z]+"))
-            w.forEachIndexed { i, x ->
-                SMALL.indexOf(x).takeIf { it >= 0 }?.let { if (i == 0 || w[i - 1] !in TENS) out += it.toDouble() }
-                TENS[x]?.let { tens -> out += (tens + (SMALL.indexOf(w.getOrNull(i + 1) ?: "").takeIf { it in 1..9 } ?: 0)).toDouble() }
-                if (x == "hundred") out += 100.0
-                if (x == "dozen") out += 12.0
+            var total = 0.0
+            var current = 0.0
+            var open = false
+            fun flush() {
+                if (open) {
+                    out += total + current
+                    total = 0.0
+                    current = 0.0
+                    open = false
+                }
             }
+            for (x in w) {
+                val small = SMALL.indexOf(x)
+                val tens = TENS[x]
+                when {
+                    small >= 0 -> { current += small.toDouble(); open = true }
+                    tens != null -> { current += tens.toDouble(); open = true }
+                    x == "hundred" -> { current = (if (current == 0.0) 1.0 else current) * 100.0; open = true }
+                    x == "thousand" -> { current = (if (current == 0.0) 1.0 else current) * 1000.0; total += current; current = 0.0; open = true }
+                    x == "lakh" -> { current = (if (current == 0.0) 1.0 else current) * 100_000.0; total += current; current = 0.0; open = true }
+                    x == "million" -> { current = (if (current == 0.0) 1.0 else current) * 1_000_000.0; total += current; current = 0.0; open = true }
+                    x == "dozen" -> { current = (if (current == 0.0) 1.0 else current) * 12.0; open = true }
+                    else -> flush()
+                }
+            }
+            flush()
             if (Regex("half an hour").containsMatchIn(t)) out += 30.0
             if (Regex("\\b(an|one) hour\\b").containsMatchIn(t)) out += 60.0
             return out
@@ -620,6 +759,8 @@ class Tools(
  */
 object Numbers {
     private val CLOCK = Regex("""\b(\d{1,2})[:.](\d{2})\s*(a\.?m\.?|p\.?m\.?)?(?![\d])""", RegexOption.IGNORE_CASE)
+    // Gemini's speech transcription writes "10:00 AM" as "10 00 AM"; read it before HOUR turns "00 AM" into midnight.
+    private val SPOKEN_CLOCK = Regex("""\b(\d{1,2})\s+(\d{2})\s*(a\.?m\.?|p\.?m\.?)(?![a-z])""", RegexOption.IGNORE_CASE)
     private val HOUR = Regex("""\b(\d{1,2})\s*(a\.?m\.?|p\.?m\.?)(?![a-z])""", RegexOption.IGNORE_CASE)
     private val NUMBER = Regex("""(?<![\d.:])\d+(?:\.\d+)?""")
     private val HM = Regex("""\b(\d+)\s*h(?:ours?|rs?)?\s*(?:and\s*)?(\d+)\s*min""", RegexOption.IGNORE_CASE)
@@ -643,6 +784,8 @@ object Numbers {
         var rest = text
         CLOCK.findAll(text).forEach { m -> ampm(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].ifEmpty { null })?.let { times += it } }
         rest = CLOCK.replace(rest, " ")
+        SPOKEN_CLOCK.findAll(rest).forEach { m -> ampm(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3])?.let { times += it } }
+        rest = SPOKEN_CLOCK.replace(rest, " ")
         HOUR.findAll(rest).forEach { m -> ampm(m.groupValues[1].toInt(), 0, m.groupValues[2])?.let { times += it } }
         rest = HOUR.replace(rest, " ")
         val nums = mutableSetOf<Double>()
@@ -675,7 +818,7 @@ object Numbers {
 object Claims {
     private val CLAIM = Regex(
         "\\b(i've|i have|i just|i'll|i will|i'm going to|i am going to|has been|have been|is now|are now)\\s+(\\w+\\s+){0,2}?" +
-            "(add|log|set|creat|updat|mark|remov|chang|fix|schedul|sav|mov|tick|start|stop|put|delet|made|make|turn|record|book|noted)",
+            "(add|log|set|creat|updat|mark|remov|chang|fix|schedul|sav|mov|tick|start|stop|put|delet|made|make|turn|record|book|noted|check|complet)",
     )
     /** "I've got Sam's birthday down": counts as a claim too. */
     private val DOWN = Regex("\\b(i've|i have) got .{1,40} down\\b")

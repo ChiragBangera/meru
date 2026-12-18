@@ -4,14 +4,19 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.chiraglabs.meru.data.AppDatabase
 import com.chiraglabs.meru.data.ChecklistItem
+import com.chiraglabs.meru.data.CountBehavior
+import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.HabitStep
+import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.Repository
 import com.chiraglabs.meru.data.TaskEntity
 import com.chiraglabs.meru.data.TrackingMode
 import com.chiraglabs.meru.data.decodeChecklist
+import com.chiraglabs.meru.data.decodeSteps
 import com.chiraglabs.meru.data.encodeChecklist
 import com.chiraglabs.meru.data.encodeSteps
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -36,9 +41,10 @@ class VoiceActionsTest {
     private lateinit var db: AppDatabase
     private lateinit var repo: Repository
     private lateinit var voice: VoiceActions
+    private lateinit var timer: FakeVoiceTimer
     private val zone = ZoneId.systemDefault()
     private val today = LocalDate.now(zone)
-    private val clock = today.atTime(17, 30).atZone(zone).toInstant().toEpochMilli()
+    private var clock = today.atTime(17, 30).atZone(zone).toInstant().toEpochMilli()
     private var water = 0L
     private var pushups = 0L
     private var routine = 0L
@@ -48,8 +54,10 @@ class VoiceActionsTest {
     @Before
     fun setUp() = runBlocking {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).allowMainThreadQueries().build()
+        db.planDao().insertMoments(com.chiraglabs.meru.data.DEFAULT_MOMENTS)
         repo = Repository(db)
-        voice = VoiceActions(repo, db, now = { clock }, zone = zone)
+        timer = FakeVoiceTimer(repo) { clock }
+        voice = VoiceActions(repo, db, now = { clock }, zone = zone, timer = timer)
         val made = clock - 7 * 86_400_000L
         water = repo.saveHabit(HabitEntity(title = "Drink water", trackingMode = TrackingMode.COUNT.ordinal, target = 8.0, unit = "glasses", createdAt = made))
         pushups = repo.saveHabit(HabitEntity(title = "Pushups", trackingMode = TrackingMode.COUNT.ordinal, target = 50.0, unit = "pushups", createdAt = made))
@@ -109,6 +117,26 @@ class VoiceActionsTest {
         assertTrue(s, s.contains("3 times a week"))
     }
 
+    @Test fun movingATaskToAnotherDayKeepsItsTimeUnlessANewOneIsGiven() {
+        val tomorrow = today.plusDays(1).toString()
+        val dayAfter = today.plusDays(2).toString()
+        val id = call("add_task", "title" to "Call Mum", "due_date" to tomorrow, "due_time" to "18:00").getString("id").drop(1).toLong()
+        val moved = say(call("update_task", "task" to "t$id", "due_date" to dayAfter))
+        assertTrue(moved, moved.contains("6:00 PM"))
+        val t = runBlocking { db.taskDao().getById(id)!! }
+        assertEquals(dayAfter + "T18:00", java.time.Instant.ofEpochMilli(t.dueAt!!).atZone(zone).toLocalDateTime().toString().take(16))
+        assertFalse(t.allDay)
+        // A new time still wins; an all-day task stays all-day when only its date moves.
+        say(call("update_task", "task" to "t$id", "due_time" to "19:30"))
+        val timed = runBlocking { db.taskDao().getById(id)!! }
+        assertEquals(java.time.LocalTime.of(19, 30), java.time.Instant.ofEpochMilli(timed.dueAt!!).atZone(zone).toLocalTime())
+        val allDayId = call("add_task", "title" to "Bins", "due_date" to tomorrow).getString("id").drop(1).toLong()
+        say(call("update_task", "task" to "t$allDayId", "due_date" to dayAfter))
+        val allDay = runBlocking { db.taskDao().getById(allDayId)!! }
+        assertTrue(allDay.allDay)
+        assertEquals(dayAfter, java.time.Instant.ofEpochMilli(allDay.dueAt!!).atZone(zone).toLocalDate().toString())
+    }
+
     @Test fun tasksReadBackWhatWasSavedAndRefuseThePast() {
         val tomorrow = today.plusDays(1).toString()
         val s = say(call("add_task", "title" to "Call Mum", "due_date" to tomorrow, "due_time" to "18:00"))
@@ -152,6 +180,14 @@ class VoiceActionsTest {
     @Test fun timeHelpers() {
         assertEquals(LocalTime.of(6, 30), VoiceActions.clock("06:30"))
         assertTrue(25.0 in VoiceActions.numbers("twenty five a day"))
+        assertTrue(10_000.0 in VoiceActions.numbers("ten thousand steps a day"))
+        assertTrue(10_000.0 in VoiceActions.numbers("steps goal is 10,000 today"))
+        assertTrue(12_000.0 in VoiceActions.numbers("12,000 steps"))
+        assertTrue(12_000.0 in VoiceActions.numbers("twelve thousand"))
+        assertTrue(100_000.0 in VoiceActions.numbers("one lakh"))
+        assertTrue(2_500.0 in VoiceActions.numbers("twenty five hundred"))
+        assertTrue(24.0 in VoiceActions.numbers("two dozen"))
+        assertTrue(1_000_000.0 in VoiceActions.numbers("a million"))
     }
 
     @Test fun somethingAlreadyDoneIsSaidSoNotClaimed() {
@@ -160,6 +196,17 @@ class VoiceActionsTest {
         assertTrue(again, again.contains("Milk was already ticked, nothing changed"))
         say(call("tick_step", "habit" to "h$routine", "step" to "1", "said" to "made my bed"))
         assertTrue(say(call("tick_step", "habit" to "h$routine", "step" to "1", "said" to "made my bed")).contains("already ticked"))
+    }
+
+    @Test fun tickingTheLastChecklistItemSaysTheTaskIsDone() {
+        val id = call("add_task", "title" to "Pack bag", "checklist" to JSONArray(listOf("Laptop"))).getString("id").drop(1).toLong()
+        val s = say(call("tick_checklist_item", "task" to "t$id", "item" to "Laptop", "said" to "packed my laptop"))
+        assertTrue(s, s.contains("task is done"))
+        assertTrue(runBlocking { db.taskDao().getById(id)!!.done })
+        assertTrue(say(call("undo")).startsWith("Undone"))
+        val reopened = runBlocking { db.taskDao().getById(id)!! }
+        assertFalse(reopened.done)
+        assertFalse(runBlocking { decodeChecklist(reopened.checklistJson) }.single().done)
     }
 
     @Test fun howItWentComesFromTheEffortPagesNumbers() {
@@ -202,5 +249,196 @@ class VoiceActionsTest {
         // It's 17:30; something at 17:35 can't remind 10 minutes before.
         val soon = call("add_task", "title" to "Stretch", "due_date" to today.toString(), "due_time" to "17:35")
         assertTrue(say(soon), say(soon).contains("reminder at 17:35") && !say(soon).contains("before"))
+    }
+
+    // ── The focus timer, as the app's timer service runs it ─────────────
+
+    @Test fun theVoiceTimerStartsPausesResumesAndLogsLikeTheApp() {
+        val started = say(call("start_timer", "for" to "h$read", "said" to "start a timer for reading", "minutes" to 5))
+        assertTrue(started, started.contains("Read, 5 minutes"))
+        assertEquals(read, timer.running?.habitId)
+        assertEquals(300, timer.running?.limitSeconds)
+        // Pause freezes the clock; resume continues from there.
+        assertTrue(say(call("pause_timer")).contains("paused"))
+        assertTrue(timer.running?.paused == true)
+        assertTrue(say(call("pause_timer")).contains("already paused"))
+        clock += 60_000L
+        assertTrue(say(call("resume_timer")).contains("resumed"))
+        assertTrue(timer.running?.paused == false)
+        clock += 120_000L
+        val stopped = say(call("stop_timer"))
+        assertTrue(stopped, stopped.contains("Read: 2 min logged") && stopped.contains("2 of 20 minutes"))
+        assertTrue(timer.running == null)
+        assertEquals(2.0, runBlocking { repo.completions.first().single { it.habitId == read }.value }, 0.001)
+        // Undo takes the logged session and its minutes back.
+        assertTrue(say(call("undo")).startsWith("Undone"))
+        assertTrue(runBlocking { repo.completions.first().none { it.habitId == read } })
+    }
+
+    @Test fun timerEdgeCasesRefuseWrongHabitsAndAlreadyRunning() {
+        // Only time (minutes) habits have a focus timer, like the app.
+        assertTrue(call("start_timer", "for" to "h$water", "said" to "water").getString("error").contains("add_count"))
+        assertTrue(call("start_timer", "for" to "h$routine", "said" to "routine").getString("error").contains("check_habit"))
+        assertTrue(call("stop_timer").getString("error").contains("no timer"))
+        // Starting while one runs asks first instead of replacing silently.
+        say(call("start_timer", "for" to "h$read", "said" to "read timer"))
+        assertTrue(call("start_timer", "for" to "h$read", "said" to "read timer").getString("error").contains("already running"))
+        // The user's own minutes win over the clock's elapsed time.
+        say(call("stop_timer", "minutes" to 7))
+        assertTrue(timer.running == null)
+        assertEquals(7.0, runBlocking { repo.completions.first().single { it.habitId == read }.value }, 0.001)
+        // A short session is said in seconds, not rounded up to a whole minute.
+        say(call("start_timer", "for" to "h$read", "said" to "read timer"))
+        clock += 12_000L
+        val short = say(call("stop_timer"))
+        assertTrue(short, short.contains("12 sec logged") && !short.contains("1 min"))
+        // Under 5 seconds logs nothing rather than a fake minute.
+        say(call("start_timer", "for" to "h$read", "said" to "read timer"))
+        clock += 2_000L
+        val quick = call("stop_timer")
+        assertTrue(quick.optBoolean("ok"))
+        assertFalse(quick.optBoolean("changed", true))
+        assertTrue(quick.getString("say").contains("under 5 seconds"))
+        // A service that won't start is reported, not pretended.
+        timer.startFails = true
+        assertTrue(call("start_timer", "for" to "h$read", "said" to "read timer").getString("error").contains("couldn't start"))
+    }
+
+    // ── Task controls: edit, clear, checklist, tags, delete ─────────────
+
+    @Test fun taskTagsStageClearingAndDeleteMirrorTheEditor() {
+        runBlocking { repo.createOrGetTag("work") }
+        val added = say(call("add_task", "title" to "Send report", "stage" to "Doing", "tags" to JSONArray(listOf("work")),
+            "due_date" to today.plusDays(1).toString(), "due_time" to "18:00", "notes" to "draft first",
+            "checklist" to JSONArray(listOf("Outline", "Write"))))
+        assertTrue(added, added.contains("in Doing") && added.contains("tagged work"))
+        val saved = runBlocking { db.taskDao().observeAll().first().first { it.title == "Send report" } }
+        assertEquals(1L, saved.stage.toLong())
+        assertEquals(listOf("work"), runBlocking { repo.getTagsForTask(saved.id) }.map { it.name })
+        val updated = say(call("update_task", "task" to "t${saved.id}", "said" to "clear the date and notes, remove outline, untag work",
+            "clear_due" to true, "clear_notes" to true, "remove_checklist" to JSONArray(listOf("outline")), "remove_tags" to JSONArray(listOf("work"))))
+        assertTrue(updated, updated.contains("no due date") && updated.contains("note cleared") && updated.contains("removed Outline") && updated.contains("untagged work"))
+        val after = runBlocking { db.taskDao().getById(saved.id)!! }
+        assertEquals(null, after.dueAt)
+        assertEquals("", after.notes)
+        assertEquals(listOf("Write"), decodeChecklist(after.checklistJson).map { it.title })
+        assertTrue(runBlocking { repo.getTagsForTask(saved.id) }.isEmpty())
+        assertTrue(call("update_task", "task" to "t${saved.id}", "remove_checklist" to JSONArray(listOf("nope"))).getString("error").contains("no checklist item"))
+        assertTrue(call("update_task", "task" to "t${saved.id}", "remove_tags" to JSONArray(listOf("ghost"))).getString("error").contains("no tag"))
+        // Deleting is undoable, with its tags.
+        runBlocking { repo.addTagToTasks(setOf(saved.id), repo.tags.first().single().id) }
+        val deleted = say(call("delete_task", "task" to "t${saved.id}", "said" to "delete send report"))
+        assertTrue(deleted, deleted.contains("Deleted task"))
+        assertTrue(runBlocking { db.taskDao().getById(saved.id) } == null)
+        assertTrue(say(call("undo")).startsWith("Undone"))
+        assertTrue(runBlocking { db.taskDao().getById(saved.id) } != null)
+        assertEquals(1, runBlocking { repo.getTagsForTask(saved.id) }.size)
+        // Completing the last checklist item via update_task also reopens cleanly on undo.
+        val box = call("add_task", "title" to "Box", "checklist" to JSONArray(listOf("A", "B"))).getString("id").drop(1).toLong()
+        say(call("tick_checklist_item", "task" to "t$box", "item" to "A", "said" to "did a"))
+        val doneSay = say(call("update_task", "task" to "t$box", "remove_checklist" to JSONArray(listOf("B"))))
+        assertTrue(doneSay, doneSay.contains("The task is done"))
+        assertTrue(runBlocking { db.taskDao().getById(box)!!.done })
+        say(call("undo"))
+        val restored = runBlocking { db.taskDao().getById(box)!! }
+        assertFalse(restored.done)
+        assertEquals(2, decodeChecklist(restored.checklistJson).size)
+    }
+
+    // ── Habit controls: plan, reminder, schedule, steps, pause, archive ──
+
+    @Test fun habitSchedulePlanReminderAndStepsMirrorTheEditor() {
+        val monday = today.plusDays(1).toString()
+        val added = say(call("add_habit", "title" to "Yoga", "kind" to "check", "how_often" to "Mon and Thu",
+            "when" to "after coffee", "remind_at" to "none", "steps" to JSONArray(listOf("Warm up", "Stretch"))))
+        assertTrue(added, added.contains("on Mon, Thu") && added.contains("Planned after coffee") && !added.contains("Reminder"))
+        val yoga = runBlocking { db.habitDao().observeAll().first().single { it.title == "Yoga" } }
+        assertEquals(FrequencyMode.WEEKDAYS.ordinal, yoga.frequencyMode)
+        assertEquals("1,4", yoga.weekdays)
+        assertEquals(PlanKind.MOMENT.ordinal, yoga.planKind)
+        val coffee = runBlocking { db.planDao().getMoments().single { it.name == "Coffee" } }
+        assertEquals(coffee.id, yoga.momentId)
+        assertEquals(null, yoga.reminderMinutes)
+        // Reminder time, then moving the plan carries the reminder with it.
+        assertTrue(say(call("update_habit", "habit" to "h${yoga.id}", "remind_at" to "07:15")).contains("reminder at 07:15"))
+        assertEquals(435, runBlocking { db.habitDao().getById(yoga.id)!!.reminderMinutes })
+        val moved = say(call("update_habit", "habit" to "h${yoga.id}", "when" to "after lunch"))
+        assertTrue(moved, moved.contains("after lunch") && moved.contains("reminder at 13:10"))
+        assertEquals(790, runBlocking { db.habitDao().getById(yoga.id)!!.reminderMinutes })
+        val bed = say(call("update_habit", "habit" to "h${yoga.id}", "when" to "before bed"))
+        assertTrue(bed, bed.contains("before bedtime"))
+        assertEquals(PlanKind.MOMENT.ordinal, runBlocking { db.habitDao().getById(yoga.id)!!.planKind })
+        assertEquals(-30, runBlocking { db.habitDao().getById(yoga.id)!!.planMinute })
+        assertTrue(say(call("update_habit", "habit" to "h${yoga.id}", "when" to "08:30")).contains("at 08:30"))
+        assertEquals(PlanKind.CLOCK.ordinal, runBlocking { db.habitDao().getById(yoga.id)!!.planKind })
+        assertEquals(510, runBlocking { db.habitDao().getById(yoga.id)!!.planMinute })
+        assertTrue(say(call("update_habit", "habit" to "h${yoga.id}", "when" to "anytime")).contains("anytime"))
+        // Schedules.
+        assertTrue(say(call("update_habit", "habit" to "h${yoga.id}", "how_often" to "twice a week")).contains("2 times a week"))
+        assertTrue(say(call("update_habit", "habit" to "h${yoga.id}", "how_often" to "4 times a month")).contains("4 times a month"))
+        assertTrue(say(call("update_habit", "habit" to "h${yoga.id}", "how_often" to "every other day")).contains("every 2 days"))
+        assertTrue(say(call("update_habit", "habit" to "h${yoga.id}", "how_often" to "weekends")).contains("weekends"))
+        assertTrue(call("update_habit", "habit" to "h${yoga.id}", "how_often" to "whenever I feel like it").getString("error").contains("couldn't read how often"))
+        // Steps: add one, remove one by words, and steps refused on a time habit.
+        say(call("update_habit", "habit" to "h${yoga.id}", "add_steps" to JSONArray(listOf("Breathe"))))
+        assertTrue(say(call("update_habit", "habit" to "h${yoga.id}", "remove_steps" to JSONArray(listOf("warm up")))).contains("steps removed: Warm up"))
+        assertEquals(listOf("Stretch", "Breathe"), runBlocking { decodeSteps(db.habitDao().getById(yoga.id)!!.stepsJson).map { it.title } })
+        assertTrue(call("update_habit", "habit" to "h$read", "add_steps" to JSONArray(listOf("A"))).getString("error").contains("check habits"))
+        assertTrue(call("add_habit", "title" to "Plank", "kind" to "minutes", "target" to 5, "steps" to JSONArray(listOf("A"))).getString("error").contains("check habits"))
+        // Unreadable plan names ask instead of saving something wrong.
+        assertTrue(call("update_habit", "habit" to "h${yoga.id}", "when" to "after mars").getString("error").contains("no moment or habit"))
+        assertTrue(call("update_habit", "habit" to "h${yoga.id}", "remind_at" to "soon").getString("error").contains("HH:MM or none"))
+        // A new habit without a reminder gets the editor's default 9:00, and total is a running count.
+        val plain = say(call("add_habit", "title" to "Evening walk", "kind" to "check"))
+        assertTrue(plain, plain.contains("Reminder at 09:00"))
+        assertEquals(540, runBlocking { db.habitDao().observeAll().first().single { it.title == "Evening walk" }.reminderMinutes })
+        val planned = say(call("add_habit", "title" to "Plan tomorrow", "kind" to "check", "when" to "after coffee"))
+        assertTrue(planned, planned.contains("Planned after coffee") && planned.contains("Reminder at 06:40"))
+        assertEquals(400, runBlocking { db.habitDao().observeAll().first().single { it.title == "Plan tomorrow" }.reminderMinutes })
+        val total = say(call("add_habit", "title" to "Pages", "kind" to "total", "unit" to "pages", "done_today" to 5, heard = listOf("track pages, I did 5 today")))
+        assertTrue(total, total.contains("running total in pages") && total.contains("5 pages today"))
+        val pages = runBlocking { db.habitDao().observeAll().first().single { it.title == "Pages" } }
+        assertEquals(CountBehavior.ACCUMULATING.ordinal, pages.countBehavior)
+        assertEquals("pages", pages.unitLabel)
+        assertTrue(say(call("add_count", "habit" to "h${pages.id}", "amount" to 2, "said" to "two more pages")).contains("7 pages today"))
+        assertTrue(call("update_habit", "habit" to "h${pages.id}", "target" to 10).getString("error").contains("no daily target"))
+    }
+
+    @Test fun habitPauseResumeArchiveAndTimesAtEarlierMoments() {
+        val until = today.plusDays(7).toString()
+        val paused = say(call("pause_habit", "habit" to "h$read", "until" to until))
+        assertTrue(paused, paused.contains("Paused Read"))
+        val row = runBlocking { db.habitDao().getById(read)!! }
+        assertTrue(row.pausedAt != null && row.resumeAt == LocalDate.parse(until).atStartOfDay(zone).toInstant().toEpochMilli())
+        assertTrue(say(call("undo")).startsWith("Undone"))
+        assertTrue(runBlocking { db.habitDao().getById(read)!!.pausedAt == null })
+        // Paused habits leave Today and resume brings them back; archived habits stay in history.
+        say(call("pause_habit", "habit" to "h$read"))
+        assertTrue(runBlocking { repo.habits.first().none { it.id == read } })
+        assertTrue(call("resume_habit", "habit" to "h$read").optBoolean("ok"))
+        assertTrue(runBlocking { repo.habits.first().any { it.id == read } })
+        assertTrue(say(call("undo")).startsWith("Undone"))
+        assertTrue(runBlocking { db.habitDao().getById(read)!!.pausedAt != null })
+        say(call("resume_habit", "habit" to "h$read"))
+        val archived = say(call("delete_habit", "habit" to "h$water"))
+        assertTrue(archived, archived.contains("Archived Drink water"))
+        assertTrue(runBlocking { db.habitDao().getById(water)!!.deleted })
+        assertTrue(say(call("undo")).startsWith("Undone"))
+        assertFalse(runBlocking { db.habitDao().getById(water)!!.deleted })
+        // Forever needs the user's own "forever/permanently"; then it removes history and cannot be undone.
+        assertTrue(call("delete_habit", "habit" to "h$pushups", "forever" to true, "said" to "delete pushups").getString("error").contains("forever"))
+        val gone = call("delete_habit", "habit" to "h$pushups", "forever" to true, heard = listOf("delete pushups forever"))
+        assertTrue(gone.toString(), gone.optBoolean("ok") && gone.getString("say").contains("forever"))
+        assertTrue(runBlocking { db.habitDao().getById(pushups) } == null)
+        assertTrue(call("undo").has("error"))
+        // Earlier-today logging keeps the time the user said.
+        say(call("add_count", "habit" to "h$water", "amount" to 1, "said" to "water at ten", "at" to "10:00"))
+        val event = runBlocking { db.countEventDao().observeAll().first().last { it.habitId == water } }
+        assertEquals(10, java.time.Instant.ofEpochMilli(event.createdAt).atZone(zone).hour)
+        say(call("log_minutes", "habit" to "h$read", "minutes" to 5, "said" to "read at 09:15", "at" to "09:15"))
+        val session = runBlocking { repo.effortSessions.first().last { it.habitId == read } }
+        assertEquals(9, java.time.Instant.ofEpochMilli(session.startedAt).atZone(zone).hour)
+        assertEquals(15, java.time.Instant.ofEpochMilli(session.startedAt).atZone(zone).minute)
+        assertTrue(call("add_count", "habit" to "h$water", "amount" to 1, "said" to "water at 23:00", "at" to "23:00").getString("error").contains("passed"))
     }
 }

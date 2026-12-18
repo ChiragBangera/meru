@@ -1,0 +1,24 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/talk" android:background="@drawable/widget_surface"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:gravity="center" android:orientation="horizontal" android:paddingHorizontal="10dp">
+    <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:gravity="center"
+        android:orientation="vertical" android:layout_height="match_parent" android:paddingTop="6dp" android:paddingBottom="8dp">
+        <ViewFlipper android:id="@+id/ring" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:autoStart="true" android:flipInterval="50">
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:src="@drawable/live_icon" android:contentDescription="@null" />
+        </ViewFlipper>
+        <TextView android:id="@+id/label" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/talk" android:textColor="#FAF6F0" android:textSize="15sp"
+            android:paddingBottom="4dp" android:fontFamily="sans-serif-medium" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:gravity="center_vertical"
+        android:orientation="vertical" android:layout_height="match_parent" android:paddingHorizontal="6dp">
+        <TextView android:id="@+id/last" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/live_name" android:textColor="#CFBCA6" android:textSize="12sp" />
+        <TextView android:id="@+id/summary" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/summary_empty" android:textColor="#FFF9F3" android:fontFamily="sans-serif-medium"
+            android:textSize="16sp" />
+    </LinearLayout>
+</LinearLayout>

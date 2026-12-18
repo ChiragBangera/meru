@@ -49,6 +49,13 @@ internal fun SettingsPanel(call: LiveCall, start: Boolean, close: () -> Unit) {
         TextButton(onClick = { browser.openUri("https://app.tavily.com") }) { Text("Get a free Tavily key (1,000 searches a month)") }
         CalendarRow()
         Choices("Voice", options.voice, listOf("Kore", "Zephyr", "Puck", "Charon", "Aoede")) { options = options.copy(voice = it) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Talk back")
+                Note("On: speaks only to answer you or ask something; a saved change stays silent and shows Done on the widget. Off: also says each change aloud.")
+            }
+            Switch(options.talkBack, { options = options.copy(talkBack = it) })
+        }
         TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced settings" else "Advanced settings") }
         if (advanced) {
             OutlinedTextField(options.model, { options = options.copy(model = it) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Live model") })

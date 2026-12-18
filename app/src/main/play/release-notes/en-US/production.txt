@@ -1,3 +1,4 @@
-• Meru Live now keeps your meal question open while it checks your habits. Confirming Lunch checks off the existing habit at the reported time.
-• Asking again about a completed meal avoids duplicate check-offs.
-• The home screen widget shows animated listening bars and responds faster when you start, speak or finish.
+• Smoother swirling widget ring, slower blue resting ring, and a green Done after each saved change.
+• New Talk back option: on, Meru speaks only answers and questions—saves stay silent and show Done; off, it also speaks confirmations.
+• Meru Live now mirrors Meru’s task and habit controls: timers, plans, reminders, tags, checklists, pausing, deleting, and reports for every habit type.
+• Short timers are said in seconds; meal reports save without extra chatter.

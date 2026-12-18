@@ -21,6 +21,9 @@ internal class Conversation {
     val turns = mutableStateListOf<Turn>()
     val saved get() = turns.filter { it.change && !it.undone }
     val lastChange get() = turns.indexOfLast { it.change && !it.undone }
+    /** Bumped by every real save or undo, so the widget can show Done briefly. */
+    var completed by mutableIntStateOf(0)
+        private set
     var receiptVisible by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
 
@@ -48,13 +51,15 @@ internal class Conversation {
     }
 
     fun result(name: String, result: JSONObject) {
-        if (name == "add_events") reminderChoice = result.optBoolean("needs_answer")
+        // "Where do events go?" is answered by voice or typing, not with the reminder-time buttons.
+        if (name == "add_events") reminderChoice = result.optBoolean("needs_answer") && result.optString("ask") != "where"
         val action = result.optString("resolved_as", name)
         if (action in setOf("log", "check_habit", "add_habit")) {
             logQuestion = result.optString("say").takeIf { result.optBoolean("needs_answer") && it.isNotBlank() }
             logQuestion?.let { caption = it }
         }
         if (!Brain.changed(name, result)) return
+        completed++
         val text = result.optString("say").trim()
         if (action == "undo") {
             val i = lastChange

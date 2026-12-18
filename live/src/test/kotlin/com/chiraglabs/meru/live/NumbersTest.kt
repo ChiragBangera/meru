@@ -28,4 +28,11 @@ class NumbersTest {
         assertEquals(emptyList<String>(), bad("Yes, 7 glasses is a good target.", user = "set water to 7 glasses"))
         assertEquals(emptyList<String>(), bad("That's one of your habits."))
     }
+
+    @Test fun aClockTimeTranscribedWithASpaceStillMatchesItsSource() {
+        val added = """{"ok":true,"say":"Added \"Call the plumber\", tomorrow at 10:00 AM, reminder at 09:50 (10 minutes before)."}"""
+        val reply = "I've added a task to call the plumber tomorrow at 10 00 AM."
+        assertEquals(emptyList<String>(), Numbers.unbacked(reply, added + "\n" + "Add a task tomorrow at 10 a.m."))
+        assertEquals(listOf("11:00"), Numbers.unbacked("I added it at 11 00 AM.", added))
+    }
 }

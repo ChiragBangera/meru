@@ -1510,9 +1510,10 @@ class Repository(
                 if (left <= 0.001) habitDao.deleteForDay(habit.id, s.day) else habitDao.upsertCompletion(existing.copy(value = left))
             }
             TrackingMode.DONE.ordinal -> {
-                if (effortSessionDao.getSessionsForDayAndSource(habit.id, s.day, EffortSource.TIMER.ordinal).isEmpty()) {
-                    habitDao.deleteForDay(habit.id, s.day)
-                }
+                // Only take the check-off away when the timer was the only thing that made it.
+                val others = listOf(EffortSource.CHECKIN, EffortSource.MANUAL, EffortSource.TIMER)
+                    .any { effortSessionDao.getSessionsForDayAndSource(habit.id, s.day, it.ordinal).isNotEmpty() }
+                if (!others) habitDao.deleteForDay(habit.id, s.day)
             }
             else -> Unit
         }

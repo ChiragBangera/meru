@@ -4,10 +4,12 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.chiraglabs.meru.data.AppDatabase
 import com.chiraglabs.meru.data.CompletionEntity
+import com.chiraglabs.meru.data.CountBehavior
 import com.chiraglabs.meru.data.EffortSessionEntity
 import com.chiraglabs.meru.data.EffortSource
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.Repository
+import com.chiraglabs.meru.data.TrackingMode
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -105,5 +107,48 @@ class ReportsEdgeTest {
         listOf(1L, 2L, 3L).forEach { check(id, long, day.minusDays(it), 6, 0) }
         val line = lines(report("measure" to "times", "range" to "this_week")).single()
         assertTrue(line.length.toString(), line.length < 250)
+    }
+
+    @Test fun allThreeHabitTypesAndRunningTotalsShowUpCorrectlyInReports() {
+        val day = LocalDate.now(zone)
+        clock = at(day, 18, 0)
+        val d = dayOf(day)
+        val stamp = day.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH))
+        val short = day.format(java.time.format.DateTimeFormatter.ofPattern("EEE d", java.util.Locale.ENGLISH))
+        runBlocking {
+            val h = db.habitDao()
+            val run = h.insertNew(HabitEntity(title = "Run", createdAt = at(day.minusDays(10), 9, 0)))
+            val water = h.insertNew(HabitEntity(title = "Water", trackingMode = TrackingMode.COUNT.ordinal, target = 8.0, unit = "glasses", createdAt = at(day.minusDays(10), 9, 0)))
+            val read = h.insertNew(HabitEntity(title = "Read", trackingMode = TrackingMode.MINUTES.ordinal, target = 20.0, createdAt = at(day.minusDays(10), 9, 0)))
+            val pages = h.insertNew(HabitEntity(title = "Pages", trackingMode = TrackingMode.COUNT.ordinal, countBehavior = CountBehavior.ACCUMULATING.ordinal,
+                unitLabel = "pages", createdAt = at(day.minusDays(10), 9, 0)))
+            repo.completeCheckIn(h.getById(run)!!, d, at(day, 7, 0))
+            repo.addEffort(h.getById(water)!!, d, 2.0, at = at(day, 8, 0))
+            repo.addCountEvent(pages, 3.0, day = d, at = at(day, 9, 0))
+            repo.addEffort(h.getById(read)!!, d, 15.0, at = at(day, 10, 0))
+        }
+        // Every log row appears once: the count habits' zero-minute marker sessions are not "0 min" rows.
+        assertEquals(listOf("07:00 Run checked off", "08:00 Water +2 glasses", "09:00 Pages +3 pages", "10:00 Read 15 min"),
+            lines(report("measure" to "log", "range" to "today")))
+        // Check (DONE): done days and the time it was checked off.
+        assertEquals(listOf("Run: done on 1 day"), lines(report("about" to "run", "measure" to "amount", "range" to "today")))
+        assertEquals(listOf("Run: 07:00 on $stamp"), lines(report("about" to "run", "measure" to "times", "range" to "today")))
+        // Count with a goal: amount + daily goal, and the count event is the time source (not its marker session).
+        assertEquals(listOf("Water: 2 glasses on 1 day, 2 a day; daily goal of 8 glasses met on 0 days"),
+            lines(report("about" to "water", "measure" to "amount", "range" to "today")))
+        assertEquals(listOf("Water: 08:00 on $stamp"), lines(report("about" to "water", "measure" to "times", "range" to "today")))
+        assertEquals("when it was logged", report("about" to "water", "measure" to "times", "range" to "today").getString("means"))
+        // Time habit: minutes, sessions and goal.
+        assertEquals(listOf("Read: 15 min on 1 day; daily goal of 20 min met on 0 days"),
+            lines(report("about" to "read", "measure" to "amount", "range" to "today")))
+        assertEquals(listOf("Read: 1 session, 15 min in all, longest 15 min ($short), typical 15 min"),
+            lines(report("about" to "read", "measure" to "sessions", "range" to "today")))
+        // Running total: amount counts, and every scoring measure answers with the same clear line instead of nothing.
+        assertEquals(listOf("Pages: 3 pages on 1 day, 3 a day; mostly 09:00"),
+            lines(report("about" to "pages", "measure" to "amount", "range" to "today")))
+        val hint = listOf("Pages is a running total with no daily goal; ask for amount.")
+        for (measure in listOf("consistency", "streak", "days", "sessions")) {
+            assertEquals(measure, hint, lines(report("about" to "pages", "measure" to measure, "range" to "last_7_days")))
+        }
     }
 }

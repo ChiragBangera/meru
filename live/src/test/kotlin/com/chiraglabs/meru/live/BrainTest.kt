@@ -58,6 +58,82 @@ class BrainTest {
 
     // ------------------------------------------------------------ events
 
+    @Test fun relativeDaysInUserWordsFixAnOffByOneModelDate() {
+        val m = meru()
+        val said = mutableListOf("Add a task to buy milk tomorrow at five pm")
+        val t = Tools(m, null, heard = { said })
+        val added = t.run("add_task", JSONObject().put("title", "Buy milk").put("due_date", "2026-12-15").put("due_time", "17:00"))
+        assertTrue(added.toString(), added.optBoolean("ok"))
+        assertTrue(added.getString("say"), added.getString("say").contains("tomorrow at 5:00 PM"))
+        said += "Move Buy groceries to tomorrow"
+        val moved = t.run("update_task", JSONObject().put("task", "t3").put("due_date", "2026-12-15"))
+        assertTrue(moved.toString(), moved.getString("say").contains("due tomorrow"))
+        val m2 = meru()
+        val said2 = mutableListOf("Add an event for a meeting tomorrow at 2 pm")
+        val t2 = Tools(m2, null, heard = { said2 })
+        val events = JSONArray().put(JSONObject().put("title", "Meeting").put("date", "2026-12-15").put("start_time", "14:00"))
+        val ev = t2.run("add_events", JSONObject().put("events", events))
+        assertTrue(ev.toString(), ev.optBoolean("ok") && ev.getString("say").contains("tomorrow at 2:00 PM"))
+        // "The day after tomorrow" is two days on.
+        val said3 = mutableListOf("Add a task to pack the day after tomorrow")
+        val m3 = meru()
+        val t3 = Tools(m3, null, heard = { said3 })
+        val far = t3.run("add_task", JSONObject().put("title", "Pack"))
+        assertTrue(far.toString(), far.getString("say").contains("Thu 17 Dec"))
+    }
+
+    @Test fun alwaysJustLogItAnswersTheOpenMealQuestion() {
+        val m = FakeMeru(now = { Evals.NOW }, zone = Evals.ZONE, existingLunch = true)
+        val said = mutableListOf("I had lunch")
+        val t = Tools(m, null, heard = { said })
+        assertTrue(t.run("log", JSONObject().put("kind", "meal").put("label", "lunch")).optBoolean("needs_answer"))
+        said += "Always just log it"
+        // Even if the model sends kind=meal with choice=log, the answer to the open question is kind=reply.
+        val r = t.run("log", JSONObject().put("kind", "meal").put("choice", "log").put("label", "lunch"))
+        assertTrue(r.toString(), r.getString("say").contains("always just log Lunch", true))
+        assertTrue(!m.snapshot().habits.first { it.id == "hLunch" }.complete)
+        said += "I had lunch"
+        val again = t.run("log", JSONObject().put("kind", "meal").put("label", "lunch"))
+        assertTrue(again.toString(), again.getString("say").startsWith("Lunch logged at"))
+    }
+
+    @Test fun anExplicitNewHabitCanShareAStepName() {
+        val m = meru()
+        val said = mutableListOf("Create a habit called Journaling")
+        val tools = Tools(m, null, heard = { said })
+        val r = tools.run("add_habit", JSONObject().put("title", "Journaling").put("kind", "check"))
+        assertTrue(r.toString(), r.optBoolean("ok"))
+        assertTrue(m.snapshot().habits.any { it.title == "Journaling" })
+        // Without an explicit new-habit request the step guard still applies.
+        val m2 = meru()
+        val said2 = mutableListOf("I did my journal habit")
+        val t2 = Tools(m2, null, heard = { said2 })
+        val r2 = t2.run("add_habit", JSONObject().put("title", "Journal").put("kind", "check"))
+        assertTrue(r2.has("error"))
+    }
+
+    @Test fun aShortReplyToTheReminderQuestionCanAddTheEvent() {
+        val m = meru()
+        val said = mutableListOf("Add mom's birthday on December 25th")
+        val tools = Tools(m, null, heard = { said })
+        val bday = JSONArray().put(JSONObject().put("title", "Mom's birthday").put("date", "2026-12-25"))
+        val ask = tools.run("add_events", JSONObject().put("events", bday))
+        assertTrue(ask.toString(), ask.optBoolean("needs_answer"))
+        assertTrue(m.snapshot().events.isEmpty())
+        said += "Remind me at nine am"
+        val r = tools.run("add_events", JSONObject().put("events", bday).put("remind_at", "09:00"))
+        assertTrue(r.toString(), r.optBoolean("ok"))
+        assertEquals("9:00 AM on the day", m.whenOf(m.snapshot().events.single()).substringAfter("reminder "))
+        // A bare "no" to the reminder question is not a meal cancellation: the model calls with none.
+        val m2 = meru()
+        val said2 = mutableListOf("Add mom's birthday on December 25th")
+        val t2 = Tools(m2, null, heard = { said2 })
+        t2.run("add_events", JSONObject().put("events", bday))
+        said2 += "No"
+        val r2 = t2.run("add_events", JSONObject().put("events", bday).put("remind_at", "none"))
+        assertTrue(r2.toString(), r2.optBoolean("ok") && m2.snapshot().events.size == 1)
+    }
+
     @Test fun eventsCanBeChangedAndRemoved() {
         val m = meru()
         m.keepList("x", "2027-01-10 | City Marathon 2027 | 06:30 | Asia/Kolkata")
@@ -126,6 +202,12 @@ class BrainTest {
         assertTrue("hints found in what the assistant reads: $found", found.isEmpty())
     }
 
+    @Test fun talkBackInstructionIsOnlySentWhenEnabled() {
+        val m = meru()
+        assertTrue(Brain.instructions("English", Evals.NOW, Evals.ZONE, m, talkBack = true).contains("Talk back on"))
+        assertFalse(Brain.instructions("English", Evals.NOW, Evals.ZONE, m, talkBack = false).contains("Talk back on"))
+    }
+
     @Test fun whatIsReadEveryTurnStaysSmall() {
         val instructions = Brain.instructions("English", Evals.NOW, Evals.ZONE, meru())
         // As sent on the phone with the user's Meru (the evals add update_event for pretend events).
@@ -135,7 +217,20 @@ class BrainTest {
         // the pretend Meru's brief here also carries 38 characters a real session doesn't.
         // 10,200 since 17 Dec 2026: add_task and update_task take remind_before (default 10 minutes early).
         // 10,750 since 17 Dec 2026: one log action for sleep, waking, meals and notes (merged from two to save ~280).
-        assertTrue("instructions ${instructions.length} + tools ${tools.length} chars", instructions.length + tools.length < 10_750)
+        // 15,000: the voice mirrors the app's task and habit controls (timers, pause/resume/delete, plan/reminder,
+        // checklist removal, task clearing/tags) and every tool says how to resolve the right item first.
+        assertTrue("instructions ${instructions.length} + tools ${tools.length} chars", instructions.length + tools.length < 15_000)
+    }
+
+    @Test fun newToolsAreOfferedOnlyWhenTheConnectedMeruAnswersThem() {
+        val old = Brain.tools(real = true, report = true, actions = setOf("report", "add_task", "update_task", "find")).toString()
+        assertFalse("older Meru has no timer tools", old.contains("\"start_timer\""))
+        assertFalse("older Meru can't delete tasks", old.contains("\"delete_task\""))
+        assertFalse("older Meru can't pause habits", old.contains("\"pause_habit\""))
+        assertTrue(old.contains("\"add_task\"") && old.contains("\"find\""))
+        val full = Brain.tools(real = true, report = true, actions = FakeMeru().actions).toString()
+        listOf("start_timer", "stop_timer", "pause_timer", "resume_timer", "delete_task", "pause_habit", "resume_habit", "delete_habit")
+            .forEach { assertTrue("missing $it", full.contains("\"$it\"")) }
     }
 
     @Test fun everyEvalCaseHasAUniqueName() {
@@ -159,6 +254,14 @@ class BrainTest {
         assertTrue(30.0 in Tools.numbers("half an hour"))
         assertTrue(15.0 in Tools.numbers("I did fifteen squats"))
         assertFalse(20.0 in Tools.numbers("twenty five"))
+        assertTrue(10_000.0 in Tools.numbers("ten thousand steps a day"))
+        assertTrue(10_000.0 in Tools.numbers("steps goal is 10,000 today"))
+        assertTrue(12_000.0 in Tools.numbers("12,000 steps"))
+        assertTrue(12_000.0 in Tools.numbers("twelve thousand"))
+        assertTrue(100_000.0 in Tools.numbers("one lakh"))
+        assertTrue(2_500.0 in Tools.numbers("twenty five hundred"))
+        assertTrue(24.0 in Tools.numbers("two dozen"))
+        assertTrue(1_000_000.0 in Tools.numbers("a million"))
     }
 
     @Test fun stoppingTheTimerLogsOnce() {
@@ -189,6 +292,9 @@ class BrainTest {
 
     @Test fun moreClaimShapes() {
         assertTrue(Claims.found("I've got Sam's birthday down for March 3rd. Would you like a reminder?"))
+        assertTrue(Claims.found("Perfect, I've checked off Lunch and saved it in your day log."))
+        assertTrue(Claims.found("Lunch has been checked off for today."))
+        assertTrue(Claims.found("I've completed the task and logged the minutes."))
         assertFalse(Claims.found("I have not added anything yet."))
     }
 }

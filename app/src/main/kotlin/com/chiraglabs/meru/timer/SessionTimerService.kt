@@ -764,18 +764,37 @@ class SessionTimerService : Service() {
          * seconds (second-level precision); null = open-ended.
          */
         fun start(context: Context, habitId: Long, title: String, icon: String, limitSeconds: Int?) {
+            val intent = Intent(context, SessionTimerService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_HABIT_ID, habitId)
+                .putExtra(EXTRA_TITLE, title)
+                .putExtra(EXTRA_ICON, icon)
+                .putExtra(EXTRA_LIMIT, limitSeconds ?: -1)
             try {
-                androidx.core.content.ContextCompat.startForegroundService(
-                    context,
-                    Intent(context, SessionTimerService::class.java)
-                        .setAction(ACTION_START)
-                        .putExtra(EXTRA_HABIT_ID, habitId)
-                        .putExtra(EXTRA_TITLE, title)
-                        .putExtra(EXTRA_ICON, icon)
-                        .putExtra(EXTRA_LIMIT, limitSeconds ?: -1),
-                )
+                androidx.core.content.ContextCompat.startForegroundService(context, intent)
             } catch (e: Exception) {
-                android.util.Log.e("SessionTimerService", "Failed to start focus session", e)
+                // Voice can ask Meru to start a timer while Meru is in the background (Meru Live's
+                // voice door, or the screen off): Android 12+ refuses a direct foreground start.
+                // Starting from an alarm is the user-requested exemption; retry through one now.
+                android.util.Log.i("SessionTimerService", "Starting focus session through an alarm: ${e.javaClass.simpleName}")
+                startViaAlarm(context, intent)
+            }
+        }
+
+        /** Start the session from an exact alarm, the one background start Android allows. */
+        private fun startViaAlarm(context: Context, intent: Intent) {
+            try {
+                val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                if (!am.canScheduleExactAlarms()) {
+                    android.util.Log.w("SessionTimerService", "Couldn't start focus session in the background: exact alarms are off")
+                    return
+                }
+                val pi = PendingIntent.getForegroundService(
+                    context, 43, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, android.os.SystemClock.elapsedRealtime() + 80, pi)
+            } catch (e: Exception) {
+                android.util.Log.e("SessionTimerService", "Failed to start focus session via exact alarm", e)
             }
         }
 

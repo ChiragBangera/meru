@@ -55,6 +55,7 @@ dependencies {
     implementation(libs.okhttp)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    testImplementation(libs.mockwebserver)
     // Android's org.json is a stub in local tests; the real one runs the checks on the laptop.
     testImplementation(libs.json)
 }

@@ -74,7 +74,26 @@ class DayLogToolTest {
         assertEquals(null, Tools.mealCorrection("Create a water habit", target, false))
         assertEquals(null, Tools.mealCorrection("I had lunch", "Check it off?", true))
         assertTrue(Tools.mealCorrection("I had lunch", "I cannot do that.", false)?.contains("log") == true)
+        assertTrue(Tools.isMealReport("I just had lunch."))
+        assertTrue(Tools.isMealReport("I've had lunch"))
+        assertTrue(!Tools.isMealReport("I had lunch with Sam"))
         assertEquals(null, Tools.mealCorrection("I did not have lunch", "Okay.", false))
+    }
+
+    @Test fun yesAlwaysDoThatKeepsThePromptedChoiceAndRemembers() {
+        val data = FakeMeru(now = { Evals.NOW }, zone = Evals.ZONE, existingLunch = true)
+        val said = mutableListOf("I had lunch")
+        val tools = Tools(data, null, heard = { said })
+        val ask = tools.run("log", JSONObject().put("kind", "meal").put("label", "lunch"))
+        assertTrue(ask.toString(), ask.optBoolean("needs_answer"))
+        said += "Yes, always do that"
+        // Even if the model guesses choice=log, "always do that" confirms the offered check-off.
+        val r = tools.run("log", JSONObject().put("kind", "reply").put("choice", "log").put("label", "lunch").put("said", "yes always do that"))
+        assertTrue(r.toString(), r.optBoolean("ok"))
+        assertTrue(r.getString("say"), r.getString("say").contains("Lunch checked off and logged"))
+        assertTrue(r.getString("say").contains("always check off Lunch", true))
+        assertTrue(data.snapshot().habits.first { it.id == "hLunch" }.complete)
+        assertEquals(1, data.dayLog.size)
     }
 
     @Test fun replayPhoneToolCallsThroughTheSameAssertionsAsTheTestApp() {
