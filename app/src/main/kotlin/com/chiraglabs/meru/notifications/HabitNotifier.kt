@@ -84,6 +84,8 @@ object HabitNotifier {
     private const val X_TOMORROW = "tomorrow"
     private const val X_OLD_DUE = "oldDue"
     private const val X_OLD_ALLDAY = "oldAllDay"
+    private const val X_OLD_DUES = "oldDues"
+    private const val X_OLD_ALLDAYS = "oldAllDays"
 
     private enum class Undo { CHECK, STEP, COUNT, TOTAL, TIME, CHECKIN, TASK_DONE, TASK_MOVE }
 
@@ -580,8 +582,13 @@ object HabitNotifier {
                 val ids = intent.getLongArrayExtra(X_TASKS) ?: return
                 val tomorrow = intent.getBooleanExtra(X_TOMORROW, false)
                 val first = d.db.taskDao().getById(ids.first()) ?: return
-                for (id in ids) {
+                // Each task had its own date (a whole overdue digest moves together): keep them all for Undo.
+                val oldDues = LongArray(ids.size) { -1L }
+                val oldAllDays = BooleanArray(ids.size)
+                for ((i, id) in ids.withIndex()) {
                     val t = d.db.taskDao().getById(id) ?: continue
+                    oldDues[i] = t.dueAt ?: -1L
+                    oldAllDays[i] = t.allDay
                     val (due, allDay) = if (tomorrow) movedToTomorrow(t) else movedToToday()
                     d.repo.setDueDateTasks(setOf(id), due, allDay)
                 }
@@ -589,7 +596,10 @@ object HabitNotifier {
                 else CardWords(if (ids.size == 1) "${first.title} · this evening" else "${ids.size} tasks moved to today", "Due this evening")
                 post(
                     context, NotifKind.TASK_DUE, notifId,
-                    Card(words, listOf(undoAct(Undo.TASK_MOVE) { putExtra(X_OLD_DUE, first.dueAt ?: -1L); putExtra(X_OLD_ALLDAY, first.allDay) }), sub = "Tasks", timeoutMs = UNDO_MS),
+                    Card(words, listOf(undoAct(Undo.TASK_MOVE) {
+                        putExtra(X_OLD_DUES, oldDues)
+                        putExtra(X_OLD_ALLDAYS, oldAllDays)
+                    }), sub = "Tasks", timeoutMs = UNDO_MS),
                     silent = true,
                 )
                 NotificationScheduler(context).rescheduleAll()
@@ -618,8 +628,11 @@ object HabitNotifier {
                 return
             }
             Undo.TASK_MOVE -> {
-                val old = intent.getLongExtra(X_OLD_DUE, -1L).takeIf { it > 0 }
-                intent.getLongArrayExtra(X_TASKS)?.toSet()?.let { d.repo.setDueDateTasks(it, old, intent.getBooleanExtra(X_OLD_ALLDAY, false)) }
+                val ids = intent.getLongArrayExtra(X_TASKS) ?: return
+                restoreTaskMove(
+                    ids, intent.getLongArrayExtra(X_OLD_DUES), intent.getBooleanArrayExtra(X_OLD_ALLDAYS),
+                    intent.getLongExtra(X_OLD_DUE, -1L), intent.getBooleanExtra(X_OLD_ALLDAY, false),
+                ).forEach { (id, due, allDay) -> d.repo.setDueDateTasks(setOf(id), due, allDay) }
                 nm.cancel(notifId)
                 return
             }
@@ -722,6 +735,24 @@ object HabitNotifier {
         } catch (_: SecurityException) {
             // Notifications not allowed: Settings › Notifications says so.
         }
+    }
+}
+
+/**
+ * Each task's date before a notification "Move" action. New cards store them per task (a whole
+ * overdue digest moves together); older single-task cards fall back to the one saved date.
+ */
+internal fun restoreTaskMove(
+    ids: LongArray,
+    oldDues: LongArray?,
+    oldAllDays: BooleanArray?,
+    legacyDue: Long,
+    legacyAllDay: Boolean,
+): List<Triple<Long, Long?, Boolean>> {
+    val perTask = oldDues != null && oldAllDays != null && oldDues.size == ids.size && oldAllDays.size == ids.size
+    return ids.mapIndexed { i, id ->
+        if (perTask) Triple(id, oldDues!![i].takeIf { it > 0 }, oldAllDays!![i])
+        else Triple(id, legacyDue.takeIf { it > 0 }, legacyAllDay)
     }
 }
 

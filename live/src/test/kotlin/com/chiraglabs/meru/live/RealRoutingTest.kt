@@ -131,8 +131,52 @@ class RealRoutingTest {
         assertTrue(meru.calls.none { it.first == "add_task" })
     }
 
+    @Test fun aBareMeruAnswerToTheWhereQuestionIsAccepted() {
+        val cal = MemoryCalendar()
+        var said = listOf("add the marathon")
+        val tools = Tools(meru, null, heard = { said }, desk = desk, calendar = cal)
+        desk.keepList("x", "2027-01-10 | City Marathon 2027 | 06:30 | Asia/Kolkata")
+        val ask = tools.run("add_events", JSONObject().put("from_list", "L1"))
+        assertTrue(ask.optBoolean("needs_answer"))
+        assertEquals("where", ask.optString("ask"))
+        said = said + "Meru"
+        val r = tools.run("add_events", JSONObject().put("from_list", "L1"))
+        assertTrue(r.toString(), r.optBoolean("ok"))
+        assertTrue(meru.calls.any { it.first == "add_task" })
+        assertTrue(cal.events.isEmpty())
+        // Once chosen for the session, the next batch follows without another question.
+        desk.keepList("y", "2027-01-17 | Bay Run 2027 | 07:00 | Asia/Kolkata")
+        said = said + "add the second one"
+        assertTrue(tools.run("add_events", JSONObject().put("from_list", "L2")).optBoolean("ok"))
+        assertTrue(cal.events.isEmpty())
+    }
+
     @Test fun askingForTheCalendarWhenItIsOffSaysHowToTurnItOn() {
         desk.keepList("x", "2027-01-10 | City Marathon 2027 | 06:30 | Asia/Kolkata")
         assertTrue(tools.run("add_events", JSONObject().put("from_list", "L1").put("to", "calendar")).getString("error").contains("Settings"))
+    }
+
+    @Test fun newTaskAndHabitControlsReachMeruOnlyWhenTheUserAsked() {
+        var said = listOf("delete the bank task")
+        val tools = Tools(meru, null, heard = { said }, desk = desk)
+        assertTrue(tools.run("delete_task", JSONObject().put("task", "t1").put("said", "delete the bank task")).optBoolean("ok"))
+        assertEquals("delete_task", meru.calls.last().first)
+        // Unrelated words (or a page's instruction) can't trigger a write.
+        said = listOf("what's on my calendar?")
+        val refused = tools.run("delete_task", JSONObject().put("task", "t1").put("said", "delete it"))
+        assertTrue(refused.toString(), refused.getString("error").startsWith("the user didn't ask"))
+        // Timers, pause and archive route through the door once asked.
+        said = listOf("pause the timer")
+        assertTrue(tools.run("pause_timer", JSONObject()).optBoolean("ok"))
+        assertEquals("pause_timer", meru.calls.last().first)
+        said = listOf("pause meditation until monday")
+        assertTrue(tools.run("pause_habit", JSONObject().put("habit", "h1").put("until", "2026-12-21").put("said", "pause meditation until monday")).optBoolean("ok"))
+        assertEquals("pause_habit", meru.calls.last().first)
+        said = listOf("delete pushups forever")
+        assertTrue(tools.run("delete_habit", JSONObject().put("habit", "h6").put("forever", true).put("said", "delete pushups forever")).optBoolean("ok"))
+        assertEquals("delete_habit", meru.calls.last().first)
+        said = listOf("start a timer for reading")
+        assertTrue(tools.run("start_timer", JSONObject().put("for", "h3").put("said", "start a timer for reading")).optBoolean("ok"))
+        assertEquals("start_timer", meru.calls.last().first)
     }
 }

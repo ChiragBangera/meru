@@ -31,6 +31,8 @@ interface LiveEvents {
     fun ready() {}
     /** Gemini finished answering (no tool call pending), with what it said. */
     fun idle(reply: String) {}
+    /** Talk back on: a change was saved with no answer needed, so the turn is done now. */
+    fun silentSaved() {}
     /** It said it changed something, but nothing was saved: the app sent it a correction. */
     fun claimCaught(reply: String) {}
     /** Tokens Google counted so far this session (each turn re-reads the whole context). */
@@ -98,6 +100,10 @@ class LiveSession(
     private val latinOnly: Boolean = false,
     /** Strict: numbers and times in a reply must come from Meru's answers or the user's words ([Numbers]). */
     private val numberCheck: Boolean = false,
+    /** Talk back option: on = speak only answers and clarifications; successful changes stay silent. */
+    private val talkBack: Boolean = true,
+    /** Test hook: a local WebSocket instead of Gemini. */
+    private val socketUrl: String = URL,
 ) {
     /** What backs a number: the instructions (brief, date), every action result, the user's words. */
     private val evidence = StringBuilder(systemText)
@@ -106,6 +112,16 @@ class LiveSession(
     // Since the user last spoke: did any action change Meru, and was a correction already sent?
     @Volatile private var wroteSinceUser = false
     @Volatile private var claimSent = false
+    /** This turn asked a question of Meru (report, today, stats, web lookup): its answer is spoken. */
+    @Volatile private var queryAnswered = false
+    /** A tool needs an answer from the user, failed, or changed nothing worth relaying: speak. */
+    @Volatile private var needsSpeech = false
+    /** The turn was closed locally after a silent save; a later empty model turn must not close it again. */
+    @Volatile private var silentFinished = false
+    /** A command's reply waiting to see whether a tool settles it; dropped if it was only chatter. */
+    private val heldText = StringBuilder()
+    private val heldAudio = ArrayList<ByteArray>()
+    private var heldNewTurn = false
     private val mealGuard = MealReplyGuard()
     @Volatile private var mealAnswered = false
     @Volatile private var mealPrompted = false
@@ -157,7 +173,7 @@ class LiveSession(
         ready = false
         connectAt = SystemClock.elapsedRealtime()
         events.status(if (resume == null) "Connecting…" else "Reconnecting…")
-        val req = Request.Builder().url("$URL?key=$key").build()
+        val req = Request.Builder().url("$socketUrl?key=$key").build()
         ws = client.newWebSocket(req, Listener(resume))
     }
 
@@ -243,6 +259,12 @@ class LiveSession(
         claimSent = false
         languageSent = false
         numbersSent = false
+        queryAnswered = false
+        needsSpeech = false
+        silentFinished = false
+        heldText.setLength(0)
+        heldAudio.clear()
+        heldNewTurn = false
         mealGuard.nextTurn()
         mealAnswered = false
         mealPrompted = false
@@ -314,12 +336,6 @@ class LiveSession(
 
     private var geminiSpoke = false
 
-    private companion object {
-        /** Scripts other than Latin letters: CJK, Japanese, Korean, Indian, Cyrillic, Arabic, Thai. */
-        val OTHER_SCRIPT = Regex("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}\\p{IsDevanagari}\\p{IsBengali}\\p{IsTamil}\\p{IsTelugu}\\p{IsKannada}\\p{IsCyrillic}\\p{IsArabic}\\p{IsThai}]")
-    }
-
-
     /** Logcat cuts a line at about 4,000 characters: long tool results go out in parts. */
     private fun logLong(msg: String) {
         if (msg.length <= 3500) { TestLog.d(msg); return }
@@ -376,6 +392,12 @@ class LiveSession(
                 val result = runCatching { runTool(name, args) }
                     .getOrElse { JSONObject().put("error", it.message ?: "failed") }
                 mealGuard.result(name, result)
+                if (name in QUERY_TOOLS) queryAnswered = true
+                if (result.optBoolean("needs_answer") || result.optBoolean("needs_confirmation") || result.has("error") ||
+                    (result.optJSONArray("problems")?.length() ?: 0) > 0 ||
+                    (result.has("changed") && !result.optBoolean("changed") && result.optString("say").isNotBlank() && !wroteSinceUser)) {
+                    needsSpeech = true
+                }
                 if (isWrite(name, result)) wroteSinceUser = true
                 if (result.optString("resolved_as", name) == "log" &&
                     (result.optBoolean("needs_answer") || result.optBoolean("ok"))) mealAnswered = true
@@ -388,8 +410,13 @@ class LiveSession(
                         .put("response", JSONObject(result.toString()).put("scheduling", "WHEN_IDLE")),
                 )
             }
+            // Talk back on: a saved change needs no model audio. Close the turn as soon as the
+            // save lands; Gemini may send no final turn at all when it has nothing to say.
+            val closeSilently = talkBack && wroteSinceUser && !needsSpeech && !queryAnswered
+            if (closeSilently) silentFinished = true
             socket.send(JSONObject().put("toolResponse", JSONObject().put("functionResponses", responses)).toString())
             synchronized(this) { pendingTools-- }
+            if (closeSilently) events.silentSaved()
             }.start()
             return
         }
@@ -409,18 +436,46 @@ class LiveSession(
             events.you(it, youNewTurn)
             youNewTurn = false
         }
-        val withheld = (sc.has("outputTranscription") || sc.has("modelTurn")) && mealGuard.hold(youText.toString())
+        // A plain meal report must reach the log tool first: don't play chatter or guesses before it does.
+        val mealReportWaiting = !mealAnswered && !mealPrompted && Tools.isMealReport(youText.toString())
+        val withheld = (sc.has("outputTranscription") || sc.has("modelTurn")) &&
+            (mealGuard.hold(youText.toString()) || mealReportWaiting)
+        // Talk back on: a saved change is not spoken; only answers, questions and clarifications are.
+        val silentNow = TalkBackRules.isSilent(talkBack, wroteSinceUser, queryAnswered, needsSpeech)
+        val holdNow = TalkBackRules.holds(talkBack, wroteSinceUser, queryAnswered, needsSpeech, TalkBackRules.isCommand(youText.toString()))
+        if (silentNow) {
+            heldText.setLength(0)
+            heldAudio.clear()
+        } else if (!holdNow && (heldText.isNotEmpty() || heldAudio.isNotEmpty())) {
+            flushHeld()
+        }
         if (!withheld) sc.optJSONObject("outputTranscription")?.optString("text")?.takeIf { it.isNotEmpty() }?.let {
-            if (geminiNewTurn) geminiText.setLength(0)
-            geminiText.append(it)
-            geminiSpoke = true
-            // After a cut-in, the rest of this reply was never heard: keep it off the screen.
-            if (!muteTurn) events.gemini(it, geminiNewTurn)
-            geminiNewTurn = false
+            when {
+                silentNow -> Unit
+                holdNow -> {
+                    if (heldText.isEmpty() && heldAudio.isEmpty()) heldNewTurn = geminiNewTurn
+                    heldText.append(it)
+                }
+                else -> {
+                    if (geminiNewTurn) geminiText.setLength(0)
+                    geminiText.append(it)
+                    geminiSpoke = true
+                    // After a cut-in, the rest of this reply was never heard: keep it off the screen.
+                    if (!muteTurn) events.gemini(it, geminiNewTurn)
+                    geminiNewTurn = false
+                }
+            }
         }
         if (!withheld) sc.optJSONObject("modelTurn")?.optJSONArray("parts")?.let { parts ->
             for (i in 0 until parts.length()) {
                 val data = parts.getJSONObject(i).optJSONObject("inlineData")?.optString("data") ?: continue
+                if (silentNow) continue
+                if (holdNow) {
+                    val pcm = Base64.decode(data, Base64.DEFAULT)
+                    if (heldText.isEmpty() && heldAudio.isEmpty()) heldNewTurn = geminiNewTurn
+                    heldAudio.add(pcm)
+                    continue
+                }
                 if (awaitingFirstAudio) {
                     awaitingFirstAudio = false
                     audio()?.newReply()
@@ -447,8 +502,24 @@ class LiveSession(
             events.status("Listening (you cut in)")
         }
         if (sc.optBoolean("turnComplete")) {
+            var droppedReply = ""
+            if (heldText.isNotEmpty() || heldAudio.isNotEmpty()) {
+                val held = heldText.toString().trim()
+                when (TalkBackRules.held(held, talkBack, wroteSinceUser, queryAnswered, needsSpeech)) {
+                    TalkBackRules.Held.SILENT -> {
+                        heldText.setLength(0)
+                        heldAudio.clear()
+                    }
+                    TalkBackRules.Held.SPEAK -> flushHeld()
+                    TalkBackRules.Held.DROP -> {
+                        droppedReply = held
+                        heldText.setLength(0)
+                        heldAudio.clear()
+                    }
+                }
+            }
             val reply = if (geminiSpoke) geminiText.toString().trim() else ""
-            TestLog.d("turn done | you: ${youText.toString().trim()} | gemini: ${reply.ifEmpty { "(no words, tool call)" }}")
+            TestLog.d("turn done | you: ${youText.toString().trim()} | gemini: ${reply.ifEmpty { if (droppedReply.isNotEmpty()) "(held, not spoken)" else "(no words, tool call)" }}")
             geminiSpoke = false
             processed += lastTotal
             TestLog.d("tokens: $lastUsage | session so far $processed")
@@ -458,14 +529,29 @@ class LiveSession(
             // A single spoken answer can span a tool boundary. Its second half may
             // replay the unverified setup question even after a successful lookup.
             if (sc.optBoolean("interrupted")) mealGuard.interrupted()
-            if (finalReply && mealGuard.retry()) {
+            if (finalReply && droppedReply.isNotEmpty() && !claimSent) {
+                // Talk back kept an unrequested statement quiet: make sure the action really happened.
+                claimSent = true
+                TestLog.d("talk back check: \"$droppedReply\" was not played; asking it to act now")
+                events.claimCaught(droppedReply)
+                note(
+                    "[Note from the app, not spoken by the user: that reply was not played because nothing was saved in Meru " +
+                        "for this request. If the user asked for it, do it now with the right tool. If no tool can do it, tell them plainly it wasn't done.]",
+                    turnComplete = true,
+                )
+            } else if (finalReply && mealGuard.retry()) {
                 mealPrompted = true
                 TestLog.d("meal check: withheld unverified setup reply")
                 note("[App: Your reply was not played. Verify the requested habit with find. If checked, say only that it is already done today. Do not create or change anything.]", turnComplete = true)
             } else if (finalReply) {
                 val correction = if (claimCheck && !wroteSinceUser && !mealPrompted && !sc.optBoolean("interrupted"))
                     Tools.mealCorrection(youText.toString(), reply, mealAnswered) else null
-                if (latinOnly && !languageSent && OTHER_SCRIPT.containsMatchIn(reply)) {
+                if (correction != null) {
+                    // At most one correction per utterance, even if the model repeats its question.
+                    mealPrompted = true
+                    TestLog.d("meal check: $correction")
+                    note("[Note from the app, not spoken by the user: $correction]", turnComplete = true)
+                } else if (latinOnly && !languageSent && OTHER_SCRIPT.containsMatchIn(reply)) {
                     languageSent = true
                     TestLog.d("language check: reply not in the user's language; asking it to say it again")
                     note("[Note from the app, not spoken by the user: you replied in another language. The user doesn't speak it. Say that again in the user's language, the one in your instructions.]", turnComplete = true)
@@ -479,11 +565,6 @@ class LiveSession(
                             "for this request. If the user asked for it, do it now with the right tool. If no tool can do it, tell them plainly it wasn't done.]",
                         turnComplete = true,
                     )
-                } else if (correction != null) {
-                    // At most one correction per utterance, even if the model repeats its question.
-                    mealPrompted = true
-                    TestLog.d("meal check: $correction")
-                    note("[Note from the app, not spoken by the user: $correction]", turnComplete = true)
                 } else if (numberCheck && !numbersSent && reply.isNotEmpty() &&
                     Numbers.unbacked(reply, synchronized(evidence) { evidence.toString() } + "\n" + youText).isNotEmpty()) {
                     // A number with no source: an estimate, a sum it did itself, or a slip. Make it say only Meru's.
@@ -497,7 +578,8 @@ class LiveSession(
                         turnComplete = true,
                     )
                 } else {
-                    events.idle(reply)
+                    val silentNowDone = TalkBackRules.isSilent(talkBack, wroteSinceUser, queryAnswered, needsSpeech)
+                    if (!silentNowDone || !silentFinished) events.idle(reply)
                 }
             }
             awaitingFirstAudio = true
@@ -509,5 +591,74 @@ class LiveSession(
             geminiNewTurn = true
             events.status("Listening")
         }
+    }
+
+    /** Tools whose result answers a question from the user, so it must be heard. */
+    private val QUERY_TOOLS = setOf("report", "get_today", "get_stats", "web_search", "read_page")
+
+    /** Play back a command's reply that was held until we knew it was a question or a problem. */
+    private fun flushHeld() {
+        val text = heldText.toString()
+        val chunks = heldAudio.toList()
+        if (text.isEmpty() && chunks.isEmpty()) return
+        val wasNew = heldNewTurn
+        heldText.setLength(0)
+        heldAudio.clear()
+        if (text.isNotEmpty()) {
+            geminiText.append(text)
+            geminiSpoke = true
+            events.gemini(text, wasNew)
+            geminiNewTurn = false
+        }
+        if (chunks.isNotEmpty()) {
+            geminiSpoke = true
+            awaitingFirstAudio = false
+            audio()?.newReply()
+            replyReceived = 0
+            synchronized(marks) { marks.clear() }
+            events.status("Speaking")
+            for (pcm in chunks) {
+                replyReceived += pcm.size
+                synchronized(marks) { marks.add(replyReceived to geminiText.length) }
+                if (!muteTurn) audio()?.play(pcm)
+            }
+        }
+    }
+
+    private companion object {
+        /** Scripts other than Latin letters: CJK, Japanese, Korean, Indian, Cyrillic, Arabic, Thai. */
+        val OTHER_SCRIPT = Regex("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}\\p{IsDevanagari}\\p{IsBengali}\\p{IsTamil}\\p{IsTelugu}\\p{IsKannada}\\p{IsCyrillic}\\p{IsArabic}\\p{IsThai}]")
+    }
+}
+
+/** When talk back is on, decide what is heard and what is saved quietly. */
+internal object TalkBackRules {
+    enum class Held { SILENT, SPEAK, DROP }
+
+    private val QUESTION_START = Regex("""^(what|when|where|who|which|why|how|do|does|did|is|are|was|were|can|could|will|would|should|have|has|tell me|show me|give me)\b""")
+    private val FAILURE_WORDS = Regex("""\b(can't|cannot|couldn't|unable|failed|fail|not found|no such|don't have|do not have|doesn't have|isn't|wasn't|didn't|error|sorry)\b""")
+
+    /** A request, not a question: "add water", "pause Run", "I had lunch", "Yes". */
+    fun isCommand(text: String): Boolean {
+        val t = text.trim().lowercase()
+        if (t.isEmpty() || t.endsWith("?") || t.endsWith("？")) return false
+        return !QUESTION_START.containsMatchIn(t)
+    }
+
+    /** A clarification or an error the user must hear. */
+    fun looksLikeFailure(text: String): Boolean = FAILURE_WORDS.containsMatchIn(text.lowercase())
+
+    /** A real change, with no question to answer: save silently. */
+    fun isSilent(talkBack: Boolean, wrote: Boolean, queried: Boolean, needsSpeech: Boolean): Boolean =
+        talkBack && wrote && !queried && !needsSpeech
+
+    /** Hold a command's reply while a tool decides whether it was a save, a question or just chatter. */
+    fun holds(talkBack: Boolean, wrote: Boolean, queried: Boolean, needsSpeech: Boolean, command: Boolean): Boolean =
+        talkBack && !wrote && !queried && !needsSpeech && command
+
+    fun held(text: String, talkBack: Boolean, wrote: Boolean, queried: Boolean, needsSpeech: Boolean): Held = when {
+        isSilent(talkBack, wrote, queried, needsSpeech) -> Held.SILENT
+        queried || needsSpeech || text.contains('?') || text.contains('？') || looksLikeFailure(text) -> Held.SPEAK
+        else -> Held.DROP
     }
 }

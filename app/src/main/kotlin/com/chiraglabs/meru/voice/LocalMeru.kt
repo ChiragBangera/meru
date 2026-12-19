@@ -11,7 +11,7 @@ import org.json.JSONObject
  * the same code the voice door uses for the separate app. One per session, so undo is per session.
  */
 class LocalMeru(app: MeruApp) : MeruPort {
-    private val voice = VoiceActions(app.repository, app.database)
+    private val voice = VoiceActions(app.repository, app.database, timer = AppVoiceTimer(app))
 
     override val label = "Meru"
     override val actions: Set<String> get() = VoiceContract.ACTIONS.toSet()

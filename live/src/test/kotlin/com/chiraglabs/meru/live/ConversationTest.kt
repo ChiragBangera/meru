@@ -53,6 +53,27 @@ class ConversationTest {
         assertTrue(timer.expired(82_000, 21_000, false))
     }
 
+    @Test fun askingWhereEventsGoDoesNotShowReminderChoices() {
+        val c = Conversation()
+        c.result("add_events", JSONObject("""{"needs_answer":true,"ask":"where","say":"Ask: Meru or the phone calendar?"}"""))
+        c.finishReply("Meru or your phone calendar?")
+        assertFalse(c.reminderChoice)
+        assertEquals(Phase.Asking, c.phase)
+        c.result("add_events", JSONObject("""{"needs_answer":true}"""))
+        c.finishReply("No start time. Check it off?")
+        assertTrue(c.reminderChoice)
+    }
+
+    @Test fun completedCountsOnlyRealChangesAndUndo() {
+        chat.result("get_today", JSONObject("""{"ok":true,"say":"Today"}"""))
+        chat.result("log", JSONObject("""{"ok":true,"changed":false,"say":"Already checked. Nothing changed."}"""))
+        assertEquals(0, chat.completed)
+        chat.result("log", JSONObject("""{"ok":true,"say":"Lunch logged at 12:00."}"""))
+        assertEquals(1, chat.completed)
+        chat.result("undo", JSONObject("""{"ok":true,"say":"Undone (log lunch)."}"""))
+        assertEquals(2, chat.completed)
+    }
+
     @Test fun aQuestionAndACancellationAreNeverReceipts() {
         chat.result("log", JSONObject("""{"needs_answer":true,"say":"Check off Lunch?"}"""))
         chat.finishReply("")

@@ -61,9 +61,12 @@ internal object Updater {
     fun maybeCheck(context: Context) {
         if (!enabled) return
         val prefs = context.getSharedPreferences("meru_live", 0)
-        if (System.currentTimeMillis() - prefs.getLong("update_checked", 0) < EVERY_MS && state !is State.Idle) return
+        if (!dueForCheck(prefs.getLong("update_checked", 0), System.currentTimeMillis())) return
         check(context, manual = false)
     }
+
+    /** At most one automatic check every 12 hours, including across fresh app processes. */
+    internal fun dueForCheck(lastChecked: Long, now: Long) = now - lastChecked >= EVERY_MS
 
     /** "Check for updates": now, and download even on mobile data. */
     // ACCESS_NETWORK_STATE is checked before isActiveNetworkMetered is read (see canSee below).

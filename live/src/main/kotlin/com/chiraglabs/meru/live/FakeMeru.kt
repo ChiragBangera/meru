@@ -35,8 +35,9 @@ data class Step(val title: String, val done: Boolean = false)
 data class Habit(
     val id: String, val title: String, val kind: Kind, val target: Double = 1.0, val unit: String = "",
     val steps: List<Step> = emptyList(), val checked: Boolean = false, val amount: Double = 0.0, val often: String = "every day",
+    val paused: Boolean = false, val total: Boolean = false, val whenText: String = "", val reminderAt: String? = null,
 ) {
-    val complete: Boolean get() = when (kind) {
+    val complete: Boolean get() = if (total) false else when (kind) {
         Kind.CHECK -> checked
         else -> amount >= target
     }
@@ -48,6 +49,7 @@ data class Task(
     val repeat: String = "", val notes: String = "", val minutes: Int = 0,
     /** Minutes before the due time to remind; null without a time. Meru's default: 10. */
     val remindBefore: Int? = null,
+    val tags: List<String> = emptyList(),
 ) {
     val done: Boolean get() = stage == Stage.DONE
 }
@@ -55,7 +57,7 @@ data class Event(
     val id: String, val title: String, val date: LocalDate, val time: LocalTime?, val yearly: Boolean, val note: String = "",
     val endDate: LocalDate? = null, val allDay: Boolean = false, val remindAt: LocalTime? = null, val remindBefore: Int? = null,
 )
-data class Timer(val targetId: String, val title: String, val startedAt: LocalDateTime, val plannedMinutes: Int?)
+data class Timer(val targetId: String, val title: String, val startedAt: LocalDateTime, val plannedMinutes: Int?, val pausedAt: LocalDateTime? = null)
 /** One dated result. No time means the source didn't give one; endDate when it spans several days. */
 data class Row(val date: LocalDate, val title: String, val time: LocalTime?, val zone: String, val endDate: LocalDate? = null)
 /** looked: a page was read after this list came back, so missing start times were looked for once. */
@@ -78,7 +80,10 @@ class FakeMeru(
     private val onChange: () -> Unit = {},
 ) : MeruPort {
     override val label = "pretend Meru"
-    override val actions = setOf("report")
+    override val actions = setOf("report", "get_today", "find", "check_habit", "add_count", "log_minutes", "tick_step",
+        "add_habit", "update_habit", "start_timer", "stop_timer", "pause_timer", "resume_timer",
+        "pause_habit", "resume_habit", "delete_habit", "add_task", "update_task", "complete_task",
+        "tick_checklist_item", "delete_task", "undo", "log_day", "add_note", "get_stats")
 
     override fun call(name: String, args: JSONObject, heard: List<String>): JSONObject = call(name, args)
 
@@ -136,8 +141,14 @@ class FakeMeru(
         "add_habit" -> addHabit(a)
         "update_habit" -> updateHabit(a)
         "stop_timer" -> stopTimer(a.optInt("minutes", 0).takeIf { it > 0 })
+        "pause_timer" -> pauseTimer()
+        "resume_timer" -> resumeTimer()
+        "pause_habit" -> pauseHabit(a.optString("habit"), a.optString("until"))
+        "resume_habit" -> resumeHabit(a.optString("habit"))
+        "delete_habit" -> deleteHabit(a.optString("habit"), a.optBoolean("forever"))
         "add_task" -> addTask(a)
         "update_task" -> updateTask(a)
+        "delete_task" -> deleteTask(a.optString("task"))
         "complete_task" -> completeTask(a.optString("task"), a.optString("said"))
         "tick_checklist_item" -> tickItem(a.optString("task"), a.optString("item"), a.optBoolean("done", true), a.optString("said"))
         "add_events" -> addEvents(a)
@@ -149,8 +160,11 @@ class FakeMeru(
     /** Pretend day log and notes for offline demos. */
     val dayLog get() = state.dayLog
     val notes get() = state.notes
+    fun currentDate(): LocalDate = now().toLocalDate()
 
     private var pendingLog: JSONObject? = null
+    /** What the user chose to always do when reporting a meal, per check habit id ("check" or "log"). */
+    private val logRules = mutableMapOf<String, String>()
 
     private fun logDay(request: JSONObject): JSONObject = write("log ${request.optString("kind")}") {
         val reply = request.optString("kind") == "reply"
@@ -169,15 +183,24 @@ class FakeMeru(
         if (kind == "meal" && label !in listOf("breakfast", "lunch", "dinner")) return@write ask("Which meal was it?")
         val name = if (kind == "meal") label else kind
         val matched = state.habits.singleOrNull { it.kind == Kind.CHECK && it.steps.isEmpty() && it.title.equals(name, true) }
-        if (matched?.complete == true && !reply && request.optString("choice") != "log") {
+        val said = request.optString("said").lowercase().replace('’', '\'')
+        val always = Regex("""\b(always|every time|from now on)\b""").containsMatchIn(said)
+        val logOnly = Regex("""\b(just log|only log|log only)\b""").containsMatchIn(said)
+        val remembered = if (!reply) matched?.let { logRules[it.id] } else null
+        var choice = request.optString("choice").lowercase()
+        if (!reply && choice.isEmpty() && remembered != null) choice = remembered
+        if (reply && always && matched != null) {
+            // A bare "yes" doesn't remember; only "always"/"from now on" does.
+            choice = if (choice == "log" || logOnly) "log" else "check"
+            logRules[matched.id] = choice
+        }
+        if (matched?.complete == true && !reply && choice != "log") {
             return@write ok("${matched.title} already checked. Nothing changed.").put("changed", false)
         }
-        val choice = request.optString("choice")
-        val said = request.optString("said").lowercase()
         if (choice == "cancel") return@write ok("Nothing saved.").put("changed", false)
         val create = reply && matched == null && choice == "create" && listOf("add", "create", "make").any { it in said }
         if ((kind in listOf("meal", "snack") || kind == "wake" && matched != null) && (!reply || matched == null && !create && choice != "log") &&
-            "log" !in said && !("done" in said && matched != null)) {
+            remembered == null && "log" !in said && !("done" in said && matched != null)) {
             pendingLog = JSONObject(a.toString()).put("at", at.format(DateTimeFormatter.ofPattern("HH:mm")))
             return@write ask(if (matched != null) "Check off ${matched.title} and save in Day log?" else "Create a daily $name habit and check it off, or just log it?")
         }
@@ -188,25 +211,54 @@ class FakeMeru(
             replace(matched.copy(checked = true))
         }
         val word = when (kind) { "sleep" -> "Sleep"; "wake" -> "Waking"; "snack" -> "A snack"; "drink" -> "A drink"; else -> label.replaceFirstChar { it.uppercase() } }
-        state = state.copy(dayLog = state.dayLog + (kind to at))
+        state = state.copy(dayLog = state.dayLog + ((if (kind == "meal") "meal:$label" else kind) to at))
         val what = a.optString("what").trim()
-        val checked = if (matched != null && choice != "log" && "log" !in said) "$word checked off and" else word
-        ok("$checked logged at ${at.format(DateTimeFormatter.ofPattern("HH:mm"))}" + (if (what.isNotEmpty()) ": $what" else "") + ".").apply {
-            if (kind == "meal" && (create || matched != null && choice != "log" && "log" !in said)) put("checked_meal", label)
+        val checkOff = matched != null && choice != "log" && "log" !in said
+        val checked = if (checkOff) "$word checked off and" else word
+        val rule = if (reply && always && matched != null) {
+            " I'll always ${if (choice == "log") "just log" else "check off"} ${matched.title} when you report it."
+        } else ""
+        ok("$checked logged at ${at.format(DateTimeFormatter.ofPattern("HH:mm"))}" + (if (what.isNotEmpty()) ": $what" else "") + "." + rule).apply {
+            if (kind == "meal" && (create || checkOff)) put("checked_meal", label)
         }
     }
 
     /** Pretend history for report, shaped like Meru's answer (the real numbers come from Meru's Reports). */
     private fun report(a: JSONObject): JSONObject = synchronized(lock) {
         val measure = a.optString("measure")
-        if (measure !in listOf("times", "amount", "consistency", "streak", "days", "log", "tasks_done", "sessions", "plan")) return err("unknown measure")
-        val about = a.optString("about")
+        if (measure !in listOf("times", "amount", "consistency", "streak", "days", "log", "tasks_done", "sessions", "plan", "sleep", "meals", "notes"))
+            return err("unknown measure")
+        val about = a.optString("about").trim().lowercase()
+        val mealAbout = about in setOf("breakfast", "lunch", "dinner")
         val hs = state.habits.filter { about.isBlank() || about == "habits" || about == "everything" || it.id == about || it.title.contains(about, true) }
-        if (hs.isEmpty() && measure != "tasks_done" && measure != "log") return JSONObject().put("ok", true).put("answer", JSONArray(listOf("Nothing in Meru is called \"$about\".")))
+        val whole = measure in setOf("tasks_done", "log", "sleep", "meals", "notes") || (measure == "times" && mealAbout)
+        if (hs.isEmpty() && !whole) return JSONObject().put("ok", true).put("answer", JSONArray(listOf("Nothing in Meru is called \"${a.optString("about")}\".")))
+        val meals = state.dayLog.filter { it.first.startsWith("meal:") || it.first in setOf("snack", "drink") }
+        val mealsFor = { label: String -> meals.filter { it.first == "meal:$label" } }
         val lines = when (measure) {
-            "times" -> hs.map { "${it.title}: usually 13:20 (middle of 5 days), earliest 13:05, latest 13:45" }
-            "amount" -> hs.map { "${it.title}: ${num(it.target * 5)} ${it.unit.ifBlank { "times" }} on 5 days" }
+            "times" -> if (mealAbout) {
+                val es = mealsFor(about)
+                if (es.isEmpty()) listOf("No $about logged.")
+                else listOf("${about.replaceFirstChar { it.uppercase() }}: ${es.size} ${if (es.size == 1) "time" else "times"}, last at ${es.last().second.format(DateTimeFormatter.ofPattern("HH:mm"))}")
+            } else hs.map { "${it.title}: usually 13:20 (middle of 5 days), earliest 13:05, latest 13:45" }
+            "amount" -> hs.map {
+                if (it.total) "${it.title}: ${num(it.amount)} ${it.unit.ifBlank { "times" }} today"
+                else "${it.title}: ${num(it.target * 5)} ${it.unit.ifBlank { "times" }} on 5 days"
+            }
             "tasks_done" -> listOf("3 tasks finished: 2 on time, 1 late", "Open now: ${state.tasks.count { !it.done }}")
+            "meals" -> {
+                val pick = if (mealAbout) mealsFor(about) else meals
+                if (pick.isEmpty()) listOf("No meals logged.")
+                else pick.groupBy { it.first.removePrefix("meal:") }.map { (name, es) ->
+                    "${name.replaceFirstChar { it.uppercase() }}: ${es.size} ${if (es.size == 1) "time" else "times"}, last at ${es.last().second.format(DateTimeFormatter.ofPattern("HH:mm"))}"
+                }
+            }
+            "sleep" -> {
+                val beds = state.dayLog.filter { it.first == "sleep" }
+                if (beds.isEmpty()) listOf("No bedtimes logged.")
+                else listOf("Bedtime: ${beds.size} ${if (beds.size == 1) "time" else "times"}, last at ${beds.last().second.format(DateTimeFormatter.ofPattern("HH:mm"))}")
+            }
+            "notes" -> if (state.notes.isEmpty()) listOf("No notes.") else state.notes.map { "Note: $it" }
             else -> hs.map { "${it.title}: kept 5 of 7 planned days, missed 2" }
         }
         JSONObject().put("ok", true).put("range", "Last 7 days").put("basis", "pretend data").put("answer", JSONArray(lines))
@@ -227,8 +279,8 @@ class FakeMeru(
         val s = state
         val d = now().toLocalDate()
         val habits = JSONArray()
-        s.habits.forEach { h ->
-            val o = JSONObject().put("id", h.id).put("title", h.title).put("kind", h.kind.name.lowercase())
+        s.habits.filter { !it.paused }.forEach { h ->
+            val o = JSONObject().put("id", h.id).put("title", h.title).put("kind", if (h.total) "total" else h.kind.name.lowercase())
                 .put("progress", progress(h)).put("done", h.complete)
             if (h.steps.isNotEmpty()) o.put("steps", JSONArray(h.steps.mapIndexed { i, st -> "${i + 1} ${st.title}${if (st.done) " ✓" else ""}" }))
             habits.put(o)
@@ -241,9 +293,10 @@ class FakeMeru(
         JSONObject()
             .put("now", now().format(DateTimeFormatter.ofPattern("EEE d MMM yyyy, HH:mm", Locale.ENGLISH)) + " ($zone)")
             .put("habits", habits)
-            .put("timer", s.timer?.let { "${it.title} (${it.targetId}), ${elapsed(it)} min so far" + (it.plannedMinutes?.let { p -> " of $p" } ?: "") } ?: "none")
+            .put("timer", s.timer?.let { "${it.title} (${it.targetId}), ${elapsed(it)} so far" + (it.plannedMinutes?.let { p -> " of $p min" } ?: "") + (if (it.pausedAt != null) ", paused" else "") } ?: "none")
             .put("open_tasks", tasks)
             .put("calendar", JSONObject().put("count", s.events.size).put("next", JSONArray(upcoming.take(5).map { "${it.id} ${it.title}: ${whenOf(it)}" })))
+            .put("moments", JSONArray(MOMENTS))
     }
 
     /**
@@ -252,8 +305,8 @@ class FakeMeru(
      */
     override fun brief(): String = synchronized(lock) {
         val d = now().toLocalDate()
-        val h = state.habits.joinToString("; ") {
-            "${it.id} ${it.title} ${if (it.kind == Kind.CHECK && it.steps.isEmpty()) (if (it.checked) "done" else "to do") else progress(it)}" +
+        val h = state.habits.filter { !it.paused }.joinToString("; ") {
+            "${it.id} ${it.title} ${if (it.total) progress(it) else if (it.kind == Kind.CHECK && it.steps.isEmpty()) (if (it.checked) "done" else "to do") else progress(it)}" +
                 (if (it.steps.isNotEmpty()) " (steps: ${it.steps.joinToString(", ") { st -> st.title + if (st.done) " ✓" else "" }})" else "")
         }
         val open = state.tasks.filter { !it.done }
@@ -262,8 +315,9 @@ class FakeMeru(
             "${it.id} ${it.title} ${if (it.dueDate!! < d) "overdue" else human(it.dueDate, it.dueTime)}" +
                 it.checklist.filter { c -> !c.done }.takeIf { l -> l.isNotEmpty() }?.let { l -> " (items: ${l.take(6).joinToString(", ") { c -> c.title }})" }.orEmpty()
         }
-        "Habits: $h. Timer: ${state.timer?.let { "${it.title} running" } ?: "none"}. Due now: ${t.ifBlank { "nothing" }}" +
-            (if (open.size > now.size) "; ${open.size - now.size} more open tasks" else "") + ". Calendar: ${state.events.size} events" + state.events.filter { it.date >= d }.sortedBy { it.date }.take(2).joinToString("") { "; ${it.id} ${it.title} ${human(it.date, it.time)}" } + "."
+        "Habits: ${h.ifBlank { "none" }}. Timer: ${state.timer?.let { "${it.title} ${if (it.pausedAt != null) "paused" else "running"}" } ?: "none"}. Due now: ${t.ifBlank { "nothing" }}" +
+            (if (open.size > now.size) "; ${open.size - now.size} more open tasks" else "") + ". Moments: ${MOMENTS.joinToString(", ")}. Calendar: ${state.events.size} events" +
+            state.events.filter { it.date >= d }.sortedBy { it.date }.take(2).joinToString("") { "; ${it.id} ${it.title} ${human(it.date, it.time)}" } + "."
     }
 
     private fun taskJson(t: Task, d: LocalDate): JSONObject {
@@ -271,6 +325,7 @@ class FakeMeru(
             .put("priority", priorityName(t.priority)).put("stage", t.stage.name.lowercase())
         if (t.dueDate != null && t.dueDate < d) o.put("overdue", true)
         if (t.repeat.isNotBlank()) o.put("repeat", t.repeat)
+        if (t.tags.isNotEmpty()) o.put("tags", JSONArray(t.tags))
         if (t.checklist.isNotEmpty()) o.put("checklist", JSONArray(t.checklist.mapIndexed { i, c -> "${i + 1} ${c.title}${if (c.done) " ✓" else ""}" }))
         return o
     }
@@ -279,19 +334,25 @@ class FakeMeru(
         val q = query.trim()
         if (q.isEmpty()) return err("say what to look for")
         val out = JSONArray()
-        if (kind.isBlank() || kind == "habit") state.habits.filter { matches(q, it.title) }.forEach { out.put(JSONObject().put("id", it.id).put("habit", it.title).put("progress", progress(it))) }
+        val active = state.habits.filter { !it.paused }
+        if (kind.isBlank() || kind == "habit") state.habits.filter { matches(q, it.title) }.forEach {
+            val o = JSONObject().put("id", it.id).put("habit", it.title)
+            if (it.paused) o.put("paused", true).put("progress", "paused") else o.put("progress", progress(it))
+            out.put(o)
+        }
         if (kind.isBlank() || kind == "task") state.tasks.filter { matches(q, it.title) || it.checklist.any { c -> matches(q, c.title) } }
             .forEach { out.put(taskJson(it, now().toLocalDate()).put("done", it.done)) }
         if (kind.isBlank() || kind == "event") state.events.filter { matches(q, it.title) }.take(10)
             .forEach { out.put(JSONObject().put("id", it.id).put("event", it.title).put("when", human(it.date, it.time))) }
         // Like Meru: a habit already done today is said plainly, so no second one is offered.
-        val done = if (kind.isBlank() || kind == "habit") state.habits.filter { it.complete && matches(q, it.title) }.map { it.title } else emptyList()
+        val done = if (kind.isBlank() || kind == "habit") active.filter { it.complete && matches(q, it.title) }.map { it.title } else emptyList()
         JSONObject().put("matches", out).put("count", out.length())
             .apply { if (done.isNotEmpty()) put("say", "${done.joinToString(", ")} already checked off today. Nothing to create.") }
     }
 
     private fun checkHabit(ref: String, done: Boolean, said: String): JSONObject = write("check ${ref}") {
         val h = habit(ref, said) ?: return@write it
+        if (h.total) return@write wrongKind(h, "check_habit")
         val updated = when (h.kind) {
             Kind.CHECK -> h.copy(checked = done, steps = h.steps.map { st -> st.copy(done = done) })
             // "I did my pushups": the whole target, the same as a long-press in Meru.
@@ -339,50 +400,117 @@ class FakeMeru(
     }
 
     private fun startTimer(ref: String, minutes: Int?, said: String): JSONObject = write("timer start") {
-        state.timer?.let { t -> return@write err("a timer is already running for ${t.title} (${elapsed(t)} min). Ask whether to stop it first (stop_timer).") }
-        val (id, title) = habitOrTask(ref) ?: return@write it
-        if (!saidFits(said, listOf(title))) return@write mismatch(said, title, "habit or task")
-        val h = state.habits.firstOrNull { h -> h.id == id }
-        if (h?.kind == Kind.COUNT) return@write err("${h.title} counts ${h.unit}, it isn't timed; use add_count")
-        val planned = minutes ?: h?.takeIf { x -> x.kind == Kind.MINUTES }?.let { x -> (x.target - x.amount).toInt().coerceAtLeast(1) }
-        state = state.copy(timer = Timer(id, title, now(), planned))
-        ok("Timer started for $title" + (planned?.let { p -> ", $p minutes; Meru tells them when it's up" } ?: "") + ".")
+        state.timer?.let { t -> return@write err("a timer is already running for ${t.title} (${elapsed(t)}). Ask whether to stop it first (stop_timer).") }
+        val h = habit(ref, said) ?: return@write it
+        if (h.kind != Kind.MINUTES) return@write wrongKind(h, "start_timer")
+        val planned = minutes ?: (h.target - h.amount).toInt().coerceAtLeast(1)
+        state = state.copy(timer = Timer(h.id, h.title, now(), planned))
+        ok("Timer started for ${h.title}, $planned ${if (planned == 1) "minute" else "minutes"}; Meru tells them when it's up.")
     }
 
     private fun stopTimer(minutesSaid: Int?): JSONObject = write("timer stop") {
         val t = state.timer ?: return@write err("no timer is running")
-        val m = minutesSaid ?: elapsed(t).coerceAtLeast(1)
+        val elapsedMs = elapsedMs(t)
+        if (minutesSaid == null && elapsedMs < 5_000L) {
+            // Like Meru's timer service: an accidental tap under 5 seconds logs nothing.
+            state = state.copy(timer = null)
+            return@write ok("Timer stopped; under 5 seconds, nothing logged.").put("changed", false)
+        }
+        val m = minutesSaid?.toDouble() ?: (elapsedMs / 60_000.0).coerceAtLeast(0.1)
         state = state.copy(timer = null)
         val h = state.habits.firstOrNull { it.id == t.targetId }
-        timerLogged = Triple(t.targetId, m.toDouble(), now())
+        timerLogged = Triple(t.targetId, m, now())
         val said = if (h != null) {
-            val updated = if (h.kind == Kind.MINUTES) h.copy(amount = h.amount + m) else h.copy(checked = true)
+            if (h.kind != Kind.MINUTES) return@write wrongKind(h, "stop_timer")
+            val updated = h.copy(amount = h.amount + m)
             replace(updated)
-            "${h.title}: $m min logged, ${if (h.kind == Kind.MINUTES) progress(updated) else "done for today"}${if (updated.complete && h.kind == Kind.MINUTES) ", done for today" else ""}."
-        } else {
-            state = state.copy(tasks = state.tasks.map { x -> if (x.id == t.targetId) x.copy(minutes = x.minutes + m) else x })
-            "${t.title}: $m min of focus logged."
-        }
+            "${h.title}: ${logged(m)}, ${progress(updated)}${if (updated.complete) ", done for today" else ""}."
+        } else "${t.title}: ${logged(m)}."
         ok(said)
+    }
+
+    /** Sub-minute logs are said in seconds, as the app's timer shows them, not rounded up to a minute. */
+    private fun logged(minutes: Double): String {
+        val secs = Math.round(minutes * 60).toInt()
+        return if (secs < 60) "$secs sec logged"
+        else if (minutes % 1.0 == 0.0) "${minutes.toLong()} min logged"
+        else "${num(minutes)} min logged"
+    }
+
+    private fun pauseTimer(): JSONObject = write("timer pause") {
+        val t = state.timer ?: return@write err("no timer is running")
+        if (t.pausedAt != null) return@write ok("The timer for ${t.title} is already paused.").put("changed", false)
+        state = state.copy(timer = t.copy(pausedAt = now()))
+        ok("Timer paused for ${t.title}.")
+    }
+
+    private fun resumeTimer(): JSONObject = write("timer resume") {
+        val t = state.timer ?: return@write err("no timer is running")
+        val pausedAt = t.pausedAt ?: return@write ok("The timer for ${t.title} is already running.").put("changed", false)
+        val shift = java.time.Duration.between(pausedAt, now())
+        state = state.copy(timer = t.copy(startedAt = t.startedAt.plus(shift), pausedAt = null))
+        ok("Timer resumed for ${t.title}.")
+    }
+
+    private fun pauseHabit(ref: String, untilRaw: String): JSONObject = write("pause habit") {
+        val h = resolve(ref, state.habits, { it.id }, { it.title }, "habit") ?: return@write it
+        if (h.paused) return@write ok("${h.title} is already paused.").put("changed", false)
+        val until = untilRaw.trim().takeIf { it.isNotEmpty() && !it.equals("none", true) }?.let { raw ->
+            val d = runCatching { LocalDate.parse(raw) }.getOrNull() ?: return@write err("until must be YYYY-MM-DD or empty")
+            if (d <= now().toLocalDate()) return@write err("$d has passed; choose a day after today.")
+            d
+        }
+        replace(h.copy(paused = true))
+        ok("Paused ${h.title}" + (until?.let { ", until $it" } ?: " until you resume it") + ". It leaves Today and paused days don't count against its streak.")
+    }
+
+    private fun resumeHabit(ref: String): JSONObject = write("resume habit") {
+        val h = resolve(ref, state.habits, { it.id }, { it.title }, "habit") ?: return@write it
+        if (!h.paused) return@write err("${h.title} isn't paused.")
+        replace(h.copy(paused = false))
+        ok("Resumed ${h.title}. It's back on Today.")
+    }
+
+    private fun deleteHabit(ref: String, forever: Boolean): JSONObject = write("delete habit") {
+        val h = resolve(ref, state.habits, { it.id }, { it.title }, "habit") ?: return@write it
+        state = state.copy(habits = state.habits.filter { it.id != h.id })
+        ok(if (forever) "Deleted ${h.title} forever and removed its history." else "Archived ${h.title}. Its history stays; say delete forever to remove it permanently.")
     }
 
     private fun addTask(a: JSONObject): JSONObject = write("add task") {
         val title = a.optString("title").trim()
         if (title.isEmpty()) return@write err("no title")
         val (date, time) = due(a) ?: return@write it
+        val stageName = a.optString("stage").trim()
+        val stage = if (stageName.isEmpty()) null else Stage.entries.firstOrNull { it.name.equals(stageName, true) }
+            ?: return@write err("stage must be next, doing, waiting or done")
+        if (stage == Stage.DONE) return@write err("Add the task first, then complete it.")
+        val tags = strings(a.optJSONArray("tags"))
         val t = Task(
             "t${nextTask++}", title, date, time, priority(a.optString("priority"), 1),
+            stage = stage ?: Stage.NEXT,
             checklist = strings(a.optJSONArray("checklist")).map { s -> CheckItem(s) },
             repeat = a.optString("repeat").trim(), notes = a.optString("notes").trim(),
-            remindBefore = if (time != null) (if (a.has("remind_before")) a.optInt("remind_before").coerceIn(0, 24 * 60) else DEFAULT_BEFORE) else null,
+            remindBefore = reminderBefore(a, date, time, had = null), tags = tags,
         )
         state = state.copy(tasks = state.tasks + t)
         ok(
-            "Added \"${t.title}\", ${human(t.dueDate, t.dueTime)}" + taskReminder(t) +
+            "Added \"${t.title}\", ${human(t.dueDate, t.dueTime)}" +
+                (stage?.let { ", in ${it.name.lowercase()}" } ?: "") + taskReminder(t) +
                 (if (t.repeat.isNotBlank()) ", repeats ${t.repeat}" else "") +
                 (if (t.priority != 1) ", ${priorityName(t.priority)} priority" else "") +
-                (if (t.checklist.isNotEmpty()) ", with ${t.checklist.size} checklist items" else "") + ".",
+                (if (t.checklist.isNotEmpty()) ", with ${t.checklist.size} checklist items" else "") +
+                (if (t.tags.isNotEmpty()) ", tagged ${t.tags.joinToString(", ")}" else "") + ".",
         ).put("id", t.id)
+    }
+
+    /** Minutes before a timed due time: what the user said, else what it had, else 10; at the time when too close. */
+    private fun reminderBefore(a: JSONObject, date: LocalDate?, time: LocalTime?, had: Int?): Int? {
+        if (time == null) return null
+        val asked = if (a.has("remind_before")) a.optInt("remind_before", DEFAULT_BEFORE) else had ?: DEFAULT_BEFORE
+        val m = asked.coerceIn(0, 24 * 60)
+        val due = ZonedDateTime.of(date ?: now().toLocalDate(), time, zone).toInstant().toEpochMilli()
+        return if (due - m * 60_000L <= now().atZone(zone).toInstant().toEpochMilli()) 0 else m
     }
 
     /** As Meru says it: ", reminder at 14:50 (10 minutes before)". */
@@ -398,21 +526,59 @@ class FakeMeru(
         var u = t
         val changed = mutableListOf<String>()
         a.optString("title").trim().takeIf { s -> s.isNotEmpty() && s != t.title }?.let { s -> u = u.copy(title = s); changed += "renamed to \"$s\"" }
-        if (a.has("due_date") || a.has("due_time")) {
+        val clearDue = a.optBoolean("clear_due", false)
+        if (clearDue) {
+            if (u.dueDate != null) { u = u.copy(dueDate = null, dueTime = null, remindBefore = null); changed += "no due date" }
+        } else if (a.has("due_date") || a.has("due_time")) {
             val (d, tm) = due(a, keepDate = t.dueDate) ?: return@write it
-            u = u.copy(dueDate = d, dueTime = tm); changed += "due ${human(d, tm)}"
+            val time = if (a.optString("due_time").trim().isEmpty()) t.dueTime else tm
+            u = u.copy(dueDate = d, dueTime = time, remindBefore = reminderBefore(a, d, time, t.remindBefore))
+            changed += "due ${human(d, time)}" + taskReminder(u)
         }
-        a.optString("priority").takeIf { s -> s.isNotBlank() }?.let { s -> u = u.copy(priority = priority(s, t.priority)); changed += "${priorityName(u.priority)} priority" }
+        if (a.has("remind_before") && !clearDue && !a.has("due_date") && !a.has("due_time")) {
+            if (u.dueTime == null) return@write err("${u.title} has no due time to remind before. Ask for one.")
+            u = u.copy(remindBefore = reminderBefore(a, u.dueDate, u.dueTime, t.remindBefore))
+            changed += taskReminder(u).removePrefix(", ")
+        }
+        a.optString("priority").takeIf { s -> s.isNotBlank() }?.let { s ->
+            val p = priority(s, t.priority)
+            if (p != u.priority) { u = u.copy(priority = p); changed += "${priorityName(p)} priority" }
+        }
         a.optString("stage").takeIf { s -> s.isNotBlank() }?.let { s ->
             val st = Stage.entries.firstOrNull { e -> e.name.equals(s.trim(), true) } ?: return@write err("stage must be next, doing, waiting or done")
-            u = u.copy(stage = st); changed += "moved to ${st.name.lowercase()}"
+            if (st != u.stage) { u = u.copy(stage = st); changed += "moved to ${st.name.lowercase()}" }
         }
         strings(a.optJSONArray("add_checklist")).takeIf { l -> l.isNotEmpty() }?.let { l -> u = u.copy(checklist = u.checklist + l.map { s -> CheckItem(s) }); changed += "added ${l.joinToString(", ")} to the checklist" }
+        val removeRefs = strings(a.optJSONArray("remove_checklist"))
+        if (removeRefs.isNotEmpty()) {
+            val items = u.checklist.toMutableList()
+            val removed = mutableListOf<String>()
+            for (ref in removeRefs) {
+                val i = pick(ref, items.map { it.title }) ?: return@write err("no checklist item '$ref' in \"${t.title}\". Items: ${items.mapIndexed { n, c -> "${n + 1} ${c.title}" }.joinToString(", ")}")
+                removed += items.removeAt(i).title
+            }
+            u = u.copy(checklist = items); changed += "removed ${removed.joinToString(", ")} from the checklist"
+        }
+        val addTags = strings(a.optJSONArray("add_tags")).filter { s -> u.tags.none { it.equals(s, true) } }
+        val removeTags = strings(a.optJSONArray("remove_tags"))
+        val tags = (u.tags + addTags).filter { tag -> removeTags.none { it.equals(tag, true) } }
+        if (tags != u.tags) {
+            if (addTags.isNotEmpty()) changed += "tagged ${addTags.joinToString(", ")}"
+            if (removeTags.isNotEmpty()) changed += "untagged ${removeTags.joinToString(", ")}"
+            u = u.copy(tags = tags)
+        }
         a.optString("repeat").takeIf { s -> s.isNotBlank() }?.let { s -> u = u.copy(repeat = if (s == "none") "" else s); changed += if (s == "none") "no longer repeats" else "repeats $s" }
-        a.optString("notes").takeIf { s -> s.isNotBlank() }?.let { s -> u = u.copy(notes = s); changed += "note saved" }
+        a.optString("notes").takeIf { s -> s.isNotBlank() }?.let { s -> if (s != u.notes) { u = u.copy(notes = s); changed += "note saved" } }
+        if (a.optBoolean("clear_notes", false) && u.notes.isNotEmpty()) { u = u.copy(notes = ""); changed += "note cleared" }
         if (changed.isEmpty()) return@write err("nothing to change")
         state = state.copy(tasks = state.tasks.map { x -> if (x.id == t.id) u else x })
         ok("\"${u.title}\": ${changed.joinToString("; ")}.")
+    }
+
+    private fun deleteTask(ref: String): JSONObject = write("delete task") {
+        val t = task(ref) ?: return@write it
+        state = state.copy(tasks = state.tasks.filter { it.id != t.id })
+        ok("Deleted task \"${t.title}\".")
     }
 
     private fun completeTask(ref: String, said: String): JSONObject = write("complete $ref") {
@@ -434,11 +600,24 @@ class FakeMeru(
         if (t.checklist.isEmpty()) return@write err("\"${t.title}\" has no checklist")
         val i = pick(itemRef, t.checklist.map { c -> c.title }) ?: return@write err("no item '$itemRef'. Items: ${t.checklist.mapIndexed { n, c -> "${n + 1} ${c.title}" }.joinToString(", ")}")
         val list = t.checklist.mapIndexed { n, c -> if (n == i) c.copy(done = done) else c }
-        state = state.copy(tasks = state.tasks.map { x -> if (x.id == t.id) x.copy(checklist = list) else x })
         val left = list.filter { c -> !c.done }.map { c -> c.title }
+        val allTicked = list.isNotEmpty() && list.all { it.done }
+        // Like Meru: ticking the last item completes the task; opening one again reopens a done task.
+        val complete = done && allTicked && !t.done
+        val reopen = !done && t.done
+        state = state.copy(tasks = state.tasks.map { x ->
+            if (x.id == t.id) x.copy(checklist = list, stage = when {
+                complete -> Stage.DONE
+                reopen -> Stage.NEXT
+                else -> x.stage
+            }) else x
+        })
         ok(
-            "\"${t.title}\": ${list[i].title} ${if (done) "ticked" else "unticked"}. " +
-                if (left.isEmpty()) "That was the last item: ask if the task itself is done." else "Left: ${left.joinToString(", ")}.",
+            "\"${t.title}\": ${list[i].title} ${if (done) "ticked" else "unticked"}. " + when {
+                left.isNotEmpty() -> "Left: ${left.joinToString(", ")}."
+                allTicked -> "Every item is ticked, so the task is done."
+                else -> "Every item is ticked."
+            },
         )
     }
 
@@ -553,7 +732,8 @@ class FakeMeru(
             if (t == "none") { u = u.copy(remindAt = null, remindBefore = null); changed += "no reminder" }
             else { u = u.copy(remindAt = clock(t) ?: return@write err("remind_at must be HH:MM or none"), remindBefore = null); changed += "reminder set" }
         }
-        a.optInt("remind_before", 0).takeIf { m -> m > 0 }?.let { m ->
+        if (a.has("remind_before")) {
+            val m = a.optInt("remind_before", 0).coerceIn(0, 24 * 60)
             if (u.time == null) return@write err("${e.title} has no start time: use remind_at for a time on the day")
             u = u.copy(remindBefore = m, remindAt = null); changed += "reminder set"
         }
@@ -679,7 +859,13 @@ class FakeMeru(
      * quietly land on Pushups. Count units count as names ("2 glasses" is Drink water).
      */
     private fun habit(ref: String, said: String = "", extra: (Habit) -> List<String> = { emptyList() }): Habit? {
-        val h = resolve(ref, state.habits, { it.id }, { it.title }, "habit") ?: return null
+        val h = resolve(ref, state.habits.filter { !it.paused }, { it.id }, { it.title }, "habit")
+        if (h == null) {
+            val raw = ref.trim()
+            val paused = state.habits.firstOrNull { it.paused && (it.id.equals(raw, true) || it.title.equals(raw, true)) }
+            if (paused != null) lastMiss = err("${paused.title} is paused; resume it with resume_habit first.")
+            return null
+        }
         val names = listOf(h.title) + (if (h.kind == Kind.COUNT) listOf(h.unit) else emptyList()) + extra(h)
         if (saidFits(said, names)) return h
         lastMiss = mismatch(said, h.title, "habit")
@@ -710,12 +896,36 @@ class FakeMeru(
         if (a.has("target")) {
             val t = a.optDouble("target", 0.0)
             if (h.kind == Kind.CHECK) return@write err("${h.title} is ticked off, it has no target")
+            if (h.total) return@write err("${h.title} is a running total; it has no daily target")
             if (t <= 0) return@write err("target must be more than 0")
             u = u.copy(target = t); changed += "target ${num(t)} ${u.unit} a day"
         }
         a.optString("unit").trim().takeIf { s -> s.isNotEmpty() && h.kind == Kind.COUNT }?.let { s -> u = u.copy(unit = s); changed += "counts $s" }
         a.optString("how_often").trim().takeIf { s -> s.isNotEmpty() }?.let { s -> u = u.copy(often = s); changed += s }
+        if (h.kind != Kind.CHECK && (a.has("add_steps") || a.has("remove_steps"))) {
+            return@write err("steps belong to check habits; ${h.title} is a ${h.kind.name.lowercase()} habit")
+        }
         strings(a.optJSONArray("add_steps")).takeIf { l -> l.isNotEmpty() }?.let { l -> u = u.copy(steps = u.steps + l.map { x -> Step(x) }, checked = false); changed += "steps added: ${l.joinToString(", ")}" }
+        val removeRefs = strings(a.optJSONArray("remove_steps"))
+        if (removeRefs.isNotEmpty()) {
+            val steps = u.steps.toMutableList()
+            if (steps.isEmpty()) return@write err("${h.title} has no steps")
+            val removed = mutableListOf<String>()
+            for (ref in removeRefs) {
+                val i = pick(ref, steps.map { it.title }) ?: return@write err("no step '$ref' in ${h.title}. Steps: ${steps.mapIndexed { n, s -> "${n + 1} ${s.title}" }.joinToString(", ")}")
+                removed += steps.removeAt(i).title
+            }
+            u = u.copy(steps = steps); changed += "steps removed: ${removed.joinToString(", ")}"
+        }
+        a.optString("when").trim().takeIf { it.isNotEmpty() }?.let { w -> u = u.copy(whenText = w); changed += "planned $w" }
+        val remindRaw = a.optString("remind_at").trim()
+        if (remindRaw.isNotEmpty()) {
+            if (remindRaw.equals("none", true)) { u = u.copy(reminderAt = null); changed += "no reminder" }
+            else {
+                clock(remindRaw) ?: return@write err("remind_at must be HH:MM or none")
+                u = u.copy(reminderAt = remindRaw); changed += "reminder at $remindRaw"
+            }
+        }
         if (changed.isEmpty()) return@write err("nothing to change")
         replace(u)
         ok("${u.title}: ${changed.joinToString("; ")}. Now ${progress(u)} today.")
@@ -734,21 +944,37 @@ class FakeMeru(
         state.habits.firstNotNullOfOrNull { h -> h.steps.withIndex().firstOrNull { (_, st) -> matches(title, st.title) || matches(st.title, title) }?.let { h to it } }
             ?.takeIf { !a.optBoolean("not_a_step") }
             ?.let { (h, st) -> return@write err("'$title' is step ${st.index + 1} (${st.value.title}) of ${h.id} ${h.title}: use tick_step. Only if the user wants a separate habit, call again with not_a_step=true.") }
-        val kind = when (a.optString("kind").trim().lowercase()) {
-            "count" -> Kind.COUNT
-            "minutes" -> Kind.MINUTES
-            "check", "" -> Kind.CHECK
-            else -> return@write err("kind must be check, count or minutes")
+        val kindWord = a.optString("kind").trim().lowercase()
+        val total = kindWord in setOf("total", "running total", "running", "accumulating")
+        val kind = when {
+            total -> Kind.COUNT
+            kindWord == "count" -> Kind.COUNT
+            kindWord == "minutes" -> Kind.MINUTES
+            kindWord == "check" || kindWord == "" -> Kind.CHECK
+            else -> return@write err("kind must be check, count, minutes or total (a running count with no goal)")
         }
         val target = a.optDouble("target", 0.0)
-        if (kind != Kind.CHECK && target <= 0) return@write err("a ${kind.name.lowercase()} habit needs a daily target: ask the user how many${if (kind == Kind.MINUTES) " minutes" else ""} a day")
-        val unit = when (kind) {
-            Kind.MINUTES -> "minutes"
-            Kind.COUNT -> a.optString("unit").trim().ifEmpty { "times" }
-            Kind.CHECK -> ""
-        }
+        if (!total && kind != Kind.CHECK && target <= 0) return@write err("a ${kind.name.lowercase()} habit needs a daily target: ask the user how many${if (kind == Kind.MINUTES) " minutes" else ""} a day")
         val steps = strings(a.optJSONArray("steps")).map { Step(it) }
-        val h = Habit("h${nextHabit++}", title, kind, if (kind == Kind.CHECK) 1.0 else target, unit, steps, often = a.optString("how_often").trim().ifEmpty { "every day" })
+        if (steps.isNotEmpty() && kind != Kind.CHECK) return@write err("steps belong to check habits; for ${kind.name.lowercase()} use a daily target instead")
+        val unit = when {
+            kind == Kind.MINUTES -> "minutes"
+            kind == Kind.COUNT -> a.optString("unit").trim().ifEmpty { "times" }
+            else -> ""
+        }
+        val whenText = a.optString("when").trim()
+        val remindRaw = a.optString("remind_at").trim()
+        val reminder = when {
+            remindRaw.equals("none", true) -> null
+            remindRaw.isNotEmpty() -> { clock(remindRaw) ?: return@write err("remind_at must be HH:MM or none"); remindRaw }
+            else -> "09:00"
+        }
+        val h = Habit(
+            "h${nextHabit++}", title, kind, if (kind == Kind.CHECK || total) 1.0 else target,
+            if (total) a.optString("unit").trim() else unit, steps,
+            often = a.optString("how_often").trim().ifEmpty { "every day" },
+            total = total, whenText = whenText, reminderAt = reminder,
+        )
         // What they already did today goes on in the same step ("did 15 squats" -> new habit with 15 on it).
         val did = a.optDouble("done_today", 0.0)
         val logged = when {
@@ -758,10 +984,13 @@ class FakeMeru(
         }
         state = state.copy(habits = state.habits + logged)
         ok(
-            "New habit \"${h.title}\": " + when (kind) {
-                Kind.CHECK -> "tick it off"
+            "New habit \"${h.title}\": " + when {
+                total -> "running total" + if (h.unit.isNotBlank()) " in ${h.unit}" else ""
+                kind == Kind.CHECK -> "tick it off"
                 else -> "${num(h.target)} ${h.unit}"
             } + ", ${h.often}" + (if (steps.isNotEmpty()) ", ${steps.size} steps" else "") + "." +
+                (if (whenText.isNotEmpty()) " Planned $whenText." else "") +
+                (if (reminder != null) " Reminder at $reminder." else "") +
                 (if (did > 0) " Today: ${progress(logged)}${if (logged.complete) ", done" else ""}." else ""),
         ).put("id", h.id)
     }
@@ -804,7 +1033,7 @@ class FakeMeru(
         return qw.all { w -> tw.any { t -> same(w, t) } }
     }
 
-    private fun same(w: String, t: String) = t == w || (w.length >= 4 && t.length >= 4 && (t.startsWith(w.take(5)) || w.startsWith(t.take(5))))
+    private fun same(w: String, t: String) = t == w || (w.length >= 3 && t.length >= 3 && (t.startsWith(w.take(5)) || w.startsWith(t.take(5))))
 
     private fun pick(ref: String, titles: List<String>): Int? {
         ref.trim().toIntOrNull()?.let { n -> return (n - 1).takeIf { it in titles.indices } }
@@ -829,23 +1058,29 @@ class FakeMeru(
 
     private fun replace(h: Habit) { state = state.copy(habits = state.habits.map { if (it.id == h.id) h else it }) }
     private fun wrongKind(h: Habit, tool: String): JSONObject = err(
-        "${h.title} is a ${h.kind.name.lowercase()} habit" + when (h.kind) {
+        if (h.total) "${h.title} is a running total; use add_count, not $tool"
+        else "${h.title} is a ${h.kind.name.lowercase()} habit" + when (h.kind) {
             Kind.COUNT -> " (${h.unit}); use add_count"
             Kind.MINUTES -> "; use log_minutes, or start_timer if they're starting now"
             Kind.CHECK -> "; use check_habit"
         } + ", not $tool",
     )
 
-    private fun progress(h: Habit): String = when (h.kind) {
-        Kind.CHECK -> if (h.steps.isNotEmpty()) "${h.steps.count { it.done }} of ${h.steps.size} steps" else if (h.checked) "done" else "not done"
+    private fun progress(h: Habit): String = when {
+        h.total -> "${num(h.amount)} ${h.unit} today"
+        h.kind == Kind.CHECK -> if (h.steps.isNotEmpty()) "${h.steps.count { it.done }} of ${h.steps.size} steps" else if (h.checked) "done" else "not done"
         else -> "${num(h.amount)} of ${num(h.target)} ${h.unit}"
     }
 
-    private fun elapsed(t: Timer) = ChronoUnit.MINUTES.between(t.startedAt, now()).toInt()
+    private fun elapsedMs(t: Timer) = java.time.Duration.between(t.startedAt, t.pausedAt ?: now()).toMillis().coerceAtLeast(0L)
+    private fun elapsed(t: Timer) = when {
+        elapsedMs(t) < 60_000L -> "${elapsedMs(t) / 1000} sec"
+        else -> "${elapsedMs(t) / 60_000} min"
+    }
 
     fun whenOf(e: Event): String = human(e.date, e.time) + (e.endDate?.let { " to " + human(it, null) } ?: "") + (if (e.allDay) ", all day" else "") +
         (e.remindAt?.let { ", reminder ${it.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))} on the day" } ?: "") +
-        (e.remindBefore?.let { m -> ", reminder ${if (m % 60 == 0) "${m / 60} h" else "$m min"} before" } ?: "") +
+        (e.remindBefore?.let { m -> if (m == 0) ", reminder at the time" else ", reminder ${if (m % 60 == 0) "${m / 60} h" else "$m min"} before" } ?: "") +
         (if (e.remindAt == null && e.remindBefore == null) ", no reminder" else "")
 
     fun human(d: LocalDate?, t: LocalTime?): String {
@@ -867,6 +1102,8 @@ class FakeMeru(
     companion object {
         /** Minutes before a timed task or event that Meru reminds, as Meru does (VoiceActions.DEFAULT_BEFORE). */
         const val DEFAULT_BEFORE = 10
+        /** The moments every Meru starts with, for planning habits after/before one. */
+        val MOMENTS = listOf("Waking up", "Coffee", "Shower", "Lunch", "Work ends", "Dinner", "Bedtime")
         private val STOP = setOf(
             "the", "a", "an", "my", "to", "for", "of", "and", "habit", "task", "i", "did", "do", "done", "went", "go", "some", "today",
             "just", "finished", "made", "make", "got", "had", "have", "it", "this", "that", "with", "on", "in", "at",

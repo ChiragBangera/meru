@@ -44,7 +44,9 @@ object VoiceContract {
 
     /** What this Meru answers, sent with [VERSION_CALL], so Meru Live never asks an older Meru for more. */
     val ACTIONS = listOf(BRIEF, GET_TODAY, GET_STATS, REPORT, FIND, CHECK_HABIT, ADD_COUNT, LOG_MINUTES, TICK_STEP,
-        ADD_HABIT, UPDATE_HABIT, ADD_TASK, UPDATE_TASK, COMPLETE_TASK, TICK_CHECKLIST_ITEM, UNDO, LOG_DAY, ADD_NOTE)
+        ADD_HABIT, UPDATE_HABIT, START_TIMER, STOP_TIMER, PAUSE_TIMER, RESUME_TIMER,
+        PAUSE_HABIT, RESUME_HABIT, DELETE_HABIT,
+        ADD_TASK, UPDATE_TASK, COMPLETE_TASK, TICK_CHECKLIST_ITEM, DELETE_TASK, UNDO, LOG_DAY, ADD_NOTE)
     const val FIND = "find"
     const val CHECK_HABIT = "check_habit"
     const val ADD_COUNT = "add_count"
@@ -52,17 +54,26 @@ object VoiceContract {
     const val TICK_STEP = "tick_step"
     const val ADD_HABIT = "add_habit"
     const val UPDATE_HABIT = "update_habit"
+    const val START_TIMER = "start_timer"
+    const val STOP_TIMER = "stop_timer"
+    const val PAUSE_TIMER = "pause_timer"
+    const val RESUME_TIMER = "resume_timer"
+    const val PAUSE_HABIT = "pause_habit"
+    const val RESUME_HABIT = "resume_habit"
+    const val DELETE_HABIT = "delete_habit"
     const val ADD_TASK = "add_task"
     const val UPDATE_TASK = "update_task"
     const val COMPLETE_TASK = "complete_task"
     const val TICK_CHECKLIST_ITEM = "tick_checklist_item"
+    const val DELETE_TASK = "delete_task"
     const val UNDO = "undo"
     const val VERSION_CALL = "version"
 
     /** Published standalone builds through 0.1.4 send an empty request and accept only version 1. */
     internal fun versionReply(request: JSONObject): JSONObject {
         val legacy = request.optInt("version", 1) == 1
-        val actions = if (legacy) ACTIONS - setOf(REPORT, LOG_DAY, ADD_NOTE) else ACTIONS
+        val actions = if (legacy) ACTIONS - setOf(REPORT, LOG_DAY, ADD_NOTE, START_TIMER, STOP_TIMER, PAUSE_TIMER, RESUME_TIMER,
+            PAUSE_HABIT, RESUME_HABIT, DELETE_HABIT, DELETE_TASK) else ACTIONS
         return JSONObject().put("version", if (legacy) 1 else VERSION).put("actions", JSONArray(actions))
     }
 }

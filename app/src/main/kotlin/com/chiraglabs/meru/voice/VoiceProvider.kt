@@ -19,7 +19,7 @@ class VoiceProvider : ContentProvider() {
 
     private val actions: VoiceActions by lazy {
         val app = context!!.applicationContext as MeruApp
-        VoiceActions(app.repository, app.database)
+        VoiceActions(app.repository, app.database, timer = AppVoiceTimer(app))
     }
 
     override fun onCreate(): Boolean = true

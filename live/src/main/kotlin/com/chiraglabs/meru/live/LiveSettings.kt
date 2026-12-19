@@ -68,11 +68,14 @@ internal data class LiveSettings(
     val accepted: Boolean = false,
     val route: String = "auto",
     val captions: Boolean = true,
+    /** Speak only answers and clarifications; a saved change stays silent and shows Done on the widget. */
+    val talkBack: Boolean = true,
 ) {
     fun save(p: SharedPreferences) {
         p.edit().putString("model", model).putString("voice", voice).putString("language", language)
             .putInt("wait", waitMs).putBoolean("boost", boost).putBoolean("pretend", pretend)
-            .putBoolean("accepted", accepted).putString("route", route).putBoolean("captions", captions).apply()
+            .putBoolean("accepted", accepted).putString("route", route).putBoolean("captions", captions)
+            .putBoolean("talkback", talkBack).apply()
     }
 
     companion object {
@@ -86,6 +89,7 @@ internal data class LiveSettings(
             pretend = BuildConfig.BUILD_TYPE != "release" && p.getBoolean("pretend", false),
             accepted = p.getBoolean("accepted", false), route = p.getString("route", "auto").orEmpty(),
             captions = p.getBoolean("captions", true),
+            talkBack = p.getBoolean("talkback", true),
         )
     }
 }

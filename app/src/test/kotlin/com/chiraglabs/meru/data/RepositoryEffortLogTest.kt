@@ -445,6 +445,36 @@ class RepositoryEffortLogTest {
         assertEquals(listOf(EffortSource.TIMER), f.effortDao.sessions.map { EffortSource.entries[it.source] })
     }
 
+    @Test
+    fun `undoing a timer keeps a check-off that was already there`() = runTest {
+        val f = Fixture()
+        val h = habit()
+        f.repo.saveHabit(h)
+        assertTrue(f.repo.toggleCheckIn(h, day))
+        f.logTimerSession(h, minutes = 10.0)
+        val timer = f.effortDao.sessions.single { it.source == EffortSource.TIMER.ordinal }
+
+        f.repo.undoTimerSession(timer.id)
+
+        assertNotNull("the earlier check-in stays", f.habitDao.completionForDay(h.id, day))
+        assertEquals(listOf(EffortSource.CHECKIN), f.effortDao.sessions.map { EffortSource.entries[it.source] })
+    }
+
+    @Test
+    fun `undoing a timer that completed the habit removes the completion`() = runTest {
+        val f = Fixture()
+        val h = habit()
+        f.repo.saveHabit(h)
+        f.logTimerSession(h, minutes = 10.0)
+        val timer = f.effortDao.sessions.single()
+        assertNotNull(f.habitDao.completionForDay(h.id, day))
+
+        f.repo.undoTimerSession(timer.id)
+
+        assertNull(f.habitDao.completionForDay(h.id, day))
+        assertTrue(f.effortDao.sessions.isEmpty())
+    }
+
     // ── Hard delete still removes everything ─────────────────────────
 
     @Test

@@ -225,7 +225,11 @@ internal class Reports(private val d: ReportData, private val now: Long, private
             val prev = best[dateOfDay]
             if (prev == null || m.minute < prev.minute) best[dateOfDay] = m
         }
-        d.sessions.filter { it.habitId == h.id }.forEach { offer(date(it.day), it.startedAt, if (it.source == EffortSource.CHECKIN.ordinal) "checked off" else "started", it.loggedLater) }
+        d.sessions.filter { it.habitId == h.id }.forEach {
+            // Count logs already come from their count event; their zero-minute marker isn't a start.
+            if (it.source == EffortSource.MANUAL.ordinal && it.note.startsWith("Count:")) return@forEach
+            offer(date(it.day), it.startedAt, if (it.source == EffortSource.CHECKIN.ordinal) "checked off" else "started", it.loggedLater)
+        }
         d.counts.filter { it.habitId == h.id && it.amount > 0 }.forEach { offer(date(it.day), it.createdAt, "logged", false) }
         return best.values.sortedBy { it.date } to later
     }
@@ -467,7 +471,7 @@ internal class Reports(private val d: ReportData, private val now: Long, private
             }
             out.line(line)
         }
-        if (about.habits.any { it.isAccumulating } && about.habits.size == 1) out.line("${about.habits[0].title} is a running total with no daily goal; ask for amount.")
+        for (h in about.habits.filter { it.isAccumulating }) out.line("${name(h)} is a running total with no daily goal; ask for amount.")
     }
 
     private fun streak(about: About, out: Answer) {
@@ -479,12 +483,14 @@ internal class Reports(private val d: ReportData, private val now: Long, private
                 when { change > 0 -> ", up $change this week"; change < 0 -> ", down ${-change} this week"; else -> ", same as a week ago" })
             out.count(1)
         }
+        for (h in about.habits.filter { it.isAccumulating }) out.line("${name(h)} is a running total with no daily goal; ask for amount.")
         out.basis = "every day since each habit began"
     }
 
     private fun days(about: About, s: Span, out: Answer) {
         if (s.length > 14) { out.line("Pick at most 14 days for a day-by-day answer."); return }
-        for (h in about.habits.filter { !it.isAccumulating }.take(4)) {
+        val scored = about.habits.filter { !it.isAccumulating }
+        for (h in scored.take(4)) {
             val times = firstTimes(h, s).first.associateBy { it.date }
             val ds = scores(h).days.filter { s.has(date(it.day)) }.associateBy { date(it.day) }
             val parts = generateSequence(s.from) { it.plusDays(1) }.takeWhile { !it.isAfter(s.to) }.map { dt ->
@@ -495,7 +501,8 @@ internal class Reports(private val d: ReportData, private val now: Long, private
             out.line("${name(h)}: ${parts.joinToString(" · ")}")
             out.count(ds.size)
         }
-        if (about.habits.size > 4) out.more(about.habits.size - 4)
+        if (scored.size > 4) out.more(scored.size - 4)
+        for (h in about.habits.filter { it.isAccumulating }) out.line("${name(h)} is a running total with no daily goal; ask for amount.")
     }
 
     // ---------------------------------------------------------------- a whole day
@@ -508,6 +515,8 @@ internal class Reports(private val d: ReportData, private val now: Long, private
         val linked = d.dayLog.mapNotNull { it.sessionId }.toSet()
         val checks = d.sessions.filter { it.id in linked }.associateBy { it.id }
         d.sessions.filter { it.id !in linked && s.has(date(it.day)) }.forEach { e ->
+            // A count log's zero-minute marker is not a session; its count event below is the record.
+            if (e.source != EffortSource.CHECKIN.ordinal && e.minutes == 0.0) return@forEach
             val trusted = !e.loggedLater && date(e.startedAt) == date(e.day)
             val what = when (e.source) {
                 EffortSource.CHECKIN.ordinal -> "${e.habitTitle} checked off"
@@ -586,6 +595,10 @@ internal class Reports(private val d: ReportData, private val now: Long, private
 
     private fun sessions(about: About, s: Span, notes: Boolean, out: Answer) {
         for (h in about.habits) {
+            if (h.isAccumulating) {
+                out.line("${name(h)} is a running total with no daily goal; ask for amount.")
+                continue
+            }
             val ss = d.sessions.filter { it.habitId == h.id && s.has(date(it.day)) && it.minutes > 0 && it.source != EffortSource.CHECKIN.ordinal }
             out.count(ss.size)
             if (ss.isEmpty()) { if (about.habits.size == 1) out.line("${name(h)}: no timed or logged sessions"); continue }

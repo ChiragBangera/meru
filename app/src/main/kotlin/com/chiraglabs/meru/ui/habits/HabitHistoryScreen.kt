@@ -219,7 +219,7 @@ fun HabitHistoryScreen(
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", modifier = Modifier.size(22.dp))
                 }
                 Spacer(Modifier.weight(1f))
-                habit.logActivity?.let { key ->
+                (habit.logActivity ?: com.chiraglabs.meru.data.LogTopic.fromTitle(habit.title)?.key)?.let { key ->
                     androidx.compose.material3.TextButton(onClick = { onLogReport(key) }) { Text("Log report") }
                 }
                 LiveButton()
