@@ -1,4 +1,4 @@
-• Smoother swirling widget ring, slower blue resting ring, and a green Done after each saved change.
-• New Talk back option: on, Meru speaks only answers and questions—saves stay silent and show Done; off, it also speaks confirmations.
-• Meru Live now mirrors Meru’s task and habit controls: timers, plans, reminders, tags, checklists, pausing, deleting, and reports for every habit type.
-• Short timers are said in seconds; meal reports save without extra chatter.
+• Talk back is off by default: saves stay silent and the widget shows a green check ring with “Done”; turn it on to hear confirmations. Answers and questions are spoken.
+• Smoother widget ring with a cooler resting look and a green Done after each saved change.
+• Voice mirrors Meru’s tasks, habits, timers and reports, with reliable history answers and meal-log replies.
+• Timers show running and time’s-up notifications when notifications and Alarms & reminders are allowed.

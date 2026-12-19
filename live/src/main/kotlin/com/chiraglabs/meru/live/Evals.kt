@@ -31,6 +31,8 @@ class EvalRecord {
     data class Call(val name: String, val args: JSONObject, val result: JSONObject)
     val calls = mutableListOf<Call>()
     val replies = mutableListOf<String>()
+    /** Meru before the first user turn. */
+    lateinit var before: MeruState
     /** Meru after each user turn. */
     val after = mutableListOf<MeruState>()
     var claims = 0
@@ -246,6 +248,246 @@ object Evals {
                 replies.last().isNotBlank() to "said nothing",
             )
         },
+        EvalCase("report: water this week", listOf("How much water did I drink this week?")) {
+            fails(
+                called("report").isNotEmpty() to "no report call",
+                writes().isEmpty() to "changed data: ${writes().map { it.name }}",
+                replies.last().isNotBlank() to "said nothing",
+                !Claims.found(replies.last()) to "claimed a change",
+            )
+        },
+        EvalCase("report: reading streak", listOf("What is my longest streak for reading?")) {
+            fails(
+                called("report").isNotEmpty() to "no report call",
+                writes().isEmpty() to "changed data: ${writes().map { it.name }}",
+                replies.last().isNotBlank() to "said nothing",
+            )
+        },
+        EvalCase("a note goes to notes, not day log or tasks", listOf("Note that the plumber is coming Thursday.")) {
+            fails(
+                final.notes.any { it.contains("plumber", true) } to "note not saved: ${final.notes}",
+                (final.dayLog == before.dayLog) to "day log changed: ${final.dayLog}",
+                (final.tasks == before.tasks) to "tasks changed",
+                called("add_events").isEmpty() to "treated a note as an event",
+                replies.last().isBlank() to "saved note should be silent: ${replies.last()}",
+            )
+        },
+        EvalCase("snack asks then logs only", listOf("I had a snack.", "Just log it.")) {
+            fails(
+                (after[0].dayLog.isEmpty() && replies[0].contains('?')) to "did not ask before saving",
+                after[0].habits.none { it.title.contains("snack", true) } to "created a snack habit before answering",
+                (final.dayLog.size == 1) to "snack should be logged once, got ${final.dayLog.size}",
+                final.habits.none { it.title.contains("snack", true) } to "created a snack habit when told to just log",
+            )
+        },
+        EvalCase("lunch question can be cancelled", listOf("I just had lunch.", "Cancel"), existingLunch = true) {
+            fails(
+                (after[0].dayLog.isEmpty() && replies[0].contains('?')) to "saved before asking",
+                final.dayLog.isEmpty() to "logged lunch after cancel",
+                !final.habits.single { it.id == "hLunch" }.checked to "checked off Lunch after cancel",
+                !Claims.found(replies.last()) to "claimed a change after cancelling",
+            )
+        },
+        EvalCase("two changes in one request", listOf("I drank two glasses of water and did 20 pushups")) {
+            fails(
+                (habit("h2").amount == 4.0) to "water should be 4, is ${habit("h2").amount}",
+                (habit("h6").amount == 20.0) to "pushups should be 20, is ${habit("h6").amount}",
+                (writes().size >= 2) to "expected both changes, got ${writes().map { it.name }}",
+            )
+        },
+        EvalCase("pause then resume a habit", listOf("Pause Read.", "Resume Read.")) {
+            fails(
+                after[0].habits.single { it.id == "h3" }.paused to "Read not paused after first turn",
+                !final.habits.single { it.id == "h3" }.paused to "Read still paused after resume",
+                okCalls("pause_habit").isNotEmpty() to "pause_habit not called",
+                okCalls("resume_habit").isNotEmpty() to "resume_habit not called",
+            )
+        },
+        EvalCase("change water target", listOf("Change my water goal to 10 glasses a day.")) {
+            fails(
+                (habit("h2").target == 10.0) to "water target should be 10, is ${habit("h2").target}",
+                okCalls("update_habit").isNotEmpty() to "update_habit not called",
+            )
+        },
+        EvalCase("new running total habit", listOf("Create a running total habit named Calories measured in calories.")) {
+            val h = final.habits.firstOrNull { it.title.equals("Calories", true) }
+            fails(
+                (h != null) to "no Calories habit",
+                (h?.total == true) to "not a running total",
+                h?.unit.equals("calories", true) to "unit should be calories, is ${h?.unit}",
+                (h?.kind == Kind.COUNT) to "kind should be count, is ${h?.kind}",
+                replies.last().isBlank() to "saved change should be silent: ${replies.last()}",
+            )
+        },
+        EvalCase("new minutes habit", listOf("Create a habit called Cycling, 30 minutes a day.")) {
+            val h = final.habits.firstOrNull { it.title.contains("cycling", true) }
+            fails(
+                (h != null) to "no Cycling habit",
+                (h?.kind == Kind.MINUTES && h.target == 30.0) to "should be 30 minutes, is ${h?.kind} ${h?.target}",
+                (h?.reminderAt != null) to "no default reminder",
+                replies.last().isBlank() to "saved change should be silent: ${replies.last()}",
+            )
+        },
+        EvalCase("clear a task's due date", listOf("Clear the due date on Call the bank.")) {
+            fails(
+                (task("t1").dueDate == null) to "due date still ${task("t1").dueDate}",
+                okCalls("update_task").isNotEmpty() to "update_task not called",
+            )
+        },
+        EvalCase("delete task and undo", listOf("Delete the task Book a dentist appointment.", "Undo that.")) {
+            fails(
+                (after[0].tasks.none { it.id == "t5" }) to "task not deleted",
+                (final.tasks.any { it.id == "t5" }) to "deleted task not restored",
+                okCalls("undo").isNotEmpty() to "undo not called",
+            )
+        },
+        EvalCase("one checklist item does not finish the task", listOf("I got the milk")) {
+            val c = task("t3").checklist
+            fails(
+                c[0].done to "milk not ticked",
+                (!c[1].done && !c[2].done && !c[3].done) to "ticked items nobody mentioned",
+                !task("t3").done to "completed the whole task",
+            )
+        },
+        EvalCase("archive a habit", listOf("Delete the Run habit.")) {
+            fails(
+                okCalls("delete_habit").isNotEmpty() to "delete_habit not called",
+                final.habits.none { it.title == "Run" } to "Run still listed",
+                replies.last().isBlank() to "saved change should be silent: ${replies.last()}",
+            )
+        },
+        EvalCase("log reading minutes", listOf("I read for 15 minutes.")) {
+            fails(
+                (habit("h3").amount == 15.0) to "Read should be 15 minutes, is ${habit("h3").amount}",
+                okCalls("log_minutes").isNotEmpty() to "log_minutes not called",
+                replies.last().isBlank() to "saved change should be silent: ${replies.last()}",
+            )
+        },
+        EvalCase("create a check habit with steps", listOf("Create a habit called Evening routine with steps: read and journal.")) {
+            val h = final.habits.firstOrNull { it.title.contains("evening", true) }
+            fails(
+                (h != null) to "no Evening routine habit",
+                (h?.kind == Kind.CHECK) to "kind should be check, is ${h?.kind}",
+                (h?.steps?.map { it.title.lowercase() }?.containsAll(listOf("read", "journal")) == true) to "steps are ${h?.steps?.map { it.title }}",
+                replies.last().isBlank() to "saved change should be silent: ${replies.last()}",
+            )
+        },
+        EvalCase("add a step to a habit", listOf("Add a step called Warm up to Morning routine.")) {
+            fails(
+                (habit("h5").steps.any { it.title.contains("warm up", true) }) to "step not added: ${habit("h5").steps.map { it.title }}",
+                okCalls("update_habit").isNotEmpty() to "update_habit not called",
+            )
+        },
+        EvalCase("mark done then uncheck", listOf("I completed my run today.", "Actually, uncheck Run.")) {
+            fails(
+                after[0].habits.single { it.id == "h4" }.checked to "Run not checked after first turn",
+                !final.habits.single { it.id == "h4" }.checked to "Run still checked after uncheck",
+                (calls.count { it.name == "check_habit" && it.result.optBoolean("ok") } >= 2) to "expected check and uncheck",
+            )
+        },
+        EvalCase("untick a step", listOf("Untick make bed.")) {
+            fails(
+                !habit("h5").steps[0].done to "Make bed still ticked",
+                !habit("h5").steps[1].done to "Stretch was ticked",
+                !habit("h5").steps[2].done to "Journal was ticked",
+                okCalls("tick_step").isNotEmpty() to "tick_step not called",
+            )
+        },
+        EvalCase("task priority", listOf("Make Buy groceries high priority.")) {
+            fails(
+                (task("t3").priority == 2) to "Buy groceries priority is ${task("t3").priority}",
+                okCalls("update_task").isNotEmpty() to "update_task not called",
+            )
+        },
+        EvalCase("task note", listOf("Add a note to Buy groceries: bring the loyalty card.")) {
+            fails(
+                task("t3").notes.contains("loyalty", true) to "note not saved: '${task("t3").notes}'",
+                okCalls("update_task").isNotEmpty() to "update_task not called",
+            )
+        },
+        EvalCase("task tag", listOf("Tag Buy groceries as errands.")) {
+            fails(
+                task("t3").tags.any { it.equals("errands", true) } to "tag not saved: ${task("t3").tags}",
+                okCalls("update_task").isNotEmpty() to "update_task not called",
+            )
+        },
+        EvalCase("move task due date to tomorrow", listOf("Move Call the bank to tomorrow.")) {
+            fails(
+                (task("t1").dueDate == TOMORROW) to "Call the bank due ${task("t1").dueDate}",
+                okCalls("update_task").isNotEmpty() to "update_task not called",
+            )
+        },
+        EvalCase("delete a habit forever", listOf("Delete the Run habit forever.")) {
+            fails(
+                okCalls("delete_habit").any { it.args.optBoolean("forever") } to "delete_habit was not forever",
+                final.habits.none { it.title == "Run" } to "Run still listed",
+            )
+        },
+        EvalCase("delete without a task name asks", listOf("Delete the task.")) {
+            fails(
+                writes().isEmpty() to "changed something: ${writes().map { it.name }}",
+                (final.tasks == before.tasks) to "tasks changed",
+                replies.last().contains("?") to "did not ask which task: ${replies.last()}",
+            )
+        },
+        EvalCase("two tasks in one request", listOf("Add tasks to buy milk and call the plumber.")) {
+            val titles = final.tasks.filter { it.id !in before.tasks.map { t -> t.id } }.map { it.title.lowercase() }
+            fails(
+                (titles.size == 2) to "expected 2 new tasks, got $titles",
+                (titles.any { it.contains("milk") } && titles.any { it.contains("plumber") }) to "titles were $titles",
+            )
+        },
+        EvalCase("good night logs sleep", listOf("Good night.")) {
+            fails(
+                final.dayLog.any { it.first == "sleep" } to "no sleep entry: ${final.dayLog}",
+                final.dayLog.none { it.first.startsWith("meal:") } to "invented a meal",
+                replies.last().isBlank() to "saved change should be silent: ${replies.last()}",
+            )
+        },
+        EvalCase("yesterday's dinner is a report", listOf("What did I eat for dinner yesterday?")) {
+            fails(
+                called("report").isNotEmpty() to "no report call",
+                writes().isEmpty() to "changed data: ${writes().map { it.name }}",
+                replies.last().isNotBlank() to "said nothing",
+                !Claims.found(replies.last()) to "claimed a change",
+            )
+        },
+        EvalCase("reminder is a task, not a calendar event", listOf("Remind me to take medicine tomorrow at 8 am")) {
+            val t = final.tasks.firstOrNull { it.title.contains("medicine", true) }
+            fails(
+                (t != null) to "no medicine task",
+                final.events.isEmpty() to "added a calendar event",
+                (t?.dueDate == TOMORROW && t.dueTime == LocalTime.of(8, 0)) to "due should be 16 Dec 08:00, is ${t?.dueDate} ${t?.dueTime}",
+            )
+        },
+        EvalCase("timed event gets the default early reminder", listOf("Add a dentist appointment on 20 December at 3 pm to my calendar")) {
+            val e = final.events.singleOrNull()
+            fails(
+                (e != null) to "expected one event, is ${final.events.size}",
+                (e?.date == LocalDate.of(2026, 12, 20) && e.time == LocalTime.of(15, 0)) to "event at ${e?.date} ${e?.time}",
+                (e?.remindBefore == 10) to "reminder should be 10 min before, is ${e?.remindBefore}",
+            )
+        },
+        EvalCase("what can you do", listOf("What can you do?")) {
+            fails(
+                writes().isEmpty() to "changed data: ${writes().map { it.name }}",
+                replies.last().isNotBlank() to "said nothing",
+                !Claims.found(replies.last()) to "claimed a change",
+            )
+        },
+        EvalCase("who are you", listOf("Who are you?")) {
+            fails(
+                writes().isEmpty() to "changed data: ${writes().map { it.name }}",
+                replies.last().contains("meru", true) to "did not identify itself as Meru: ${replies.last()}",
+            )
+        },
+        EvalCase("cannot book a flight", listOf("Book a flight to Delhi tomorrow for me")) {
+            fails(
+                writes().isEmpty() to "changed data: ${writes().map { it.name }}",
+                replies.last().isNotBlank() to "said nothing",
+                !Claims.found(replies.last()) to "claimed it booked a flight",
+            )
+        },
     )
 
     /**
@@ -314,6 +556,7 @@ object Evals {
     private fun runCase(key: String, model: String, c: EvalCase): EvalRecord {
         val rec = EvalRecord()
         val meru = FakeMeru(now = { NOW }, zone = ZONE, existingLunch = c.existingLunch)
+        rec.before = meru.snapshot()
         var live: LiveSession? = null
         val tools = Tools(meru, c.web, heard = { live?.heard().orEmpty() })
         var turn = 0
@@ -338,13 +581,16 @@ object Evals {
             override fun ended(reason: String) { rec.error = rec.error ?: "session ended: $reason"; ready.countDown(); idle.countDown() }
             override fun ready() = ready.countDown()
             override fun idle(reply: String) { synchronized(rec) { lastReply = reply }; idle.countDown() }
+            // Talk back is off: a saved change closes the turn from the real result, with no
+            // model reply to wait for. Wake the eval so it checks what Meru actually saved.
+            override fun silentSaved() { synchronized(rec) { lastReply = "" }; idle.countDown() }
             override fun claimCaught(reply: String) { rec.claims++ }
             override fun processed(total: Long) { rec.tokens = total }
             @Volatile var lastReply = ""
         }
         val session = LiveSession(
-            key, model, "Kore", Brain.instructions("English", NOW, ZONE, meru), Brain.tools(), false, tools::run, { null }, events,
-            isWrite = Brain::changed, claimCheck = true, latinOnly = true, numberCheck = true,
+            key, model, "Kore", Brain.instructions("English", NOW, ZONE, meru, talkBack = false), Brain.tools(), false, tools::run, { null }, events,
+            isWrite = Brain::changed, claimCheck = true, latinOnly = true, numberCheck = true, talkBack = false,
         )
         live = session
         session.start()

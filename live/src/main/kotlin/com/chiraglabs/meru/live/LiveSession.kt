@@ -31,7 +31,7 @@ interface LiveEvents {
     fun ready() {}
     /** Gemini finished answering (no tool call pending), with what it said. */
     fun idle(reply: String) {}
-    /** Talk back on: a change was saved with no answer needed, so the turn is done now. */
+    /** Talk back off: a change was saved with no answer needed, so the turn is done now. */
     fun silentSaved() {}
     /** It said it changed something, but nothing was saved: the app sent it a correction. */
     fun claimCaught(reply: String) {}
@@ -100,8 +100,8 @@ class LiveSession(
     private val latinOnly: Boolean = false,
     /** Strict: numbers and times in a reply must come from Meru's answers or the user's words ([Numbers]). */
     private val numberCheck: Boolean = false,
-    /** Talk back option: on = speak only answers and clarifications; successful changes stay silent. */
-    private val talkBack: Boolean = true,
+    /** Talk back option: off = speak only answers and clarifications; successful changes stay silent. */
+    private val talkBack: Boolean = false,
     /** Test hook: a local WebSocket instead of Gemini. */
     private val socketUrl: String = URL,
 ) {
@@ -410,9 +410,9 @@ class LiveSession(
                         .put("response", JSONObject(result.toString()).put("scheduling", "WHEN_IDLE")),
                 )
             }
-            // Talk back on: a saved change needs no model audio. Close the turn as soon as the
+            // Talk back off: a saved change needs no model audio. Close the turn as soon as the
             // save lands; Gemini may send no final turn at all when it has nothing to say.
-            val closeSilently = talkBack && wroteSinceUser && !needsSpeech && !queryAnswered
+            val closeSilently = TalkBackRules.isSilent(talkBack, wroteSinceUser, queryAnswered, needsSpeech)
             if (closeSilently) silentFinished = true
             socket.send(JSONObject().put("toolResponse", JSONObject().put("functionResponses", responses)).toString())
             synchronized(this) { pendingTools-- }
@@ -440,7 +440,7 @@ class LiveSession(
         val mealReportWaiting = !mealAnswered && !mealPrompted && Tools.isMealReport(youText.toString())
         val withheld = (sc.has("outputTranscription") || sc.has("modelTurn")) &&
             (mealGuard.hold(youText.toString()) || mealReportWaiting)
-        // Talk back on: a saved change is not spoken; only answers, questions and clarifications are.
+        // Talk back off (default): a saved change is not spoken; only answers, questions and clarifications are.
         val silentNow = TalkBackRules.isSilent(talkBack, wroteSinceUser, queryAnswered, needsSpeech)
         val holdNow = TalkBackRules.holds(talkBack, wroteSinceUser, queryAnswered, needsSpeech, TalkBackRules.isCommand(youText.toString()))
         if (silentNow) {
@@ -631,7 +631,7 @@ class LiveSession(
     }
 }
 
-/** When talk back is on, decide what is heard and what is saved quietly. */
+/** When talk back is off (the default), decide what is heard and what is saved quietly. */
 internal object TalkBackRules {
     enum class Held { SILENT, SPEAK, DROP }
 
@@ -648,13 +648,13 @@ internal object TalkBackRules {
     /** A clarification or an error the user must hear. */
     fun looksLikeFailure(text: String): Boolean = FAILURE_WORDS.containsMatchIn(text.lowercase())
 
-    /** A real change, with no question to answer: save silently. */
+    /** A real change, no talk back and no question to answer: save silently. */
     fun isSilent(talkBack: Boolean, wrote: Boolean, queried: Boolean, needsSpeech: Boolean): Boolean =
-        talkBack && wrote && !queried && !needsSpeech
+        !talkBack && wrote && !queried && !needsSpeech
 
     /** Hold a command's reply while a tool decides whether it was a save, a question or just chatter. */
     fun holds(talkBack: Boolean, wrote: Boolean, queried: Boolean, needsSpeech: Boolean, command: Boolean): Boolean =
-        talkBack && !wrote && !queried && !needsSpeech && command
+        !talkBack && !wrote && !queried && !needsSpeech && command
 
     fun held(text: String, talkBack: Boolean, wrote: Boolean, queried: Boolean, needsSpeech: Boolean): Held = when {
         isSilent(talkBack, wrote, queried, needsSpeech) -> Held.SILENT

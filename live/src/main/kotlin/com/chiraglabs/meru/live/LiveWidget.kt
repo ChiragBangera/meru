@@ -13,6 +13,7 @@ import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.graphics.Path
 import android.util.SizeF
 import android.widget.RemoteViews
 import kotlin.math.PI
@@ -76,6 +77,9 @@ class LiveWidget : AppWidgetProvider() {
          */
         private const val SIDE = 158
         private const val FRAMES = 48
+        private val CREAM = 0xfffaf6f0.toInt()
+        private val SUMMARY = 0xfffff9f3.toInt()
+        private val MINT = 0xff9ff2cf.toInt()
 
         /** Two looks kept drawn (resting and the current one); each is about 4.8 MB. */
         private val drawn = object : LinkedHashMap<WidgetLook, List<Bitmap>>(8, .75f, true) {
@@ -96,11 +100,9 @@ class LiveWidget : AppWidgetProvider() {
          * the first, never rewinding or cross-fading two rings (18 Dec 2026).
          */
         internal fun frames(look: WidgetLook): List<Bitmap> {
-            // Done and Saved are the same green ring; Saved just carries the brief "Done" label.
-            val source = if (look == WidgetLook.Saved) WidgetLook.Done else look
-            synchronized(drawn) { drawn[source] }?.let { return it }
-            val loop = drawLoop(source)
-            return synchronized(drawn) { drawn.getOrPut(source) { loop } }
+            synchronized(drawn) { drawn[look] }?.let { return it }
+            val loop = drawLoop(look)
+            return synchronized(drawn) { drawn.getOrPut(look) { loop } }
         }
 
         private fun drawLoop(look: WidgetLook): List<Bitmap> {
@@ -109,11 +111,27 @@ class LiveWidget : AppWidgetProvider() {
                 colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(.22f) })
             }
             val scratch = if (look.cream) Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888) else null
+            val check = if (look == WidgetLook.Saved) {
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                    strokeWidth = SIDE * .055f
+                    color = 0xffeafff4.toInt()
+                }
+            } else null
+            val checkPath = if (check == null) null else Path().apply {
+                moveTo(SIDE * .35f, SIDE * .52f)
+                lineTo(SIDE * .46f, SIDE * .63f)
+                lineTo(SIDE * .66f, SIDE * .38f)
+            }
             return List(FRAMES) { k ->
                 val angle = (2 * PI * k / FRAMES).toFloat()
                 val frame = if (scratch == null) {
                     Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888).also {
-                        ring.drawLoop(Canvas(it), SIDE.toFloat(), look.phase, look.level, angle)
+                        val c = Canvas(it)
+                        ring.drawLoop(c, SIDE.toFloat(), look.phase, look.level, angle)
+                        if (check != null && checkPath != null) c.drawPath(checkPath, check)
                     }
                 } else {
                     scratch.eraseColor(0)
@@ -173,17 +191,25 @@ class LiveWidget : AppWidgetProvider() {
                 })
                 when (resource) {
                     R.layout.widget_large -> {
-                        setTextViewText(R.id.label, if (resting || ended) context.getString(R.string.talk) else "Tap to end")
+                        setTextViewText(R.id.label, when {
+                            resting || ended -> context.getString(R.string.talk)
+                            savedNow -> ""
+                            else -> "Tap to end"
+                        })
                         if (!resting) {
                             setTextViewText(R.id.last, context.getString(R.string.live_name))
                             setTextViewText(R.id.summary, look.label(count))
+                            setTextColor(R.id.summary, if (savedNow) MINT else SUMMARY)
                         } else if (count >= 0) {
                             setTextViewText(R.id.last, context.getString(R.string.last_session))
                             setTextViewText(R.id.summary, context.resources.getQuantityString(R.plurals.saved_changes, count, count))
                         }
                     }
                     R.layout.widget_compact -> Unit
-                    else -> setTextViewText(R.id.label, if (resting) context.getString(R.string.talk) else look.label(count))
+                    else -> {
+                        setTextViewText(R.id.label, if (resting) context.getString(R.string.talk) else look.label(count))
+                        setTextColor(R.id.label, if (savedNow) MINT else CREAM)
+                    }
                 }
             }
             fun views(animate: Boolean) = RemoteViews(mapOf(
