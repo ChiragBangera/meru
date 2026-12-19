@@ -97,6 +97,19 @@ class BrainTest {
         assertTrue(again.toString(), again.getString("say").startsWith("Lunch logged at"))
     }
 
+    @Test fun justLogItAnswersTheOpenSnackQuestion() {
+        val m = meru()
+        val said = mutableListOf("I had a snack.")
+        val t = Tools(m, null, heard = { said })
+        assertTrue(t.run("log", JSONObject().put("kind", "snack")).optBoolean("needs_answer"))
+        said += "Just log it."
+        // Even if the model omits kind=reply, the open question's answer is logged once.
+        val r = t.run("log", JSONObject().put("kind", "snack").put("said", "Just log it."))
+        assertTrue(r.toString(), r.optBoolean("ok"))
+        assertEquals(1, m.snapshot().dayLog.size)
+        assertTrue(m.snapshot().habits.none { it.title.contains("snack", true) })
+    }
+
     @Test fun anExplicitNewHabitCanShareAStepName() {
         val m = meru()
         val said = mutableListOf("Create a habit called Journaling")
@@ -134,6 +147,34 @@ class BrainTest {
         assertTrue(r2.toString(), r2.optBoolean("ok") && m2.snapshot().events.size == 1)
     }
 
+    @Test fun aNoReminderAnswerIsKeptWhenTheModelOmitsRemindAt() {
+        val m = meru()
+        val said = mutableListOf("Add mom's birthday on December 25th")
+        val tools = Tools(m, null, heard = { said })
+        val bday = JSONArray().put(JSONObject().put("title", "Mom's birthday").put("date", "2026-12-25"))
+        assertTrue(tools.run("add_events", JSONObject().put("events", bday)).optBoolean("needs_answer"))
+        said += "No reminder."
+        val r = tools.run("add_events", JSONObject().put("events", bday))
+        assertTrue(r.toString(), r.optBoolean("ok"))
+        val e = m.snapshot().events.single()
+        assertTrue("added a reminder nobody asked for", e.remindAt == null && e.remindBefore == null)
+    }
+
+    @Test fun retypedEventsAreDroppedWhenAddingFromTheList() {
+        val m = meru()
+        m.keepList("x", "2027-01-29 | Speed Series 2027 preseason test 1, Circuit A | no time\n2027-02-06 | Speed Series 2027 preseason test 2, Circuit B | no time")
+        m.pageRead()
+        val said = mutableListOf("Yes, add them without times, and no reminder")
+        val tools = Tools(m, null, heard = { said })
+        val args = JSONObject().put("from_list", "L1").put("pick", "all").put("without_times_ok", true)
+            .put("events", JSONArray().put(JSONObject().put("title", "Retyped").put("date", "2027-01-29")))
+        val r = tools.run("add_events", args)
+        assertTrue(r.toString(), r.optBoolean("ok"))
+        assertEquals(2, m.snapshot().events.size)
+        assertTrue("typed copy should be dropped", !args.has("events"))
+        assertTrue("no reminder should be saved", m.snapshot().events.all { it.remindAt == null })
+    }
+
     @Test fun eventsCanBeChangedAndRemoved() {
         val m = meru()
         m.keepList("x", "2027-01-10 | City Marathon 2027 | 06:30 | Asia/Kolkata")
@@ -145,6 +186,19 @@ class BrainTest {
         assertTrue(m.call("update_event", JSONObject().put("event", id).put("remind_at", "none")).getString("say").contains("no reminder"))
         assertTrue(m.call("update_event", JSONObject().put("event", id).put("delete", true)).getString("say").startsWith("Removed"))
         assertTrue(m.snapshot().events.isEmpty())
+    }
+
+    @Test fun changingAReminderAfterALookupIsTheUsersRequest() {
+        val m = meru()
+        m.keepList("x", "2027-01-10 | City Marathon 2027 | 06:30 | Asia/Kolkata")
+        val said = mutableListOf("Add the City Marathon in January and remind me an hour before")
+        val tools = Tools(m, null, heard = { said })
+        val add = tools.run("add_events", JSONObject().put("from_list", "L1").put("remind_before", 60))
+        assertTrue(add.toString(), add.optBoolean("ok"))
+        said += "Actually, make the reminder two hours before"
+        val r = tools.run("update_event", JSONObject().put("event", "e1").put("remind_before", 120))
+        assertTrue(r.toString(), r.optBoolean("ok"))
+        assertEquals(120, m.snapshot().events.single().remindBefore)
     }
 
     @Test fun lookedUpEventsCantBeRetyped() {
@@ -202,10 +256,10 @@ class BrainTest {
         assertTrue("hints found in what the assistant reads: $found", found.isEmpty())
     }
 
-    @Test fun talkBackInstructionIsOnlySentWhenEnabled() {
+    @Test fun quietInstructionIsOnlySentWhenTalkBackIsOff() {
         val m = meru()
-        assertTrue(Brain.instructions("English", Evals.NOW, Evals.ZONE, m, talkBack = true).contains("Talk back on"))
-        assertFalse(Brain.instructions("English", Evals.NOW, Evals.ZONE, m, talkBack = false).contains("Talk back on"))
+        assertTrue(Brain.instructions("English", Evals.NOW, Evals.ZONE, m, talkBack = false).contains("Talk back off"))
+        assertFalse(Brain.instructions("English", Evals.NOW, Evals.ZONE, m, talkBack = true).contains("Talk back off"))
     }
 
     @Test fun whatIsReadEveryTurnStaysSmall() {

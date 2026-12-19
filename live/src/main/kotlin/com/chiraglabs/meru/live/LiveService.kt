@@ -92,10 +92,11 @@ class LiveService : Service() {
                 val completed = call.chat.completed
                 if (completed != shownCompleted) {
                     shownCompleted = completed
-                    savedUntil = now + 2000
+                    savedUntil = now + 2400
                     shown = null
                 }
-                val look = if (now < savedUntil) WidgetLook.Saved else WidgetLook.of(call)
+                val base = WidgetLook.of(call)
+                val look = if (now < savedUntil && base != WidgetLook.Hearing && base != WidgetLook.Asking) WidgetLook.Saved else base
                 if (look != shown) {
                     shown = look
                     val saved = call.chat.saved.size

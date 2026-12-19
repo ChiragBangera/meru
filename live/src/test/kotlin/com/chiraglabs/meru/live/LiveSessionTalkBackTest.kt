@@ -119,7 +119,7 @@ class LiveSessionTalkBackTest {
             },
             { sound }, events, 200,
             isWrite = { name, r -> name == "add_count" && r.optBoolean("ok") },
-            claimCheck = true, latinOnly = true, numberCheck = true, talkBack = true, socketUrl = gemini.url,
+            claimCheck = true, latinOnly = true, numberCheck = true, talkBack = false, socketUrl = gemini.url,
         )
         try {
             session.start()
@@ -159,7 +159,7 @@ class LiveSessionTalkBackTest {
             },
             { sound }, events, 200,
             isWrite = { name, r -> name == "resume_timer" && r.optBoolean("ok") && r.optBoolean("changed", true) },
-            claimCheck = true, latinOnly = true, numberCheck = true, talkBack = true, socketUrl = gemini.url,
+            claimCheck = true, latinOnly = true, numberCheck = true, talkBack = false, socketUrl = gemini.url,
         )
         try {
             session.start()
@@ -194,7 +194,7 @@ class LiveSessionTalkBackTest {
             { _, _ -> JSONObject().put("ok", true).put("answer", JSONArray().put("Drink water: 4 glasses on 1 day")) },
             { sound }, events, 200,
             isWrite = { _, _ -> false }, claimCheck = true, latinOnly = true, numberCheck = true,
-            talkBack = true, socketUrl = gemini.url,
+            talkBack = false, socketUrl = gemini.url,
         )
         try {
             session.start()
@@ -226,7 +226,7 @@ class LiveSessionTalkBackTest {
             { _, _ -> JSONObject().put("ok", true).put("say", "Run: done for today.") },
             { sound }, events, 200,
             isWrite = { name, r -> name == "check_habit" && r.optBoolean("ok") },
-            claimCheck = true, latinOnly = true, numberCheck = true, talkBack = true, socketUrl = gemini.url,
+            claimCheck = true, latinOnly = true, numberCheck = true, talkBack = false, socketUrl = gemini.url,
         )
         try {
             session.start()
@@ -270,7 +270,7 @@ class LiveSessionTalkBackTest {
             "k", "m", "Kore", "system", JSONArray(), false,
             { _, _ -> JSONObject().put("ok", true) },
             { sound }, events, 200,
-            claimCheck = true, latinOnly = true, numberCheck = true, talkBack = true, socketUrl = gemini.url,
+            claimCheck = true, latinOnly = true, numberCheck = true, talkBack = false, socketUrl = gemini.url,
         )
         try {
             session.start()
@@ -290,7 +290,103 @@ class LiveSessionTalkBackTest {
         }
     }
 
-    @Test fun talkBackOffSpeaksTheSavedConfirmation() {
+    @Test fun aToolErrorIsSpokenWithNoTalkBack() {
+        val events = Recorder()
+        val sound = audio()
+        val gemini = FakeGemini()
+        val session = LiveSession(
+            "k", "m", "Kore", "system", JSONArray(), false,
+            { _, _ -> JSONObject().put("error", "Drink water is a count habit (glasses); use add_count, not start_timer") },
+            { sound }, events, 200,
+            isWrite = { _, _ -> false }, claimCheck = true, latinOnly = true, numberCheck = true,
+            talkBack = false, socketUrl = gemini.url,
+        )
+        try {
+            session.start()
+            waitFor { events.ready }
+            session.sendText("Start a timer for drink water.")
+            gemini.awaitClient("\"clientContent\"")
+            gemini.sendToolCall("start_timer", JSONObject().put("for", "h2").put("said", "drink water"))
+            gemini.awaitClient("\"toolResponse\"")
+            gemini.sendReply("I can't start a timer for drink water because it is a count habit.")
+            waitFor { synchronized(events) { events.idles.isNotEmpty() } }
+            synchronized(events) {
+                assertEquals(0, events.silentSaves)
+                assertTrue(events.gemini.any { it.contains("can't start a timer") })
+                assertTrue("an error must be heard", sound.speaking)
+                assertTrue(events.idles.single().contains("can't start a timer"))
+            }
+        } finally {
+            session.stop()
+            gemini.close()
+        }
+    }
+
+    @Test fun aToolQuestionIsSpokenWithNoTalkBack() {
+        val events = Recorder()
+        val sound = audio()
+        val gemini = FakeGemini()
+        val session = LiveSession(
+            "k", "m", "Kore", "system", JSONArray(), false,
+            { _, _ -> JSONObject().put("needs_answer", true).put("say", "Check off Lunch and save in Day log?") },
+            { sound }, events, 200,
+            isWrite = { _, _ -> false }, claimCheck = true, latinOnly = true, numberCheck = true,
+            talkBack = false, socketUrl = gemini.url,
+        )
+        try {
+            session.start()
+            waitFor { events.ready }
+            session.sendText("I had lunch.")
+            gemini.awaitClient("\"clientContent\"")
+            gemini.sendToolCall("log", JSONObject().put("kind", "meal").put("label", "lunch"))
+            gemini.awaitClient("\"toolResponse\"")
+            gemini.sendReply("Check off Lunch and save in Day log?")
+            waitFor { synchronized(events) { events.idles.isNotEmpty() } }
+            synchronized(events) {
+                assertEquals(0, events.silentSaves)
+                assertEquals(listOf("Check off Lunch and save in Day log?"), events.idles)
+                assertTrue(events.gemini.any { it.contains("Check off Lunch") })
+                assertTrue("a clarification must be heard", sound.speaking)
+            }
+        } finally {
+            session.stop()
+            gemini.close()
+        }
+    }
+
+    @Test fun aNoOpWithoutASaveIsSpokenWithNoTalkBack() {
+        val events = Recorder()
+        val sound = audio()
+        val gemini = FakeGemini()
+        val session = LiveSession(
+            "k", "m", "Kore", "system", JSONArray(), false,
+            { _, _ -> JSONObject().put("ok", true).put("changed", false).put("say", "Run is already done for today.") },
+            { sound }, events, 200,
+            isWrite = { name, r -> name == "check_habit" && r.optBoolean("ok") && r.optBoolean("changed", true) },
+            claimCheck = true, latinOnly = true, numberCheck = true, talkBack = false, socketUrl = gemini.url,
+        )
+        try {
+            session.start()
+            waitFor { events.ready }
+            session.sendText("Mark Run as done.")
+            gemini.awaitClient("\"clientContent\"")
+            gemini.sendToolCall("check_habit", JSONObject().put("habit", "h4"))
+            gemini.awaitClient("\"toolResponse\"")
+            gemini.sendReply("Run is already done for today.")
+            waitFor { synchronized(events) { events.idles.isNotEmpty() } }
+            synchronized(events) {
+                assertEquals(0, events.silentSaves)
+                assertEquals(listOf("Run is already done for today."), events.idles)
+                assertTrue("already done must be heard", sound.speaking)
+                assertTrue(events.claims.isEmpty())
+            }
+        } finally {
+            session.stop()
+            gemini.close()
+        }
+    }
+
+    @Test fun aSilentSaveClosesTheTurnWithoutAModelReply() {
         val events = Recorder()
         val sound = audio()
         val gemini = FakeGemini()
@@ -300,6 +396,39 @@ class LiveSessionTalkBackTest {
             { sound }, events, 200,
             isWrite = { name, r -> name == "add_count" && r.optBoolean("ok") },
             claimCheck = true, latinOnly = true, numberCheck = true, talkBack = false, socketUrl = gemini.url,
+        )
+        try {
+            session.start()
+            waitFor { events.ready }
+            session.sendText("I drank two glasses of water.")
+            gemini.awaitClient("\"clientContent\"")
+            gemini.sendToolCall("add_count", JSONObject().put("habit", "h2").put("amount", 2))
+            gemini.awaitClient("\"toolResponse\"")
+            // No serverContent / final model turn after the tool result: the save itself ends the turn.
+            waitFor { events.silentSaves == 1 }
+            Thread.sleep(150)
+            synchronized(events) {
+                assertEquals(1, events.silentSaves)
+                assertTrue("silent save did not wait for a spoken idle: ${events.idles}", events.idles.isEmpty())
+                assertTrue("silent save spoke: ${events.gemini}", events.gemini.isEmpty())
+                assertFalse("silent save played audio", sound.speaking)
+            }
+        } finally {
+            session.stop()
+            gemini.close()
+        }
+    }
+
+    @Test fun talkBackOnSpeaksTheSavedConfirmation() {
+        val events = Recorder()
+        val sound = audio()
+        val gemini = FakeGemini()
+        val session = LiveSession(
+            "k", "m", "Kore", "system", JSONArray(), false,
+            { _, _ -> JSONObject().put("ok", true).put("say", "Drink water: 4 of 8 glasses.") },
+            { sound }, events, 200,
+            isWrite = { name, r -> name == "add_count" && r.optBoolean("ok") },
+            claimCheck = true, latinOnly = true, numberCheck = true, talkBack = true, socketUrl = gemini.url,
         )
         try {
             session.start()

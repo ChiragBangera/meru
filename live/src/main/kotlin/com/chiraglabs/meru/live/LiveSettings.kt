@@ -68,14 +68,20 @@ internal data class LiveSettings(
     val accepted: Boolean = false,
     val route: String = "auto",
     val captions: Boolean = true,
-    /** Speak only answers and clarifications; a saved change stays silent and shows Done on the widget. */
-    val talkBack: Boolean = true,
+    /**
+     * Talk back. Off (default): Meru speaks only to answer a question, ask for clarification or
+     * report an error; a saved change stays silent and shows Done on the widget. On: Meru also
+     * says each saved change aloud.
+     */
+    val talkBack: Boolean = false,
 ) {
     fun save(p: SharedPreferences) {
         p.edit().putString("model", model).putString("voice", voice).putString("language", language)
             .putInt("wait", waitMs).putBoolean("boost", boost).putBoolean("pretend", pretend)
             .putBoolean("accepted", accepted).putString("route", route).putBoolean("captions", captions)
-            .putBoolean("talkback", talkBack).apply()
+            // A new key on purpose: 0.8.3 shipped "talkback" with the opposite meaning (ON meant
+            // silent saves). Ignoring it keeps a stored value from turning talk back on by surprise.
+            .putBoolean("talkback_speak", talkBack).apply()
     }
 
     companion object {
@@ -89,7 +95,7 @@ internal data class LiveSettings(
             pretend = BuildConfig.BUILD_TYPE != "release" && p.getBoolean("pretend", false),
             accepted = p.getBoolean("accepted", false), route = p.getString("route", "auto").orEmpty(),
             captions = p.getBoolean("captions", true),
-            talkBack = p.getBoolean("talkback", true),
+            talkBack = p.getBoolean("talkback_speak", false),
         )
     }
 }

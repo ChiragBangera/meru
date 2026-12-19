@@ -3,7 +3,6 @@ package com.chiraglabs.meru.live
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -74,9 +73,23 @@ class WidgetFramesTest {
         assertTrue("listening should be warm/orange", warmth(listening[0]) > 10)
     }
 
-    @Test fun savedIsTheDoneRingWithItsDoneLabel() {
-        assertSame(LiveWidget.frames(WidgetLook.Done), LiveWidget.frames(WidgetLook.Saved))
+    @Test fun savedIsAGreenRingWithACheckmarkAndDoneLabel() {
+        val saved = LiveWidget.frames(WidgetLook.Saved)
+        val done = LiveWidget.frames(WidgetLook.Done)
+        assertEquals(48, saved.size)
+        assertTrue("Saved and Done should differ by the check mark", change(saved[0], done[0]) > 0.0)
+        // The saved ring is green (more green than red or blue), not the warm listening ring.
+        var green = 0.0; var lit = 0.0
+        for (x in 0 until saved[0].width step 2) for (y in 0 until saved[0].height step 2) {
+            val p = saved[0].getPixel(x, y); val a = (p ushr 24) and 255
+            if (a > 20) {
+                green += ((p ushr 8) and 255) - (((p ushr 16) and 255) + (p and 255)) / 2.0
+                lit += 1.0
+            }
+        }
+        assertTrue("saved ring should read green, got ${green / lit}", green / lit > 15.0)
         assertEquals("Done", WidgetLook.Saved.label(1))
+        assertTrue(saved.sumOf { it.byteCount } <= 4_900_000)
     }
 
     @Test fun idleWidgetsFlipAtHalfSpeed() {

@@ -52,7 +52,7 @@ internal fun SettingsPanel(call: LiveCall, start: Boolean, close: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text("Talk back")
-                Note("On: speaks only to answer you or ask something; a saved change stays silent and shows Done on the widget. Off: also says each change aloud.")
+                Note("Off: Meru speaks only to answer you or ask something; a saved change stays silent and shows Done on the widget. On: also says each change aloud.")
             }
             Switch(options.talkBack, { options = options.copy(talkBack = it) })
         }

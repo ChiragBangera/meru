@@ -33,7 +33,7 @@ object Brain {
     fun changed(name: String, result: JSONObject) = name in WRITES && result.optBoolean("ok") &&
         result.optBoolean("changed", true) && !result.optString("say").contains("nothing changed", true)
 
-    fun instructions(language: String, now: LocalDateTime, zone: ZoneId, meru: MeruPort, talkBack: Boolean = true): String = """
+    fun instructions(language: String, now: LocalDateTime, zone: ZoneId, meru: MeruPort, talkBack: Boolean = false): String = """
         You're Meru, a habit and task assistant.${if (meru is FakeMeru) " Treat pretend data as real." else ""}
         Reply only in $language. If unclear, incomplete or another language, ask for clarification in $language.
         Be warm and brief. Never read ids. Wait through pauses. Ask one question at a time.
@@ -55,15 +55,16 @@ object Brain {
           Never guess food or meal. Use log kind reply for answers, never complete_task.
           Keep stated times and food. Remember only explicit choices. Use correct for edits, convert for logs to habits.
           A note ("note that…", "remember…") uses log kind note, never add_events.
-        - A bare no cancels. For “always do that” use log kind reply.
+        - When log asks a question, answer with log kind reply (choice check, log or cancel); “just log it” means choice log; “always” remembers it.
         - Act on requests. Ask before your ideas. Never substitute.
         - Reminders are tasks, not calendar events. Reminder time isn't start time. Ask when to remind for untimed events.
-        - History: report (measure log for a day's activity, meals for food). State range, use only returned numbers.
+        - History: any past count, streak, consistency, time or log uses report (measure log for a day's activity, meals for food),
+          never find or the brief. State range, use only returned numbers.
           Resolve times from now below.
         - Search for changing facts, announcing it first. Include month/year and need. Add dated results via add_events,
           from_list and pick. Missing starts after lookup: ask before adding without times.
 
-        ${if (talkBack) "Talk back on: after a change that needs no answer, say nothing—no confirmation, no question, no extra remark. Speak only to answer a question or ask one." else ""}
+        ${if (!talkBack) "Talk back off: after a change that needs no answer, say nothing—no confirmation, no question, no extra remark. Speak only to answer a question or ask one." else ""}
         Now: ${now.format(DateTimeFormatter.ofPattern("EEE d MMM yyyy, HH:mm", Locale.ENGLISH))} ($zone).
         Today is ${now.format(DateTimeFormatter.ISO_LOCAL_DATE)}; tomorrow is ${now.plusDays(1).format(DateTimeFormatter.ISO_LOCAL_DATE)}.
         ${meru.brief()}
@@ -330,6 +331,14 @@ class Tools(
             Regex("""\b(new habit|habit called|habit named|create a habit|add a habit|make a habit)\b""")
                 .containsMatchIn(heard().lastOrNull().orEmpty().lowercase())) {
             args.put("not_a_step", true)
+        }
+        // The model may forget to pass back the reminder choice the user just gave, or may retype
+        // looked-up rows alongside from_list (the list is authoritative; drop the typed copy).
+        if (name == "add_events") {
+            if (args.optString("from_list").trim().isNotEmpty()) args.remove("events")
+            if (args.optString("remind_at").trim().isEmpty() && NO_REMINDER.containsMatchIn(heard().lastOrNull().orEmpty().lowercase())) {
+                args.put("remind_at", "none")
+            }
         }
         // The model can be a day off on "tomorrow" near midnight (UTC vs the phone's date): fix the day it meant.
         if (name in setOf("add_task", "update_task", "add_events")) {
@@ -662,6 +671,7 @@ class Tools(
         private val SPOKEN_PAUSE = Regex("""[\s,.!…—–]+""")
         private val MEAL_REPORT = Regex("""(?:i(?:'ve| have)? )?(?:(?:just now|just|now|already) )?(?:had|ate|finished) (?:my )?(breakfast|lunch|dinner)(?: just now| now| today)?""")
         private val CREATE_MEAL = Regex("""(?:please )?(?:add|create|make) (?:a )?(?:new )?(breakfast|lunch|dinner) habit(?: and (?:mark it (?:as )?done|check it off))?""")
+        private val NO_REMINDER = Regex("""\b(no|without|skip|don'?t|do not)\b(?:\s+\w+){0,4}\s+remind(?:er|ers|ing)?\b""")
 
         internal fun requestedMealHabit(user: String) =
             CREATE_MEAL.matchEntire(user.trim().trimEnd('.', '!').lowercase())?.groupValues?.get(1)
@@ -692,14 +702,14 @@ class Tools(
             "resume_timer" to Regex("\\b(resume|continue|unpause)\\b"),
             "start_timer" to Regex("\\b(start|starting|begin|timer|focus)\\b"),
             "delete_task" to Regex("\\b(delete|remove|get rid of|throw away|drop|erase|trash)\\b"),
-            "update_task" to Regex("\\b(move|change|rename|reschedule|push|due|remind|priority|later|earlier|tomorrow|today|stage|doing|waiting|repeat|every|clear|remove|delete|note|notes|pin|tag|tags|untag|checklist|set)\\b"),
-            "update_habit" to Regex("\\b(change|rename|target|goal|every|days?|weekdays?|weekends?|times?|month|remind|when|schedule|plan|steps?|remove|delete|track)\\b"),
+            "update_task" to Regex("\\b(move|change|rename|reschedule|push|due|remind\\w*|priority|later|earlier|tomorrow|today|stage|doing|waiting|repeat|every|clear|remove|delete|note|notes|pin|tag|tags|untag|checklist|set)\\b"),
+            "update_habit" to Regex("\\b(change|rename|target|goal|every|days?|weekdays?|weekends?|times?|month|remind\\w*|when|schedule|plan|steps?|remove|delete|track)\\b"),
             "pause_habit" to Regex("\\b(pause|break|hold|vacation|away|stop tracking)\\b"),
             "resume_habit" to Regex("\\b(resume|unpause|bring back|back on|continue)\\b"),
             "delete_habit" to Regex("\\b(delete|remove|archive|erase|wipe|retire)\\b"),
             "log" to Regex("\\b(good ?night|good ?morning|sleep|bed|woke|wake|awake|ate|eat|eating|had|having|lunch|breakfast|dinner|snack|drink|drank|coffee|tea|note|remember|write|jot)\\b"),
             "add_events" to Regex("\\b(add|put|save|schedule|calendar|all|first|them|those)\\b"),
-            "update_event" to Regex("\\b(move|change|delete|remove|reschedule|remind)\\b"),
+            "update_event" to Regex("\\b(move|change|delete|remove|reschedule|remind\\w*|earlier|later)\\b"),
         )
         private val STOP_WORDS = setOf("the", "and", "for", "with", "that", "this", "just", "did", "done", "have", "had", "today", "now", "please", "meru")
         private val CONSENT = Regex("\\b(yes|yeah|yep|sure|ok|okay|please|create|make|add|new|start|track|set (it )?up|go ahead|do it|habit)\\b")

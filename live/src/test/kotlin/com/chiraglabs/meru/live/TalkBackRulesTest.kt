@@ -20,28 +20,28 @@ class TalkBackRulesTest {
         assertFalse(TalkBackRules.isCommand("Can you check Run?"))
     }
 
-    @Test fun soundChangesAreSilentOnlyInTalkBackModeAndWithNoQuestion() {
-        assertTrue(TalkBackRules.isSilent(true, wrote = true, queried = false, needsSpeech = false))
-        assertFalse(TalkBackRules.isSilent(false, wrote = true, queried = false, needsSpeech = false))
-        assertFalse(TalkBackRules.isSilent(true, wrote = false, queried = false, needsSpeech = false))
-        assertFalse(TalkBackRules.isSilent(true, wrote = true, queried = true, needsSpeech = false))
-        assertFalse(TalkBackRules.isSilent(true, wrote = true, queried = false, needsSpeech = true))
+    @Test fun savedChangesAreSilentOnlyWithNoTalkBackAndNoQuestion() {
+        assertTrue(TalkBackRules.isSilent(false, wrote = true, queried = false, needsSpeech = false))
+        assertFalse(TalkBackRules.isSilent(true, wrote = true, queried = false, needsSpeech = false))
+        assertFalse(TalkBackRules.isSilent(false, wrote = false, queried = false, needsSpeech = false))
+        assertFalse(TalkBackRules.isSilent(false, wrote = true, queried = true, needsSpeech = false))
+        assertFalse(TalkBackRules.isSilent(false, wrote = true, queried = false, needsSpeech = true))
     }
 
     @Test fun unclearCommandsAreHeldUntilTheyResolve() {
-        assertTrue(TalkBackRules.holds(true, wrote = false, queried = false, needsSpeech = false, command = true))
-        assertFalse(TalkBackRules.holds(false, wrote = false, queried = false, needsSpeech = false, command = true))
-        assertFalse(TalkBackRules.holds(true, wrote = true, queried = false, needsSpeech = false, command = true))
-        assertFalse(TalkBackRules.holds(true, wrote = false, queried = false, needsSpeech = false, command = false))
-        assertFalse(TalkBackRules.holds(true, wrote = false, queried = false, needsSpeech = true, command = true))
+        assertTrue(TalkBackRules.holds(false, wrote = false, queried = false, needsSpeech = false, command = true))
+        assertFalse(TalkBackRules.holds(true, wrote = false, queried = false, needsSpeech = false, command = true))
+        assertFalse(TalkBackRules.holds(false, wrote = true, queried = false, needsSpeech = false, command = true))
+        assertFalse(TalkBackRules.holds(false, wrote = false, queried = false, needsSpeech = false, command = false))
+        assertFalse(TalkBackRules.holds(false, wrote = false, queried = false, needsSpeech = true, command = true))
     }
 
     @Test fun heldRepliesSpeakOnlyWhenTheyAreQuestionsOrProblems() {
-        assertEquals(TalkBackRules.Held.SILENT, TalkBackRules.held("Lunch logged.", true, wrote = true, queried = false, needsSpeech = false))
-        assertEquals(TalkBackRules.Held.SPEAK, TalkBackRules.held("Which habit do you mean?", true, wrote = false, queried = false, needsSpeech = false))
-        assertEquals(TalkBackRules.Held.SPEAK, TalkBackRules.held("I couldn't find that habit.", true, wrote = false, queried = false, needsSpeech = false))
-        assertEquals(TalkBackRules.Held.SPEAK, TalkBackRules.held("Lunch already checked.", true, wrote = false, queried = false, needsSpeech = true))
-        assertEquals(TalkBackRules.Held.DROP, TalkBackRules.held("Great, I have saved Lunch in your Day log.", true, wrote = false, queried = false, needsSpeech = false))
+        assertEquals(TalkBackRules.Held.SILENT, TalkBackRules.held("Lunch logged.", false, wrote = true, queried = false, needsSpeech = false))
+        assertEquals(TalkBackRules.Held.SPEAK, TalkBackRules.held("Which habit do you mean?", false, wrote = false, queried = false, needsSpeech = false))
+        assertEquals(TalkBackRules.Held.SPEAK, TalkBackRules.held("I couldn't find that habit.", false, wrote = false, queried = false, needsSpeech = false))
+        assertEquals(TalkBackRules.Held.SPEAK, TalkBackRules.held("Lunch already checked.", false, wrote = false, queried = false, needsSpeech = true))
+        assertEquals(TalkBackRules.Held.DROP, TalkBackRules.held("Great, I have saved Lunch in your Day log.", false, wrote = false, queried = false, needsSpeech = false))
         assertTrue(TalkBackRules.looksLikeFailure("Sorry, I can't do that."))
         assertFalse(TalkBackRules.looksLikeFailure("Done."))
     }
