@@ -1,9 +1,7 @@
 package com.chiraglabs.meru.ui.components
 
-import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -12,28 +10,30 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
-import com.chiraglabs.meru.live.LiveWidget
+import com.chiraglabs.meru.ui.voice.LocalVoiceTap
 
-/** Same explicit user gesture and setup path as the private home-screen widget entry. */
-internal fun Context.openMeruLive() {
-    startActivity(Intent(LiveWidget.TALK)
-        .setComponent(ComponentName(this, "com.chiraglabs.meru.live.WidgetEntry"))
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
-}
-
+/** The mic in a page's header: it opens into the voice card right there. */
 @Composable
 internal fun LiveButton() {
-    val context = LocalContext.current
+    val tap = LocalVoiceTap.current
     val colors = MaterialTheme.colorScheme
-    IconButton(onClick = { context.openMeruLive() }, modifier = Modifier.size(44.dp)) {
-        androidx.compose.foundation.layout.Box(
-            Modifier.size(34.dp).background(colors.primary, CircleShape),
-            contentAlignment = androidx.compose.ui.Alignment.Center,
-        ) {
-            Icon(Icons.Rounded.Mic, "Talk to Meru Live", Modifier.size(20.dp), tint = colors.onPrimary)
+    var middle by remember { mutableStateOf<Offset?>(null) }
+    IconButton(
+        onClick = { tap(middle) },
+        modifier = Modifier.size(44.dp).onGloballyPositioned { middle = it.positionInRoot() + Offset(it.size.width / 2f, it.size.height / 2f) },
+    ) {
+        Box(Modifier.size(34.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Mic, "Talk to Meru", Modifier.size(20.dp), tint = colors.onPrimary)
         }
     }
 }

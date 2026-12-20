@@ -387,7 +387,7 @@ class DiagnosticsActivity : ComponentActivity() {
         webSearch = WebSearch(key, tavily)
         TestLog.d("pause before replying: $waitMs ms")
         val instructions = Brain.instructions(language, LocalDateTime.now(), ZoneId.systemDefault(), port)
-        val tools = Tools(port, webSearch, note = { msg -> runOnUiThread { lines.add(Line("tool", msg)) } }, heard = { session?.heard().orEmpty() })
+        val tools = Tools(port, webSearch, note = { msg -> runOnUiThread { lines.add(Line("tool", msg)) } }, heard = { session?.heard().orEmpty() }, turn = { session?.utterance ?: -1 })
         TestLog.d("settings: language $language, sound $route, mic boost $boost; instructions ${instructions.length} chars, tools ${Brain.tools().toString().length} chars")
         val s = LiveSession(
             key, model, voice, instructions, Brain.tools(), search, tools::run, { audio }, events, waitMs,

@@ -82,28 +82,27 @@ class BrainTest {
         assertTrue(far.toString(), far.getString("say").contains("Thu 17 Dec"))
     }
 
-    @Test fun alwaysJustLogItAnswersTheOpenMealQuestion() {
+    @Test fun alwaysJustLogItIsAboutTheMealJustSaved() {
         val m = FakeMeru(now = { Evals.NOW }, zone = Evals.ZONE, existingLunch = true)
         val said = mutableListOf("I had lunch")
         val t = Tools(m, null, heard = { said })
-        assertTrue(t.run("log", JSONObject().put("kind", "meal").put("label", "lunch")).optBoolean("needs_answer"))
+        assertEquals("lunch", t.run("log", JSONObject().put("kind", "meal").put("label", "lunch")).optString("checked_meal"))
         said += "Always just log it"
-        // Even if the model sends kind=meal with choice=log, the answer to the open question is kind=reply.
+        // Even if the model sends it as another meal, it is about the one just saved.
         val r = t.run("log", JSONObject().put("kind", "meal").put("choice", "log").put("label", "lunch"))
         assertTrue(r.toString(), r.getString("say").contains("always just log Lunch", true))
         assertTrue(!m.snapshot().habits.first { it.id == "hLunch" }.complete)
         said += "I had lunch"
         val again = t.run("log", JSONObject().put("kind", "meal").put("label", "lunch"))
-        assertTrue(again.toString(), again.getString("say").startsWith("Lunch logged at"))
+        assertTrue(again.toString(), again.optBoolean("ok") && !again.has("checked_meal"))
     }
 
-    @Test fun justLogItAnswersTheOpenSnackQuestion() {
+    @Test fun justLogItNeverLogsASecondSnack() {
         val m = meru()
         val said = mutableListOf("I had a snack.")
         val t = Tools(m, null, heard = { said })
-        assertTrue(t.run("log", JSONObject().put("kind", "snack")).optBoolean("needs_answer"))
+        assertTrue(t.run("log", JSONObject().put("kind", "snack")).optBoolean("ok"))
         said += "Just log it."
-        // Even if the model omits kind=reply, the open question's answer is logged once.
         val r = t.run("log", JSONObject().put("kind", "snack").put("said", "Just log it."))
         assertTrue(r.toString(), r.optBoolean("ok"))
         assertEquals(1, m.snapshot().dayLog.size)
@@ -126,35 +125,38 @@ class BrainTest {
     }
 
     @Test fun aShortReplyToTheReminderQuestionCanAddTheEvent() {
-        val m = meru()
-        val said = mutableListOf("Add mom's birthday on December 25th")
-        val tools = Tools(m, null, heard = { said })
-        val bday = JSONArray().put(JSONObject().put("title", "Mom's birthday").put("date", "2026-12-25"))
-        val ask = tools.run("add_events", JSONObject().put("events", bday))
-        assertTrue(ask.toString(), ask.optBoolean("needs_answer"))
-        assertTrue(m.snapshot().events.isEmpty())
-        said += "Remind me at nine am"
-        val r = tools.run("add_events", JSONObject().put("events", bday).put("remind_at", "09:00"))
+        fun asked(): Triple<FakeMeru, MutableList<String>, Tools> {
+            val m = meru()
+            m.keepList("x", "2027-02-20 | Hill Rally 2027, Stage 1 | no time")
+            m.pageRead()
+            val said = mutableListOf("Add the hill rally")
+            val tools = Tools(m, null, heard = { said })
+            val ask = tools.run("add_events", JSONObject().put("from_list", "L1"))
+            assertTrue(ask.toString(), ask.optBoolean("needs_answer"))
+            assertTrue(m.snapshot().events.isEmpty())
+            return Triple(m, said, tools)
+        }
+        val (m, said, tools) = asked()
+        said += "Nine am"
+        val r = tools.run("add_events", JSONObject().put("from_list", "L1").put("without_times_ok", true).put("remind_at", "09:00"))
         assertTrue(r.toString(), r.optBoolean("ok"))
         assertEquals("9:00 AM on the day", m.whenOf(m.snapshot().events.single()).substringAfter("reminder "))
         // A bare "no" to the reminder question is not a meal cancellation: the model calls with none.
-        val m2 = meru()
-        val said2 = mutableListOf("Add mom's birthday on December 25th")
-        val t2 = Tools(m2, null, heard = { said2 })
-        t2.run("add_events", JSONObject().put("events", bday))
+        val (m2, said2, t2) = asked()
         said2 += "No"
-        val r2 = t2.run("add_events", JSONObject().put("events", bday).put("remind_at", "none"))
+        val r2 = t2.run("add_events", JSONObject().put("from_list", "L1").put("without_times_ok", true).put("remind_at", "none"))
         assertTrue(r2.toString(), r2.optBoolean("ok") && m2.snapshot().events.size == 1)
     }
 
     @Test fun aNoReminderAnswerIsKeptWhenTheModelOmitsRemindAt() {
         val m = meru()
-        val said = mutableListOf("Add mom's birthday on December 25th")
+        m.keepList("x", "2027-02-20 | Hill Rally 2027, Stage 1 | no time")
+        m.pageRead()
+        val said = mutableListOf("Add the hill rally")
         val tools = Tools(m, null, heard = { said })
-        val bday = JSONArray().put(JSONObject().put("title", "Mom's birthday").put("date", "2026-12-25"))
-        assertTrue(tools.run("add_events", JSONObject().put("events", bday)).optBoolean("needs_answer"))
+        assertTrue(tools.run("add_events", JSONObject().put("from_list", "L1")).optBoolean("needs_answer"))
         said += "No reminder."
-        val r = tools.run("add_events", JSONObject().put("events", bday))
+        val r = tools.run("add_events", JSONObject().put("from_list", "L1").put("without_times_ok", true))
         assertTrue(r.toString(), r.optBoolean("ok"))
         val e = m.snapshot().events.single()
         assertTrue("added a reminder nobody asked for", e.remindAt == null && e.remindBefore == null)
@@ -256,6 +258,12 @@ class BrainTest {
         assertTrue("hints found in what the assistant reads: $found", found.isEmpty())
     }
 
+    @Test fun theModelIsToldToActNotToAskPermission() {
+        val told = Brain.instructions("English", Evals.NOW, Evals.ZONE, meru())
+        assertTrue(told.contains("Never ask whether"))
+        listOf("then WAIT", "Relay its question", "choice check, log or cancel").forEach { assertFalse(it, told.contains(it)) }
+    }
+
     @Test fun quietInstructionIsOnlySentWhenTalkBackIsOff() {
         val m = meru()
         assertTrue(Brain.instructions("English", Evals.NOW, Evals.ZONE, m, talkBack = false).contains("Talk back off"))
@@ -278,13 +286,14 @@ class BrainTest {
 
     @Test fun newToolsAreOfferedOnlyWhenTheConnectedMeruAnswersThem() {
         val old = Brain.tools(real = true, report = true, actions = setOf("report", "add_task", "update_task", "find")).toString()
-        assertFalse("older Meru has no timer tools", old.contains("\"start_timer\""))
+        assertFalse("older Meru has no timer tools", old.contains("\"timer\""))
         assertFalse("older Meru can't delete tasks", old.contains("\"delete_task\""))
-        assertFalse("older Meru can't pause habits", old.contains("\"pause_habit\""))
+        assertFalse("older Meru can't pause habits", old.contains("\"habit_state\""))
         assertTrue(old.contains("\"add_task\"") && old.contains("\"find\""))
         val full = Brain.tools(real = true, report = true, actions = FakeMeru().actions).toString()
-        listOf("start_timer", "stop_timer", "pause_timer", "resume_timer", "delete_task", "pause_habit", "resume_habit", "delete_habit")
-            .forEach { assertTrue("missing $it", full.contains("\"$it\"")) }
+        listOf("timer", "habit_state", "tick", "delete_task").forEach { assertTrue("missing $it", full.contains("\"$it\"")) }
+        val some = Brain.tools(real = true, report = true, actions = setOf("find", "start_timer", "stop_timer", "pause_habit")).toString()
+        assertTrue(some, some.contains("start or stop") && !some.contains("resume"))
     }
 
     @Test fun everyEvalCaseHasAUniqueName() {
@@ -350,5 +359,36 @@ class BrainTest {
         assertTrue(Claims.found("Lunch has been checked off for today."))
         assertTrue(Claims.found("I've completed the task and logged the minutes."))
         assertFalse(Claims.found("I have not added anything yet."))
+    }
+
+    /** Google bills every tool on every turn: on 20 Dec 2026 they were two thirds of it, so alike ones are one. */
+    @Test fun shortToolsStandForTheActionsMeruKnows() {
+        fun real(name: String, vararg kv: Pair<String, Any>) =
+            Brain.resolve(name, JSONObject().apply { kv.forEach { (k, v) -> put(k, v) } }).let { (n, a) -> n to a.toString().let(::JSONObject).let { o -> o.keys().asSequence().sorted().associateWith { o.get(it) } } }
+        assertEquals("start_timer" to mapOf<String, Any>("for" to "h3", "minutes" to 20, "said" to "read"), real("timer", "do" to "start", "habit" to "h3", "minutes" to 20, "said" to "read"))
+        assertEquals("pause_timer" to mapOf<String, Any>(), real("timer", "do" to "Pause"))
+        assertEquals("pause_habit" to mapOf<String, Any>("habit" to "h1", "until" to "2026-12-25"), real("habit_state", "do" to "pause", "habit" to "h1", "until" to "2026-12-25"))
+        assertEquals("delete_habit" to mapOf<String, Any>("habit" to "h1"), real("habit_state", "do" to "archive", "habit" to "h1"))
+        assertEquals("delete_habit" to mapOf<String, Any>("forever" to true, "habit" to "h1"), real("habit_state", "do" to "delete_forever", "habit" to "h1"))
+        assertEquals("tick_step" to mapOf<String, Any>("done" to false, "habit" to "h5", "step" to "2"), real("tick", "in" to "h5", "item" to "2", "done" to false))
+        assertEquals("tick_checklist_item" to mapOf<String, Any>("item" to "milk", "task" to "t3"), real("tick", "in" to "t3", "item" to "milk"))
+        assertEquals("find" to mapOf<String, Any>("query" to "run"), real("find", "query" to "run"))
+    }
+
+    /** Meru's own hints name its actions; the model only knows the short ones. */
+    @Test fun hintsNameTheToolsTheModelHas() {
+        val hint = Brain.forModel(JSONObject().put("error", "Read is paused; resume it with resume_habit first. Or use tick_step, start_timer, stop_timer."))
+        val text = hint.getString("error")
+        listOf("resume_habit", "tick_step", "start_timer", "stop_timer").forEach { assertFalse(text, text.contains(it)) }
+        assertTrue(text, text.contains("habit_state") && text.contains("tick") && text.contains("timer"))
+    }
+
+    /** 20 Dec 2026, on the phone: one time in three an event with a day but no time got "What time?" instead of being added. */
+    @Test fun onlyLookedUpEventsNeedAYesToHavingNoTimes() {
+        val tools = Brain.tools(real = true).let { t -> (0 until t.length()).map { t.getJSONObject(it) } }
+        val add = tools.single { it.getString("name") == "add_events" }
+        assertTrue(add.toString(), add.getString("description").contains("never ask for a time"))
+        val agreed = add.getJSONObject("parameters").getJSONObject("properties").getJSONObject("without_times_ok").getString("description")
+        assertTrue(agreed, agreed.startsWith("from_list only"))
     }
 }

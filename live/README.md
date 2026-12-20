@@ -4,33 +4,36 @@ Meru Live is the voice companion to [Meru](../README.md). You talk (or type), an
 makes the change in Meru: ticks a habit, logs a count or minutes, adds a task, puts an
 event on your calendar, or tells you how your week went.
 
-Meru includes Live. It uses your own API key and connects during a session you
-start. A standalone build is also available.
+Meru includes it: the mic on Meru's screens, the voice widget and **Settings → Talk to
+Meru**. It uses your own API key and connects during a session you start. A standalone
+build, called Meru Live, is also available.
+
+**A clear report or request is the go-ahead.** It's done once, at the time you said, without
+asking first. With **Talk back** off (the default) nothing is said either: you see a tick and
+what was saved, and the session ends by itself a few seconds later. Meru speaks to answer a
+question, or when it can't tell what you meant. With Talk back on it also says what it saved.
 
 ## Meals and check-offs
 
 | What you say | What happens |
 | --- | --- |
-| “I had…” | Live asks what you had. If the meal is unclear, it asks which meal. |
-| “I had lunch at 3 pm” | With a matching check habit planned today, Live asks before checking it off and saving the meal. |
-| “Yes” | Live checks off Lunch at 3 pm. One Day log row shows both the meal and its check-off. |
-| “Just log it” | Live saves the meal and leaves the habit alone. |
-| “No” or “Cancel” | Live drops the open question. Earlier changes stay in place. |
-| “Lunch done” | Live checks off an unambiguous eligible Lunch habit directly. It can link a meal logged earlier today. |
-| “I had dinner at 9:30 pm” with no Dinner habit | Live first offers a daily Dinner habit with a check at 9:30 pm. You can also say “Just log it”. |
+| “I had lunch at 3 pm” | Lunch is checked off at 3 pm and saved in the Day log, as one row. Saying it again changes nothing. |
+| “I had rice and dal” | It can't tell which meal, so it asks. |
+| “Just log it” | The meal stays in the Day log and the habit is left alone. |
+| “Lunch done” | The same as “I had lunch”. It links a meal logged earlier today. |
+| “I had dinner at 9:30 pm” with no Dinner habit | It's saved in the Day log. You can turn the log into a habit later (below). |
 | “Actually, lunch was at 3:30” | Live updates the meal and its linked check-off. If there are several entries it asks which one. |
 | “What did I do today?” | Live can read the day's log, counting a linked meal and check-off once. Ask for notes separately. |
 
-Say **“Always do that”** when answering or just after saving to remember the
-action for that habit. **“Ask me again for Lunch”** or **Settings → Meru Live →
-Ask again** clears that habit's choice. An explicit one-time choice leaves the
-default intact. **“Undo that”** reverses the last change in the session.
+Say **“Always just log lunch”** to keep a habit out of it from then on. **Settings →
+Talk to Meru → Logged, not ticked** lists those habits and turns ticking back on.
+**“Undo that”**, or Undo on the card, reverses the last change in the session.
 
 Automatic matching covers simple breakfast, lunch, dinner, snack and wake-up
 checks planned for today. A walk after lunch is a different habit. Live asks
 when several habits match and leaves checklists, paused habits and rest days alone.
 
-**Today → Day log** and **Settings → Meru Live → Day log** include earlier
+**Today → Day log** and **Settings → Day log** include earlier
 entries. A pencil opens the time picker. Edits stay on the original date and
 cannot go into the future. Earlier meals without a linked check-off stay logged
 only until you explicitly check them off.
@@ -58,8 +61,8 @@ original log.
 
 ## Get it
 
-**In Meru**, tap the mic on a main screen or open **Settings → Meru Live →
-Talk to Meru**. Choose **Add widget** there to start from the home screen.
+**In Meru**, tap the mic on any screen, or open **Settings → Talk to Meru**. Choose
+**Settings → Voice widget** to start from the home screen.
 Android asks before placing the widget on supported launchers.
 
 **As a separate app**, install [Meru](https://play.google.com/store/apps/details?id=com.chiraglabs.sadhana)
@@ -105,7 +108,9 @@ name, on this repository's releases only).
 
 - **The mic**: tap for a hands-free conversation (tap again to mute). Or press and hold,
   talk, and let go: Meru answers straight away and the mic stays off between holds.
-- **The widget**: one tap starts a session without opening the app; tap again to end.
+- **The widget**: one tap starts a session without opening the app; tap again to end. It
+  starts at 2 x 2 and can be resized to 3 x 2 or a single 4 x 1 line. A save shows Done, a
+  tick and what was saved, never what you said.
   The ring moves and changes colour with the session: amber while it listens, cream
   while you talk, gold while it speaks, violet when it asks you something, green when
   done. A home-screen widget only receives taps (the launcher keeps long presses), so
@@ -113,11 +118,11 @@ name, on this repository's releases only).
 - **Where you hear it**: automatic (headphones first, then speaker), speaker, or "to my
   ear" like a phone call, with the screen blanking against your face.
 - **Typing**: the keyboard button opens the transcript; type instead of talking.
-- **English only**: Meru Live listens and replies in English. If it hears another language,
+- **English only**: it listens and replies in English. If it hears another language,
   it asks you to say it again in English. The checks that keep it honest read your words,
   and they only understand English.
-- **Ending**: tap End, or stop talking: a session closes itself after 30 seconds of
-  quiet, so it never sits there using your quota.
+- **Ending**: tap End, or stop talking. With Talk back off a session closes about 5 seconds
+  after a save if you say nothing more; otherwise after 30 seconds of quiet.
 - **Try offline demo**: a walkthrough with sample data. No key, no microphone, no network.
 
 A session runs in a foreground service with a small notification and an End button. That
@@ -133,7 +138,7 @@ background audio without one).
    one, lookups use Wikipedia.
 4. Optionally allow the phone calendar.
 
-You can also reach Meru Live from Meru: Settings → Meru Live.
+In Meru itself none of this is needed: its own Settings → Talk to Meru has the keys.
 
 ## How it connects to Meru
 

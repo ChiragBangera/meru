@@ -2,6 +2,7 @@ package com.chiraglabs.meru.live
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -162,13 +163,32 @@ class FakeMeru(
     val notes get() = state.notes
     fun currentDate(): LocalDate = now().toLocalDate()
 
+    /** A meal it couldn't place ("I had rice"): the only thing a report is ever asked about. */
     private var pendingLog: JSONObject? = null
-    /** What the user chose to always do when reporting a meal, per check habit id ("check" or "log"). */
-    private val logRules = mutableMapOf<String, String>()
+    /** The report just saved, so "yes", "just log it" and a second call are about that one. */
+    private var lastLog: Logged? = null
+    private class Logged(val name: String, val at: LocalDateTime, val savedAt: LocalDateTime, val say: String, val habit: String?)
+    /** Habits whose report is only logged, never checked off ("always just log it"). */
+    private val logOnlyHabits = mutableSetOf<String>()
 
     private fun logDay(request: JSONObject): JSONObject = write("log ${request.optString("kind")}") {
-        val reply = request.optString("kind") == "reply"
-        val a = if (reply) pendingLog ?: return@write err("Which entry?") else request
+        val said = request.optString("said").lowercase().replace('’', '\'')
+        val choice = request.optString("choice").lowercase()
+        val always = Regex("""\b(always|every time|from now on)\b""").containsMatchIn(said)
+        val logOnly = choice == "log" || Regex("""\b(just|only) (log|save|record)\b|\blog only\b""").containsMatchIn(said)
+        fun nothing(text: String) = ok(text).put("changed", false)
+        val recent = lastLog?.takeIf { it.savedAt.isAfter(now().minusMinutes(3)) }
+        val open = pendingLog
+        var a = request
+        if (request.optString("kind") == "reply") {
+            if (choice == "cancel") {
+                pendingLog = null
+                return@write nothing(if (open != null || recent == null) "Cancelled. Nothing saved." else "Nothing else saved.")
+            }
+            if (open != null) a = JSONObject(open.toString()).apply { request.optString("label").ifBlank { null }?.let { put("label", it) } }
+            else if (recent != null) return@write if (logOnly) justLog(recent, always) else nothing("Already saved. ${recent.say}")
+            else return@write err("Which entry?")
+        }
         pendingLog = null
         val kind = a.optString("kind").lowercase().trim()
         if (kind !in listOf("sleep", "wake", "meal", "snack", "drink")) return@write err("Unknown kind")
@@ -178,49 +198,40 @@ class FakeMeru(
             if (kind != "sleep") return@write err("That time is later than now.")
             at = at.minusDays(1)
         }
-        val label = a.optString("label").lowercase().trim()
-        fun ask(text: String) = JSONObject().put("needs_answer", true).put("say", text)
-        if (kind == "meal" && label !in listOf("breakfast", "lunch", "dinner")) return@write ask("Which meal was it?")
-        val name = if (kind == "meal") label else kind
-        val matched = state.habits.singleOrNull { it.kind == Kind.CHECK && it.steps.isEmpty() && it.title.equals(name, true) }
-        val said = request.optString("said").lowercase().replace('’', '\'')
-        val always = Regex("""\b(always|every time|from now on)\b""").containsMatchIn(said)
-        val logOnly = Regex("""\b(just log|only log|log only)\b""").containsMatchIn(said)
-        val remembered = if (!reply) matched?.let { logRules[it.id] } else null
-        var choice = request.optString("choice").lowercase()
-        if (!reply && choice.isEmpty() && remembered != null) choice = remembered
-        if (reply && always && matched != null) {
-            // A bare "yes" doesn't remember; only "always"/"from now on" does.
-            choice = if (choice == "log" || logOnly) "log" else "check"
-            logRules[matched.id] = choice
-        }
-        if (matched?.complete == true && !reply && choice != "log") {
-            return@write ok("${matched.title} already checked. Nothing changed.").put("changed", false)
-        }
-        if (choice == "cancel") return@write ok("Nothing saved.").put("changed", false)
-        val create = reply && matched == null && choice == "create" && listOf("add", "create", "make").any { it in said }
-        if ((kind in listOf("meal", "snack") || kind == "wake" && matched != null) && (!reply || matched == null && !create && choice != "log") &&
-            remembered == null && "log" !in said && !("done" in said && matched != null)) {
+        val label = a.optString("label").lowercase().trim().ifEmpty { MEAL_NAME.find(said)?.value.orEmpty() }
+        if (kind == "meal" && label !in listOf("breakfast", "lunch", "dinner")) {
             pendingLog = JSONObject(a.toString()).put("at", at.format(DateTimeFormatter.ofPattern("HH:mm")))
-            return@write ask(if (matched != null) "Check off ${matched.title} and save in Day log?" else "Create a daily $name habit and check it off, or just log it?")
+            return@write JSONObject().put("needs_answer", true).put("say", "Which meal was it?")
         }
-        if (create) state = state.copy(habits = state.habits + Habit("h${nextHabit++}",
-            name.replaceFirstChar { it.uppercase() }, Kind.CHECK, checked = true))
-        if (matched != null && choice != "log" && "log" !in said) {
-            if (matched.complete) return@write ok("${matched.title} already checked. Nothing changed.")
-            replace(matched.copy(checked = true))
+        val name = if (kind == "meal") label else kind
+        // The same report again: one meal, unless they give another time.
+        if (recent?.name == name && (given.isEmpty() || Duration.between(recent.at, at).abs().toMinutes() < 10)) {
+            return@write if (logOnly && recent.habit != null) justLog(recent, always) else nothing("Already saved. ${recent.say}")
         }
+        val habit = state.habits.singleOrNull { it.kind == Kind.CHECK && it.steps.isEmpty() && it.title.equals(name, true) }
+        val tick = habit != null && !logOnly && habit.id !in logOnlyHabits
+        if (tick && habit!!.complete) return@write nothing("${habit.title} is already checked off today. Nothing changed.")
+        if (tick) replace(habit!!.copy(checked = true))
+        if (habit != null && logOnly && always) logOnlyHabits += habit.id
         val word = when (kind) { "sleep" -> "Sleep"; "wake" -> "Waking"; "snack" -> "A snack"; "drink" -> "A drink"; else -> label.replaceFirstChar { it.uppercase() } }
         state = state.copy(dayLog = state.dayLog + ((if (kind == "meal") "meal:$label" else kind) to at))
         val what = a.optString("what").trim()
-        val checkOff = matched != null && choice != "log" && "log" !in said
-        val checked = if (checkOff) "$word checked off and" else word
-        val rule = if (reply && always && matched != null) {
-            " I'll always ${if (choice == "log") "just log" else "check off"} ${matched.title} when you report it."
-        } else ""
-        ok("$checked logged at ${at.format(DateTimeFormatter.ofPattern("HH:mm"))}" + (if (what.isNotEmpty()) ": $what" else "") + "." + rule).apply {
-            if (kind == "meal" && (create || checkOff)) put("checked_meal", label)
+        val text = "$word ${if (tick) "checked off and " else ""}logged at ${at.format(DateTimeFormatter.ofPattern("HH:mm"))}" +
+            (if (what.isNotEmpty()) ": $what" else "") + "."
+        lastLog = Logged(name, at, now(), text, habit?.id?.takeIf { tick })
+        ok(text + if (habit != null && logOnly && always) " I'll always just log ${habit.title} when you report it." else "").apply {
+            if (tick && kind == "meal") put("checked_meal", label)
         }
+    }
+
+    /** "No, just log it": the tick goes, the entry stays. */
+    private fun justLog(l: Logged, always: Boolean): JSONObject {
+        val h = state.habits.firstOrNull { it.id == l.habit } ?: return ok("Already saved. ${l.say}").put("changed", false)
+        replace(h.copy(checked = false))
+        if (always) logOnlyHabits += h.id
+        val text = "${h.title} is only logged now, not checked off."
+        lastLog = Logged(l.name, l.at, l.savedAt, text, null)
+        return ok(text + if (always) " I'll always just log ${h.title} when you report it." else "")
     }
 
     /** Pretend history for report, shaped like Meru's answer (the real numbers come from Meru's Reports). */
@@ -673,10 +684,6 @@ class FakeMeru(
                 val time = e.optString("start_time").trim().takeIf { s -> s.isNotEmpty() }?.let { s -> clock(s) }
                 fresh += toEvent(Row(date, title, time, e.optString("time_zone").trim()), e.optString("repeat") == "yearly", e.optString("note").trim(), problems, remind, before)
             }
-            if (fresh.any { e -> e.time == null } && remindWords.isEmpty()) {
-                return@write JSONObject().put("needs_answer", true)
-                    .put("say", "No start time, so a reminder on the day needs their choice: a time, or none. If they already said, call again now with remind_at: HH:MM or none. Otherwise ask, then call.")
-            }
         }
         // Checks before saving: past dates, repeats inside the batch, things already in the calendar.
         val seen = HashSet<String>()
@@ -1100,6 +1107,7 @@ class FakeMeru(
     private fun err(msg: String) = JSONObject().put("error", msg)
 
     companion object {
+        private val MEAL_NAME = Regex("""\b(breakfast|lunch|dinner)\b""")
         /** Minutes before a timed task or event that Meru reminds, as Meru does (VoiceActions.DEFAULT_BEFORE). */
         const val DEFAULT_BEFORE = 10
         /** The moments every Meru starts with, for planning habits after/before one. */

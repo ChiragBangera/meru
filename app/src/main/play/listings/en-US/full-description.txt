@@ -18,11 +18,12 @@ Calendar and Effort
 • Day, Week and Month views. Move a habit just for today, or from now on.
 • See time on plan, sessions and minutes for every habit
 
-Meru Live (optional)
-• Talk to Meru: tick habits, log, add tasks and ask how your week went
+Talk to Meru (optional)
+• Say "I had lunch at one" and it's ticked. Add tasks, log amounts, ask how your week went
+• A voice widget: tap it, say it, see the tick
 • Off until you add your own free Google key; it goes online only while you use it
 
 Private by design
-• No account, no cloud, no ads, no tracking. Everything stays on your phone; only Meru Live, when you use it, goes online.
+• No account, no cloud, no ads, no tracking. Everything stays on your phone; only voice, when you use it, goes online.
 • Back up and restore to a file you keep
 • Light and dark themes

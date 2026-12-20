@@ -55,7 +55,8 @@ class MeruApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
-        // Meru Live inside Meru: voice reaches this Meru's data directly (no voice door, no update of its own).
+        // Voice inside Meru: it opens Meru itself, and reaches this Meru's data directly (no voice door, no update of its own).
+        com.chiraglabs.meru.live.LiveHost.open = VoiceEntry::intent
         com.chiraglabs.meru.live.LiveHost.findMeru = { com.chiraglabs.meru.voice.LocalMeru(this) to "Connected to Meru." }
         com.chiraglabs.meru.notifications.NotifChannels.ensure(this)
         notifications.rescheduleAll()

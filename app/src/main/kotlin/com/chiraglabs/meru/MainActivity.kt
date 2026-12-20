@@ -35,6 +35,8 @@ class MainActivity : ComponentActivity() {
     private var openTaskState by mutableStateOf<Long?>(null)
     /** The Calendar widget's day, opened on the Calendar tab. */
     private var openCalendarDayState by mutableStateOf<Long?>(null)
+    /** The voice widget or its notification asked to talk. */
+    private var talkState by mutableStateOf(false)
     /** Bumped on every incoming intent so consumers can re-run even when the
      *  extras are identical to the previous tap (same-habit reminder again). */
     private var intentEpochState by mutableLongStateOf(0L)
@@ -53,6 +55,8 @@ class MainActivity : ComponentActivity() {
         i?.removeExtra(EXTRA_NEW_TASK_TEXT)
         i?.removeExtra(EXTRA_OPEN_TASK)
         i?.removeExtra(EXTRA_CALENDAR_DAY)
+        talkState = VoiceEntry.asksToTalk(i)
+        if (talkState) i?.action = null
         // Debug builds only: post any notification now, for checking the shade without waiting for its time.
         if (BuildConfig.DEBUG && i != null) {
             val ctx = applicationContext
@@ -91,6 +95,8 @@ class MainActivity : ComponentActivity() {
                 com.chiraglabs.meru.timer.SessionTimerService.start(ctx, id, i.getStringExtra("debug_title") ?: "Test", "meditation", i.getIntExtra("debug_seconds", 10))
             }
         }
+        // The voice card's states on a pretend day: no key, no connection, nothing saved.
+        if (BuildConfig.DEBUG && i?.hasExtra("debug_voice") == true) com.chiraglabs.meru.live.Voice.of(this).preview()
         if (BuildConfig.DEBUG && i?.hasExtra("debug_update") == true) {
             (application as? MeruApp)?.appUpdateHelper?.simulateUpdateAvailableForTesting()
         }
@@ -116,6 +122,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         syncIntentExtras(intent)
+        // Rebuilt after Android closed Meru in the background: the old tap isn't a new one.
+        if (savedInstanceState != null) talkState = false
         setContent {
             // MeruApp applies its own settings-driven MeruTheme — a wrapper
             // here would be a second, conflicting source of theme truth.
@@ -132,6 +140,8 @@ class MainActivity : ComponentActivity() {
                 onOpenTaskShown = { openTaskState = null },
                 openCalendarDay = openCalendarDayState,
                 onOpenCalendarDayShown = { openCalendarDayState = null },
+                talk = talkState,
+                onTalkShown = { talkState = false },
                 intentEpoch = intentEpochState,
                 forceOnboarding = BuildConfig.DEBUG && intent?.hasExtra("debug_onboarding") == true,
                 forceWhatsNew = BuildConfig.DEBUG && intent?.hasExtra("debug_whats_new") == true,
@@ -143,6 +153,27 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         syncIntentExtras(intent)
+    }
+
+    /** The phone stays awake while you talk. Also how the voice session knows which screen shows it. */
+    private val keepAwake: (Boolean) -> Unit = { on ->
+        val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (on) window.addFlags(flag) else window.clearFlags(flag)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        com.chiraglabs.meru.live.Voice.of(this).shownOn(keepAwake)
+    }
+
+    override fun onStop() {
+        val voice = com.chiraglabs.meru.live.Voice.of(this)
+        val showing = voice.leftBy(keepAwake)
+        // Leaving Meru ends a session it started. Not one from the widget, and not when the
+        // screen only went dark against your ear or Meru is being redrawn.
+        val atEar = voice.sound == "earpiece" && !getSystemService(android.os.PowerManager::class.java).isInteractive
+        if (showing && voice.on && !voice.fromWidget && !atEar && !isChangingConfigurations) voice.end()
+        super.onStop()
     }
 
     override fun onResume() {

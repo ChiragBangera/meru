@@ -328,18 +328,6 @@ private fun KindRow(kind: NotifKind, checked: Boolean, mutedInAndroid: Boolean, 
     )
 }
 
-@Composable
-private fun SwitchRow(title: String, subtitle: String, checked: Boolean, divider: Boolean, onChange: (Boolean) -> Unit) {
-    AppRow(
-        title = title,
-        subtitle = subtitle,
-        divider = divider,
-        onClick = { onChange(!checked) },
-        trailing = { MeruSwitch(checked = checked, onCheckedChange = null) },
-        modifier = Modifier.semantics(mergeDescendants = true) {},
-    )
-}
-
 /**
  * A permission: an ink tick on the sunken neutral when granted; a saffron "!"
  * with Turn on when not, since fixing it is the next action.

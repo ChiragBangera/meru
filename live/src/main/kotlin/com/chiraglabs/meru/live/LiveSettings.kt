@@ -44,6 +44,9 @@ internal object LiveKeys {
         }.apply()
     }
 
+    /** One key, leaving the other as it is. */
+    fun saveOne(prefs: SharedPreferences, name: String, value: String) = prefs.edit().apply { seal(name, value) }.apply()
+
     fun read(prefs: SharedPreferences, name: String): String {
         val legacy = prefs.getString(name, null)
         if (legacy != null) {

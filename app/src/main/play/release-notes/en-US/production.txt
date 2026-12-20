@@ -1,4 +1,6 @@
-• Talk back is off by default: saves stay silent and the widget shows a green check ring with “Done”; turn it on to hear confirmations. Answers and questions are spoken.
-• Smoother widget ring with a cooler resting look and a green Done after each saved change.
-• Voice mirrors Meru’s tasks, habits, timers and reports, with reliable history answers and meal-log replies.
-• Timers show running and time’s-up notifications when notifications and Alarms & reminders are allowed.
+• Tap the mic and talk right where you are. Voice now opens inside Meru, over the page you’re on.
+• New voice widget: 2×2, 3×2 or one line. Tap it, say it, see the tick.
+• Say “I had lunch at one” and it’s ticked at one, with no questions first.
+• Talk back off: Meru speaks only to answer you or when something isn’t clear.
+• A day is enough for an event: no more “what time?”.
+• Keys, voice and Talk back are in Settings → Talk to Meru.

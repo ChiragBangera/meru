@@ -1,0 +1,536 @@
+package com.chiraglabs.meru.voice
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.chiraglabs.meru.data.AppDatabase
+import com.chiraglabs.meru.data.DayLogEntity
+import com.chiraglabs.meru.data.DayLogKind
+import com.chiraglabs.meru.data.FrequencyMode
+import com.chiraglabs.meru.data.HabitEntity
+import com.chiraglabs.meru.data.HabitStep
+import com.chiraglabs.meru.data.Repository
+import com.chiraglabs.meru.data.TaskEntity
+import com.chiraglabs.meru.data.TrackingMode
+import com.chiraglabs.meru.data.decodeSteps
+import com.chiraglabs.meru.data.encodeSteps
+import com.chiraglabs.meru.live.Brain
+import com.chiraglabs.meru.live.FakeMeru
+import com.chiraglabs.meru.live.MeruPort
+import com.chiraglabs.meru.live.Tools
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+/**
+ * A clear request is done, once, with no question: voice does what a tap would. Every call goes
+ * through the same dispatcher and Room code as a real session.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class ClearCommandTest {
+    private lateinit var db: AppDatabase
+    private lateinit var repo: Repository
+    private val zone = ZoneId.systemDefault()
+    /** A Wednesday. */
+    private val today = LocalDate.of(2026, 12, 16)
+    private var clock = at(today, 11, 15)
+    private lateinit var timer: FakeVoiceTimer
+    private lateinit var tools: Tools
+    private val heard = mutableListOf<String>()
+
+    private fun at(day: LocalDate, h: Int, m: Int) = day.atTime(h, m).atZone(zone).toInstant().toEpochMilli()
+
+    @Before fun setUp() {
+        db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).allowMainThreadQueries().build()
+        repo = Repository(db)
+        timer = FakeVoiceTimer(repo) { clock }
+        val voice = VoiceActions(repo, db, now = { clock }, zone = zone, timer = timer)
+        tools = Tools(object : MeruPort {
+            override val label = "Meru"
+            override fun brief() = runBlocking { voice.brief() }
+            override fun call(name: String, args: JSONObject, heard: List<String>) = runBlocking { voice.call(name, args, heard) }
+        }, null, heard = { heard.toList() }, desk = FakeMeru(now = { LocalDateTime.ofInstant(Instant.ofEpochMilli(clock), zone) }, zone = zone))
+    }
+
+    @After fun tearDown() = db.close()
+
+    private fun add(name: String, template: HabitEntity = HabitEntity(title = name)): String =
+        "h" + runBlocking { db.habitDao().insertNew(template.copy(createdAt = at(today.minusDays(5), 9, 0))) }
+
+    /** The user says [words]; the model answers with one or more calls for them. */
+    private fun says(words: String) { heard += words }
+    private fun call(tool: String, vararg kv: Pair<String, Any>): JSONObject =
+        tools.run(tool, JSONObject().put("said", heard.last()).apply { kv.forEach { (k, v) -> put(k, v) } })
+
+    private fun saved(tool: String, r: JSONObject) {
+        assertTrue("asked or failed instead of saving: $r", Brain.changed(tool, r) && !r.has("needs_answer") && !r.has("error"))
+    }
+    /** Nothing more to do, and nothing to say about it. */
+    private fun quiet(tool: String, r: JSONObject) {
+        assertTrue(r.toString(), r.optBoolean("ok") && !r.has("needs_answer") && !r.has("error"))
+        assertFalse("changed something twice: $r", Brain.changed(tool, r))
+    }
+    private fun entries() = runBlocking { repo.dayLog.first() }
+    private fun ticks() = runBlocking { repo.completions.first() }
+    private fun sessions() = runBlocking { repo.effortSessions.first() }
+
+    // ------------------------------------------------------------ meals
+
+    @Test fun aReportedMealTicksItsHabitWithoutAsking() {
+        add("Breakfast")
+        says("I had breakfast")
+        saved("log", call("log", "kind" to "meal", "label" to "breakfast"))
+        assertEquals(clock, sessions().single().startedAt)
+        assertEquals("breakfast", entries().single().label)
+    }
+
+    @Test fun aReportedMealIsTickedAtTheTimeSaid() {
+        add("Breakfast")
+        says("I had breakfast at 10 30")
+        saved("log", call("log", "kind" to "meal", "label" to "breakfast", "at" to "10:30"))
+        assertEquals(at(today, 10, 30), sessions().single().startedAt)
+        assertEquals(at(today, 10, 30), entries().single().at)
+    }
+
+    @Test fun theHabitToolGivesTheSameResultAsTheLogTool() {
+        val id = add("Breakfast")
+        says("I had breakfast at 10 30")
+        saved("check_habit", call("check_habit", "habit" to id, "at" to "10:30"))
+        assertEquals(at(today, 10, 30), sessions().single().startedAt)
+        assertEquals(1, entries().size)
+    }
+
+    @Test fun aSecondCallForTheSameWordsNeitherRepeatsNorComplains() {
+        val id = add("Breakfast")
+        says("I had breakfast at 10 30")
+        saved("log", call("log", "kind" to "meal", "label" to "breakfast", "at" to "10:30"))
+        quiet("check_habit", call("check_habit", "habit" to id))
+        quiet("log", call("log", "kind" to "meal", "label" to "breakfast", "at" to "10:30"))
+        quiet("log", call("log", "kind" to "reply", "choice" to "check"))
+        assertEquals(1, ticks().size)
+        assertEquals(1, entries().size)
+    }
+
+    @Test fun aYesAfterTheSaveIsNotAnError() {
+        val id = add("Breakfast")
+        says("I had breakfast")
+        saved("log", call("log", "kind" to "meal", "label" to "breakfast"))
+        says("Yes.")
+        quiet("log", call("log", "kind" to "reply", "choice" to "check"))
+        quiet("check_habit", call("check_habit", "habit" to id))
+        assertEquals(1, ticks().size)
+    }
+
+    @Test fun aMealWithNoHabitIsLoggedWithoutAnOffer() {
+        says("I had dinner at 9")
+        clock = at(today, 22, 10)
+        saved("log", call("log", "kind" to "meal", "label" to "dinner", "at" to "21:00"))
+        assertEquals(at(today, 21, 0), entries().single().at)
+        assertTrue(ticks().isEmpty())
+    }
+
+    @Test fun twoMealsInOneSentenceAreBothSaved() {
+        add("Breakfast"); add("Lunch")
+        clock = at(today, 14, 0)
+        says("I had breakfast at 9 and lunch at 1")
+        saved("log", call("log", "kind" to "meal", "label" to "breakfast", "at" to "09:00"))
+        saved("log", call("log", "kind" to "meal", "label" to "lunch", "at" to "13:00"))
+        assertEquals(2, ticks().size)
+        assertEquals(listOf(at(today, 9, 0), at(today, 13, 0)), entries().map { it.at }.sorted())
+    }
+
+    @Test fun yesterdaysMealTicksYesterday() {
+        add("Dinner")
+        says("I had dinner at 9 pm yesterday")
+        saved("log", call("log", "kind" to "meal", "label" to "dinner", "at" to "21:00"))
+        assertEquals(at(today.minusDays(1), 0, 0), ticks().single().day)
+        assertEquals(at(today.minusDays(1), 21, 0), entries().single().at)
+    }
+
+    @Test fun aMealOnAFewTimesAWeekHabitStillTicksIt() {
+        add("Lunch", HabitEntity(title = "Lunch", frequencyMode = FrequencyMode.WEEKLY.ordinal, timesPerWeek = 5))
+        says("I had lunch")
+        saved("log", call("log", "kind" to "meal", "label" to "lunch"))
+        assertEquals(1, ticks().size)
+    }
+
+    @Test fun aMealAlreadyLoggedButNotTickedIsLinkedNotRepeated() {
+        add("Lunch")
+        clock = at(today, 16, 0)
+        runBlocking { db.dayLogDao().insert(DayLogEntity(kind = DayLogKind.MEAL.ordinal, label = "lunch", at = at(today, 13, 0), createdAt = at(today, 13, 0))) }
+        says("I had lunch")
+        saved("log", call("log", "kind" to "meal", "label" to "lunch"))
+        assertEquals(at(today, 13, 0), sessions().single().startedAt)
+        assertEquals(1, entries().size)
+    }
+
+    @Test fun alwaysJustLogIsKeptForNextTime() {
+        add("Lunch")
+        says("I had lunch")
+        saved("log", call("log", "kind" to "meal", "label" to "lunch"))
+        says("No, always just log it")
+        saved("log", call("log", "kind" to "reply", "choice" to "log"))
+        assertTrue("the tick should come off", ticks().isEmpty())
+        assertEquals(1, entries().size)
+        clock = at(today.plusDays(1), 13, 0)
+        says("I had lunch")
+        saved("log", call("log", "kind" to "meal", "label" to "lunch"))
+        assertTrue(ticks().isEmpty())
+        assertEquals(2, entries().size)
+    }
+
+    // Silence makes a wrong save worse than a question, so these must come out right on their own.
+
+    @Test fun aBareClockTimeIsReadTheWayTheMealMakesSense() {
+        add("Lunch"); add("Dinner")
+        clock = at(today, 22, 10)
+        says("I had lunch at 1")
+        saved("log", call("log", "kind" to "meal", "label" to "lunch", "at" to "01:00"))
+        says("I had dinner at 9")
+        saved("log", call("log", "kind" to "meal", "label" to "dinner", "at" to "09:00"))
+        assertEquals(listOf(at(today, 13, 0), at(today, 21, 0)), entries().map { it.at }.sorted())
+    }
+
+    @Test fun anHourSaidWithAmIsKeptEvenWhenOdd() {
+        add("Dinner")
+        says("I had dinner at 1 am")
+        saved("log", call("log", "kind" to "meal", "label" to "dinner", "at" to "01:00"))
+        assertEquals(at(today, 1, 0), entries().single().at)
+    }
+
+    @Test fun aSecondCallThatAddsTheTimeMovesItInsteadOfRepeating() {
+        add("Breakfast")
+        says("I had breakfast at 10 30")
+        saved("log", call("log", "kind" to "meal", "label" to "breakfast"))
+        call("log", "kind" to "meal", "label" to "breakfast", "at" to "10:30")
+        assertEquals(at(today, 10, 30), sessions().single().startedAt)
+        assertEquals(at(today, 10, 30), entries().single().at)
+    }
+
+    @Test fun aMealIsKeptWhenSomethingElseWasNotDone() {
+        add("Lunch"); add("Walk")
+        says("I had lunch but haven't done my walk")
+        saved("log", call("log", "kind" to "meal", "label" to "lunch"))
+        assertEquals("Lunch", sessions().single().habitTitle)
+    }
+
+    @Test fun aMealThatWasSkippedIsNotSaved() {
+        add("Lunch")
+        says("I didn't have lunch")
+        call("log", "kind" to "meal", "label" to "lunch")
+        assertTrue(entries().isEmpty() && ticks().isEmpty())
+    }
+
+    @Test fun aSecondSnackIsLoggedEvenWhenTheHabitIsTicked() {
+        add("Snack")
+        says("I had a snack")
+        saved("log", call("log", "kind" to "snack", "what" to "apple"))
+        clock += 3 * 3_600_000L
+        says("I had another snack")
+        saved("log", call("log", "kind" to "snack", "what" to "nuts"))
+        assertEquals(listOf("apple", "nuts"), entries().map { it.what })
+        assertEquals(1, ticks().size)
+    }
+
+    @Test fun foodSaidAfterTheSaveIsAddedToIt() {
+        add("Lunch")
+        says("I had lunch")
+        saved("log", call("log", "kind" to "meal", "label" to "lunch"))
+        says("It was rice and dal")
+        saved("log", call("log", "kind" to "reply", "what" to "rice and dal"))
+        assertEquals("rice and dal", entries().single().what)
+        assertEquals(1, ticks().size)
+    }
+
+    @Test fun aNoAfterASaveNeverClaimsNothingWasSaved() {
+        add("Lunch")
+        says("I had lunch")
+        saved("log", call("log", "kind" to "meal", "label" to "lunch"))
+        says("No")
+        val r = call("log", "kind" to "reply", "choice" to "cancel")
+        assertFalse(r.toString(), r.optString("say").contains("Nothing saved"))
+        assertEquals(1, ticks().size)
+    }
+
+    @Test fun mealsWithStepsAreLoggedAndTheStepsLeftAlone() {
+        add("Lunch", HabitEntity(title = "Lunch", stepsJson = encodeSteps(listOf(HabitStep("Eat"), HabitStep("Wash dishes")))))
+        says("I had lunch")
+        saved("log", call("log", "kind" to "meal", "label" to "lunch"))
+        assertTrue(ticks().isEmpty())
+        assertEquals(1, entries().size)
+    }
+
+    @Test fun aPausedMealHabitIsLeftAloneAndTheMealLogged() {
+        add("Lunch", HabitEntity(title = "Lunch", pausedAt = at(today.minusDays(1), 9, 0)))
+        says("I had lunch")
+        saved("log", call("log", "kind" to "meal", "label" to "lunch"))
+        assertTrue(ticks().isEmpty())
+        assertEquals(1, entries().size)
+    }
+
+    @Test fun twoHabitsForTheSameMealStillNeedAChoice() {
+        val lunch = add("Lunch"); val eat = add("Eat lunch")
+        says("I had lunch")
+        assertTrue(call("log", "kind" to "meal", "label" to "lunch").optBoolean("needs_answer"))
+        says("Eat lunch")
+        saved("check_habit", call("check_habit", "habit" to eat))
+        assertEquals(eat, "h" + ticks().single().habitId)
+        assertTrue(lunch != eat)
+    }
+
+    // ------------------------------------------------------------ habits
+
+    @Test fun aWholeRoutineTicksEveryStepLikeATap() {
+        val id = add("Morning routine", HabitEntity(title = "Morning routine",
+            stepsJson = encodeSteps(listOf(HabitStep("Make bed"), HabitStep("Stretch"), HabitStep("Journal")))))
+        says("I finished my morning routine")
+        saved("check_habit", call("check_habit", "habit" to id))
+        fun steps() = runBlocking { decodeSteps(db.habitDao().getById(id.drop(1).toLong())!!.stepsJson, forDay = at(today, 0, 0)) }
+        assertTrue(steps().all { it.done })
+        assertEquals(1, ticks().size)
+        says("Undo that")
+        saved("undo", call("undo"))
+        assertTrue(steps().none { it.done })
+        assertTrue(ticks().isEmpty())
+    }
+
+    @Test fun undoingAWholeRoutineKeepsTheStepsTickedBefore() {
+        val id = add("Morning routine", HabitEntity(title = "Morning routine",
+            stepsJson = encodeSteps(listOf(HabitStep("Make bed"), HabitStep("Stretch")))))
+        says("Made my bed")
+        saved("tick_step", call("tick_step", "habit" to id, "step" to "Make bed"))
+        says("I finished my morning routine")
+        saved("check_habit", call("check_habit", "habit" to id))
+        says("Undo that")
+        saved("undo", call("undo"))
+        val steps = runBlocking { decodeSteps(db.habitDao().getById(id.drop(1).toLong())!!.stepsJson, forDay = at(today, 0, 0)) }
+        assertEquals(listOf(true, false), steps.map { it.done })
+    }
+
+    @Test fun pointingAtTheHabitTheVoiceNamedIsEnough() {
+        val id = add("Breakfast")
+        says("Yes, check it off")
+        saved("check_habit", call("check_habit", "habit" to id))
+        assertEquals(1, ticks().size)
+    }
+
+    @Test fun somethingElseByNameNeverLandsOnTheNearestHabit() {
+        val id = add("Pushups")
+        says("I did squats")
+        assertTrue(call("check_habit", "habit" to id).has("error"))
+        assertTrue(ticks().isEmpty())
+    }
+
+    @Test fun anExtraDayIsRecordedLikeATap() {
+        val id = add("Gym", HabitEntity(title = "Gym", frequencyMode = FrequencyMode.WEEKDAYS.ordinal, weekdays = "1"))
+        says("I went to the gym")
+        saved("check_habit", call("check_habit", "habit" to id))
+        assertEquals(1, ticks().size)
+    }
+
+    @Test fun startingTheRunningTimerAgainIsQuiet() {
+        val read = add("Read", HabitEntity(title = "Read", trackingMode = TrackingMode.MINUTES.ordinal, target = 20.0))
+        says("Start reading")
+        saved("start_timer", call("start_timer", "for" to read))
+        quiet("start_timer", call("start_timer", "for" to read, "minutes" to 20))
+    }
+
+    @Test fun startingAnotherTimerLogsTheFirstAndSwitches() {
+        val read = add("Read", HabitEntity(title = "Read", trackingMode = TrackingMode.MINUTES.ordinal, target = 20.0))
+        val sit = add("Meditate", HabitEntity(title = "Meditate", trackingMode = TrackingMode.MINUTES.ordinal, target = 10.0))
+        says("Start reading")
+        saved("start_timer", call("start_timer", "for" to read))
+        clock += 5 * 60_000L
+        says("Start meditating")
+        saved("start_timer", call("start_timer", "for" to sit))
+        assertEquals("Meditate", runBlocking { timer.current() }!!.title)
+        assertEquals(5.0, ticks().single().value, 0.01)
+    }
+
+    // ------------------------------------------------------------ tasks
+
+    @Test fun aTimeThatHasPassedWithNoDaySaidMeansTomorrow() {
+        clock = at(today, 18, 0)
+        says("Remind me to water the plants at 7 am")
+        saved("add_task", call("add_task", "title" to "Water the plants", "due_date" to today.toString(), "due_time" to "07:00"))
+        val t = runBlocking { db.taskDao().observeAll().first() }.single()
+        assertEquals(at(today.plusDays(1), 7, 0), t.dueAt)
+    }
+
+    @Test fun aPassedTimeSaidForTodayIsStillQuestioned() {
+        clock = at(today, 18, 0)
+        says("Remind me to water the plants today at 7 am")
+        assertTrue(call("add_task", "title" to "Water the plants", "due_date" to today.toString(), "due_time" to "07:00").has("error"))
+        assertTrue(runBlocking { db.taskDao().observeAll().first() }.isEmpty())
+    }
+
+    @Test fun aBareHourThatMayBeTonightIsQuestionedNotMovedToTomorrow() {
+        clock = at(today, 18, 0)
+        says("Remind me to water the plants at 7")
+        assertTrue(call("add_task", "title" to "Water the plants", "due_date" to today.toString(), "due_time" to "07:00").has("error"))
+    }
+
+    @Test fun completingTheSameTaskTwiceInOneGoIsQuiet() {
+        val id = runBlocking { repo.saveTask(TaskEntity(title = "Call the bank", createdAt = clock, updatedAt = clock)) }
+        says("I called the bank")
+        saved("complete_task", call("complete_task", "task" to "t$id"))
+        quiet("complete_task", call("complete_task", "task" to "t$id"))
+    }
+
+    // ------------------------------------------------------------ still unclear
+
+    @Test fun onlyAnUnclearReportIsQuestioned() {
+        add("Lunch")
+        says("I ate")
+        assertTrue(call("log", "kind" to "meal").optBoolean("needs_answer"))
+        says("I had lunch at 3")
+        assertTrue("a time still to come is unclear", call("log", "kind" to "meal", "label" to "lunch", "at" to "15:00").optBoolean("needs_answer"))
+        assertTrue(entries().isEmpty() && ticks().isEmpty())
+    }
+
+    // ------------------------------------------------------------ drinks
+
+    private fun glasses() = add("Drink water", HabitEntity(title = "Drink water", trackingMode = TrackingMode.COUNT.ordinal, target = 8.0, unitLabel = "glasses"))
+
+    /** 20 Dec 2026, on the phone: two times in four this went to the day log and the habit stayed at 0. */
+    @Test fun aDrinkYouCountGoesOnItsHabitHoweverTheVoiceFilesIt() {
+        glasses()
+        says("I drank a glass of water.")
+        val r = call("log", "kind" to "drink", "what" to "glass of water", "choice" to "log")
+        saved("log", r)
+        assertTrue(r.toString(), r.getString("say").contains("1 of 8 glasses"))
+        says("I drank two more glasses of water")
+        assertTrue(call("log", "kind" to "drink", "what" to "water").getString("say").contains("3 of 8 glasses"))
+        assertTrue("it is counted, not logged as well", entries().isEmpty())
+    }
+
+    @Test fun anotherDrinkStaysInTheDayLog() {
+        glasses()
+        says("I had a glass of wine")
+        saved("log", call("log", "kind" to "drink", "what" to "glass of wine"))
+        assertEquals("the water habit moved", emptyList<Any>(), ticks().toList())
+        assertEquals(1, entries().size)
+    }
+
+    /** Millilitres aren't glasses: never guess how many. */
+    @Test fun anUnclearAmountIsLeftToTheVoice() {
+        val id = glasses()
+        says("I drank 500 ml of water")
+        val r = call("log", "kind" to "drink", "what" to "500 ml of water")
+        assertTrue(r.toString(), r.getString("error").contains(id) && r.getString("error").contains("add_count"))
+        assertTrue(entries().isEmpty() && ticks().isEmpty())
+    }
+
+    /** Counted and logged for the same sentence, in either order: it was one glass. */
+    @Test fun aDrinkBothCountedAndLoggedIsOneDrink() {
+        val id = glasses()
+        says("I drank a glass of water")
+        saved("add_count", call("add_count", "habit" to id, "amount" to 1))
+        quiet("log", call("log", "kind" to "drink", "what" to "water"))
+        clock += 60_000
+        says("I drank a glass of water")
+        saved("log", call("log", "kind" to "drink", "what" to "water"))
+        quiet("add_count", call("add_count", "habit" to id, "amount" to 1))
+        assertEquals(2.0, ticks().single().value, 0.0)
+    }
+
+    @Test fun aDrinkSaidAgainAfterAnUndoCounts() {
+        val id = glasses()
+        says("I drank a glass of water")
+        saved("log", call("log", "kind" to "drink", "what" to "water"))
+        says("Undo that")
+        saved("undo", call("undo"))
+        says("I drank a glass of water")
+        saved("add_count", call("add_count", "habit" to id, "amount" to 1))
+        assertEquals(1.0, ticks().single().value, 0.0)
+    }
+
+    /** The words can still be arriving between the two calls. */
+    @Test fun aDrinkIsCountedOnceWhileItsSentenceGrows() {
+        val id = glasses()
+        says("I drank two glasses")
+        saved("log", call("log", "kind" to "drink", "what" to "two glasses of water"))
+        heard[heard.lastIndex] = "I drank two glasses of water."
+        quiet("add_count", call("add_count", "habit" to id, "amount" to 2))
+        assertEquals(2.0, ticks().single().value, 0.0)
+    }
+
+    @Test fun aDrinkIsMatchedByWholeWords() {
+        glasses()
+        add("Eat greens", HabitEntity(title = "Eat greens", trackingMode = TrackingMode.COUNT.ordinal, target = 3.0, unitLabel = "servings"))
+        says("I had a glass of watermelon juice")
+        saved("log", call("log", "kind" to "drink", "what" to "glass of watermelon juice"))
+        says("I had a green tea")
+        saved("log", call("log", "kind" to "drink", "what" to "green tea"))
+        assertEquals("a habit moved", emptyList<Any>(), ticks().toList())
+        assertEquals(2, entries().size)
+    }
+
+    @Test fun aHabitNamedAfterItsDrinkCountsIt() {
+        add("Coffee", HabitEntity(title = "Coffee", trackingMode = TrackingMode.COUNT.ordinal, target = 2.0, unitLabel = "cups"))
+        says("I had a cup of coffee")
+        saved("log", call("log", "kind" to "drink", "what" to "cup of coffee"))
+        assertEquals(1.0, ticks().single().value, 0.0)
+    }
+
+    @Test fun aVagueAmountIsNeverCountedAsOne() {
+        glasses()
+        for (words in listOf("I drank a few glasses of water", "I drank a couple glasses of water", "I drank a glass and a half of water", "I drank half a glass of water")) {
+            says(words)
+            val r = call("log", "kind" to "drink", "what" to "water")
+            assertTrue("$words: $r", r.optString("error").contains("add_count"))
+        }
+        assertTrue(entries().isEmpty() && ticks().isEmpty())
+    }
+
+    @Test fun oneMoreAddsOneEachTime() {
+        val id = glasses()
+        says("I drank a glass of water")
+        saved("add_count", call("add_count", "habit" to id, "amount" to 1))
+        says("One more")
+        saved("add_count", call("add_count", "habit" to id, "amount" to 1))
+        says("One more")
+        saved("add_count", call("add_count", "habit" to id, "amount" to 1))
+        assertEquals(3.0, ticks().single().value, 0.0)
+    }
+
+    /** The voice can name a thing instead of looking its id up first, which costs a whole extra turn. */
+    @Test fun aNameWorksWhereAnIdIsAskedFor() {
+        runBlocking { listOf("Book a dentist appointment", "Call the bank", "Call the plumber").forEach { repo.saveTask(TaskEntity(title = it, createdAt = clock, updatedAt = clock)) } }
+        glasses()
+        says("Delete the dentist task")
+        saved("delete_task", call("delete_task", "task" to "dentist"))
+        says("I called the bank")
+        saved("complete_task", call("complete_task", "task" to "call the bank"))
+        says("I drank a glass of water")
+        saved("add_count", call("add_count", "habit" to "water", "amount" to 1))
+        says("Delete the call task")
+        val r = call("delete_task", "task" to "call")
+        assertTrue("several match, so it asks: $r", r.getString("error").contains("matches several"))
+        assertEquals(2, runBlocking { db.taskDao().observeAll().first() }.size)
+    }
+
+    /** 20 Dec 2026, on the phone: the voice called this answer a "convert", and Meru asked about habits instead of saving. */
+    @Test fun theAnswerToWhichMealIsTakenWhateverTheVoiceCallsIt() {
+        add("Lunch", HabitEntity(title = "Lunch"))
+        says("I had some rice and dal.")
+        assertTrue(call("log", "kind" to "meal", "choice" to "log", "what" to "rice and dal").optBoolean("needs_answer"))
+        says("It was lunch.")
+        saved("log", call("log", "kind" to "meal", "choice" to "convert", "label" to "lunch"))
+        assertEquals("rice and dal", entries().single().what)
+        assertEquals(1, ticks().size)
+    }
+}

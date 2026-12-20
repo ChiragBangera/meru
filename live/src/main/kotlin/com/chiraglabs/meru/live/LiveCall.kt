@@ -90,7 +90,7 @@ internal class LiveCall(context: Context) {
         queued = text
         sending = text != null
         tools = null
-        quiet = QuietTimer(SystemClock.elapsedRealtime())
+        quiet = QuietTimer(SystemClock.elapsedRealtime(), options.waitMs)
         screen?.invoke(true)
         job = scope.launch {
             try {
@@ -106,12 +106,13 @@ internal class LiveCall(context: Context) {
                         (if (settings.pretend) "" else PhoneCalendar(host).brief().let { if (it.isEmpty()) "" else "\n$it" })
                 }
                 val (key, tavily) = keys.await()
-                if (key.isBlank()) return@launch end("Enter your Gemini key in Settings.")
+                if (key.isBlank()) return@launch end("Add your Google key in Settings.")
                 val events = CallEvents(current)
                 lateinit var session: LiveSession
                 // The phone's calendar joins only with the real Meru, and only once allowed in Settings.
                 val calendar = if (settings.pretend) null else PhoneCalendar(host).takeIf { it.available() }
-                val engine = Tools(port, WebSearch(key, tavily), note = events::progress, heard = { session.heard() }, calendar = calendar)
+                val engine = Tools(port, WebSearch(key, tavily), note = events::progress, heard = { session.heard() }, calendar = calendar,
+                    turn = { session.utterance })
                 tools = engine
                 session = LiveSession(
                     key, settings.model, settings.voice, instructions,
@@ -148,7 +149,7 @@ internal class LiveCall(context: Context) {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                end("Couldn’t start Meru Live. Check your keys and audio settings.")
+                end("Check your Google key in Settings.")
             }
         }
     }
@@ -174,7 +175,17 @@ internal class LiveCall(context: Context) {
             chat.phase = Phase.Listening
             queued?.let { queued = null; send(it) }
         }
-        override fun you(text: String, newTurn: Boolean) = post { chat.speech(true, text, newTurn) }
+        /** The sentence so far asks for nothing ("okay, thanks"). More words can still make it a request. */
+        private var nodding = false
+        override fun you(text: String, newTurn: Boolean) = post {
+            chat.speech(true, text, newTurn)
+            if (newTurn || nodding) {
+                val nod = socket?.needsNothing() == true
+                if (nod || nodding) chat.stands(nod)
+                if (newTurn || !nod) quiet.words(SystemClock.elapsedRealtime(), nod)
+                nodding = nod
+            }
+        }
         override fun gemini(text: String, newTurn: Boolean) = post { chat.speech(false, text, newTurn) }
         override fun geminiCut(heard: String) = post { chat.cut(heard) }
         override fun latency(fromLastWordMs: Long?, fromServerEndMs: Long?) = Unit
@@ -199,7 +210,15 @@ internal class LiveCall(context: Context) {
             chat.caption = "Checking what was saved…"
         }
         override fun idle(reply: String) = post { finishReply(reply) }
-        override fun silentSaved() = post { finishReply("") }
+        override fun silentSaved() = post {
+            finishReply("")
+            // Done, and nothing to say: one command is one short session. Typing stays open to read.
+            if (!typing && !chat.question) quiet.saved(SystemClock.elapsedRealtime())
+        }
+        override fun nothingDone() = post {
+            finishReply("")
+            chat.error = "That didn’t save. Say it another way."
+        }
         private fun finishReply(reply: String) {
             sending = false
             chat.finishReply(reply)
@@ -209,7 +228,7 @@ internal class LiveCall(context: Context) {
             } == true
         }
         override fun ended(reason: String) = post {
-            end(if (reason.contains("1000")) null else "Connection ended. Check your network, key and model.")
+            end(whyEnded(reason))
         }
     }
 
@@ -251,7 +270,8 @@ internal class LiveCall(context: Context) {
                 }
                 if (result?.optBoolean("ok") == true) {
                     conversation.result("undo", result)
-                    if (!active) updateWidget()
+                    socket?.undone()
+                    if (active && !typing && !options.talkBack) quiet.saved(SystemClock.elapsedRealtime())
                 }
                 else conversation.error = "Couldn’t undo this change. Check Meru."
             } catch (_: Exception) {
@@ -302,6 +322,9 @@ internal class LiveCall(context: Context) {
     }
 
     /** You are talking right now (heard in the last moment), for the widget's colour. */
+    /** What was just saved, with its time the way this phone shows times. */
+    val doneLine get() = chat.doneLine?.let { clock(it, android.text.format.DateFormat.is24HourFormat(host)) }
+
     fun hearingYou() = transmit && audio?.let { SystemClock.elapsedRealtime() - it.lastVoiceAt < 220 } == true
 
     private fun openAudio(): Boolean {
@@ -360,13 +383,6 @@ internal class LiveCall(context: Context) {
         old?.stop()
     }
 
-    private fun updateWidget(refreshNow: Boolean = true) {
-        if (!demo && !options.pretend) {
-            val count = chat.saved.size
-            scope.launch(Dispatchers.IO) { runCatching { LiveWidget.updateCount(host.applicationContext, count, refreshNow) } }
-        }
-    }
-
     fun reset() {
         end()
         demo = false
@@ -400,8 +416,9 @@ internal class LiveCall(context: Context) {
             delay(2500)
             chat.phase = Phase.Working
             delay(1100)
-            val event = JSONObject().put("title", "Running club").put("date", java.time.LocalDate.now().plusDays(1).toString())
-            val args = JSONObject().put("events", org.json.JSONArray().put(event))
+            // Looked up, and the page has no start time: the one case where an event needs a question.
+            val found = desk.keepList("running club", "${java.time.LocalDate.now().plusDays(1)} | Running club", fromPage = true)
+            val args = JSONObject().put("from_list", found.optString("list"))
             chat.result("add_events", engine.run("add_events", args))
             val question = "There’s no start time. Add it to Meru anyway?"
             chat.speech(false, question, true)
@@ -445,7 +462,6 @@ internal class LiveCall(context: Context) {
         socket?.stop()
         socket = null
         closeAudio()
-        if (ready) updateWidget(refreshNow = false)
         chat.end()
         chat.error = error
         screen?.invoke(false)

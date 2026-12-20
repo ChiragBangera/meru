@@ -155,44 +155,45 @@ class DayLogTest {
         voice = VoiceActions(Repository(db), db, now = { clock }, zone = zone)
     }
 
-    @Test fun reportingAsksEvenThroughCheckToolAndYesRetainsTime() {
+    @Test fun reportingThroughTheCheckToolTicksAtTheTimeSaid() {
         val id = add("Lunch")
-        ask(speak("I had lunch at 3", "check_habit", "habit" to id, "at" to "15:00"))
-        assertTrue(entries().isEmpty() && sessions().isEmpty())
-        say(reply("yes", "check"))
+        say(speak("I had lunch at 3", "check_habit", "habit" to id, "at" to "15:00"))
         assertEquals(at(today,15,0), sessions().single().startedAt)
         assertEquals(at(today,15,0), entries().single().at)
+        assertFalse(reply("yes", "check").optBoolean("changed", true))
+        assertEquals(1, entries().size)
     }
 
     @Test fun preferencePersistsByHabitAndOneOffOverridesDoNotRewriteIt() {
         add("Lunch")
         add("Dinner")
-        ask(meal(food = "dal, rice"))
-        assertTrue(say(reply("Yes, always do that", "check")).contains("always", true))
+        say(meal(food = "dal, rice"))
+        assertTrue(say(reply("No, always just log it", "log")).contains("always just log", true))
         assertEquals("dal, rice", entries().single().what)
+        assertTrue(sessions().isEmpty())
         val backup = runBlocking { DataExporter.parseJson(DataExporter.toJson(repo.exportData())) }
         runBlocking { repo.restoreFromPayload(backup) }
         reopen()
         clock = at(today.plusDays(1),22,10)
         say(meal())
-        assertEquals(2, sessions().size)
-        ask(meal("I had dinner at 9:30 pm", "dinner", "21:30"))
+        assertTrue(sessions().isEmpty())
+        // Dinner keeps its own rule, and one "just log it" doesn't rewrite it.
+        say(meal("I had dinner at 9:30 pm", "dinner", "21:30"))
+        assertEquals(1, sessions().size)
         say(reply("No, just log it", "log"))
-        assertEquals(2, sessions().size)
+        assertTrue(sessions().isEmpty())
         clock = at(today.plusDays(2),22,10)
-        say(meal("Just log lunch, don't tick it"))
-        assertEquals(2, sessions().size)
-        clock = at(today.plusDays(3),22,10)
-        say(meal())
-        assertEquals(3, sessions().size)
+        say(meal("I had dinner at 9:30 pm", "dinner", "21:30"))
+        assertEquals("Dinner", sessions().single().habitTitle)
         say(speak("Ask me again for lunch", "log", "kind" to "meal", "label" to "lunch", "choice" to "ask"))
         clock = at(today.plusDays(4),22,10)
-        ask(meal())
+        say(meal())
+        assertEquals(listOf("Dinner", "Lunch"), sessions().map { it.habitTitle })
     }
 
     @Test fun alwaysLogOnlyCanBeOverriddenByDone() {
         val id = add("Lunch")
-        ask(meal())
+        say(meal())
         say(reply("Always just log it", "log"))
         reopen()
         clock = at(today.plusDays(1),22,10)
@@ -228,8 +229,7 @@ class DayLogTest {
 
     @Test fun duplicateNamesAndChecklistsNeverTickTheFirstOrAllSteps() {
         add("Lunch", HabitEntity(title = "Lunch", stepsJson = encodeSteps(listOf(HabitStep("Eat"), HabitStep("Wash dishes")))))
-        ask(meal())
-        say(reply("Just log it", "log"))
+        say(meal())
         assertTrue(sessions().isEmpty())
         assertTrue(runBlocking { voice.brief() }.contains("0 of 2"))
         add("Dinner")
@@ -238,18 +238,19 @@ class DayLogTest {
         assertTrue(sessions().isEmpty())
     }
 
-    @Test fun noHabitAsksThenCanCreateOrLogWithoutAffectingOtherHabits() {
+    @Test fun noHabitLogsAndCanBecomeAHabitWithoutAffectingOthers() {
         add("After dinner walk")
-        ask(meal("I had dinner at 9:30", "dinner", "21:30"))
-        assertTrue(entries().isEmpty() && sessions().isEmpty())
+        assertTrue(say(meal("I had dinner at 9:30", "dinner", "21:30")).contains("Day log"))
+        assertEquals(at(today,21,30), entries().single().at)
+        assertTrue(sessions().isEmpty())
+        // Right after reporting it, a new habit starts with that meal checked off.
         say(reply("Create a dinner habit", "create"))
         assertEquals("Dinner", sessions().single().habitTitle)
         assertEquals(at(today,21,30), sessions().single().startedAt)
+        assertEquals(1, entries().size)
         say(speak("undo that", "undo"))
-        assertTrue(entries().isEmpty() && sessions().isEmpty())
-        ask(meal("I had dinner at 9:30", "dinner", "21:30"))
-        assertTrue(say(reply("Just log it", "log")).contains("Day log"))
-        assertEquals(at(today,21,30), entries().single().at)
+        assertTrue(sessions().isEmpty())
+        assertEquals(1, entries().size)
     }
 
     @Test fun correctionsUpdateBothWithoutAnotherTickAndCanBeUndone() {
@@ -267,56 +268,50 @@ class DayLogTest {
         assertEquals(at(today,15,0), sessions().single().startedAt)
     }
 
-    @Test fun futureTimeDoesNotSilentlyBecomeYesterdayAndOffDayIsSkipped() {
-        val id = add("Lunch", HabitEntity(title = "Lunch", frequencyMode = FrequencyMode.WEEKDAYS.ordinal, weekdays = "1"))
+    @Test fun futureTimeDoesNotSilentlyBecomeYesterdayAndAnOffDayIsAnExtra() {
+        add("Lunch", HabitEntity(title = "Lunch", frequencyMode = FrequencyMode.WEEKDAYS.ordinal, weekdays = "1"))
         clock = at(today,14,0)
         assertFalse(meal().optBoolean("ok"))
         assertTrue(entries().isEmpty())
         clock = at(today,22,10)
-        ask(meal())
-        say(reply("Just log it", "log"))
-        assertTrue(sessions().isEmpty())
-        assertFalse(speak("Lunch done", "check_habit", "habit" to id).optBoolean("ok"))
+        say(speak("I had lunch at 3 pm", "log", "kind" to "reply", "at" to "15:00"))
+        assertEquals(1, sessions().size)
     }
 
     @Test fun aBareYesCannotGrantAlwaysOrCreateAndCancelDoesNotSave() {
         add("Lunch")
-        ask(meal())
-        say(reply("yes", "always_check"))
-        clock = at(today.plusDays(1),22,10)
+        say(meal())
+        assertFalse(reply("yes", "always_check").optBoolean("changed", true))
+        assertEquals(null, runBlocking { repo.habits.first().single().liveAction })
+        clock = at(today.plusDays(1),13,0)
         ask(meal())
         reply("Cancel", "cancel")
         assertEquals(1, entries().size)
         assertEquals(1, sessions().size)
     }
 
-    @Test fun clarificationCarriesFoodAndOriginalTimeThroughBothQuestions() {
+    @Test fun clarificationCarriesFoodAndOriginalTime() {
         add("Lunch")
         ask(meal("I had dal at 3", "", "15:00", "dal"))
-        ask(speak("Lunch", "log", "kind" to "reply", "label" to "lunch"))
-        say(reply("Yes", "check"))
+        say(speak("Lunch", "log", "kind" to "reply", "label" to "lunch"))
         assertEquals("dal", entries().single().what)
         assertEquals(at(today,15,0), sessions().single().startedAt)
     }
 
-    @Test fun correctionBeforeAnswerRevisesTheQuestionNotTheDatabase() {
+    @Test fun aCorrectionRightAfterMovesWhatWasSaved() {
         add("Lunch")
-        ask(meal())
-        val revised = speak("Actually at 3:30", "log", "kind" to "reply", "at" to "15:30", "choice" to "correct")
-        ask(revised)
-        assertTrue(revised.getString("say").contains("15:30"))
-        assertTrue(entries().isEmpty())
-        say(reply("Yes", "check"))
+        say(meal())
+        assertTrue(say(speak("Actually at 3:30", "log", "kind" to "reply", "at" to "15:30", "choice" to "correct")).contains("15:30"))
         assertEquals(at(today,15,30), entries().single().at)
+        assertEquals(at(today,15,30), sessions().single().startedAt)
     }
 
-    @Test fun yesThroughTheHabitToolUsesThePendingMeal() {
+    @Test fun yesThroughTheHabitToolDoesNotRepeatTheMeal() {
         val id = add("Lunch")
-        ask(meal(food = "rice"))
-        say(speak("Yes, always do that", "check_habit", "habit" to id))
+        say(meal(food = "rice"))
+        speak("Yes, always do that", "check_habit", "habit" to id)
         assertEquals(at(today,15,0), sessions().single().startedAt)
         assertEquals("rice", entries().single().what)
-        assertEquals("check", runBlocking { repo.habits.first().single().liveAction })
     }
 
     @Test fun explicitDoneAfterAnEarlierLogLinksThatMealInsteadOfCreatingAnother() {
@@ -348,7 +343,6 @@ class DayLogTest {
 
     @Test fun preferencesAreNotInferredFromNegationsOrQuestions() {
         add("Lunch")
-        ask(meal())
         reply("No, don't always do that", "check")
         assertTrue(sessions().isEmpty())
         assertEquals(null, runBlocking { repo.habits.first().single().liveAction })
@@ -369,8 +363,7 @@ class DayLogTest {
         add("Lunch")
         ask(speak("I had", "log", "kind" to "meal"))
         ask(speak("Rice at three", "log", "kind" to "reply", "what" to "rice", "at" to "15:00"))
-        ask(speak("Lunch", "log", "kind" to "reply", "label" to "lunch"))
-        say(reply("Yes", "check"))
+        say(speak("Lunch", "log", "kind" to "reply", "label" to "lunch"))
         assertEquals("rice", entries().single().what)
         assertEquals(at(today, 15, 0), sessions().single().startedAt)
     }
@@ -379,15 +372,13 @@ class DayLogTest {
         add("Lunch")
         clock = at(today, 14, 0)
         ask(meal())
-        ask(speak("I meant one thirty", "log", "kind" to "reply", "at" to "13:30"))
-        say(reply("Yes", "check"))
+        say(speak("I meant one thirty", "log", "kind" to "reply", "at" to "13:30"))
         assertEquals(at(today, 13, 30), sessions().single().startedAt)
     }
 
     @Test fun explicitPreferenceAfterSavingDoesNotLogAnotherMeal() {
         add("Lunch")
-        ask(meal())
-        say(reply("Yes", "check"))
+        say(meal())
         say(reply("Always do that", "check"))
         assertEquals(1, entries().size)
         reopen()
@@ -398,7 +389,7 @@ class DayLogTest {
 
     @Test fun createViaHabitToolKeepsTheOfferedMealTimeAndFood() {
         clock = at(today, 22, 10)
-        ask(meal("I had dinner at nine thirty", "dinner", "21:30", "soup"))
+        say(meal("I had dinner at nine thirty", "dinner", "21:30", "soup"))
         say(speak("Create a dinner habit", "add_habit", "title" to "Dinner", "kind" to "check", "done_today" to 1))
         assertEquals(at(today, 21, 30), sessions().single().startedAt)
         assertEquals("soup", entries().single().what)
@@ -407,11 +398,11 @@ class DayLogTest {
     @Test fun aConfirmationCannotActOnAnotherMealOrCheckOffAWalk() {
         add("Lunch")
         val walk = add("After lunch walk")
-        ask(meal())
-        assertFalse(speak("Yes", "check_habit", "habit" to walk).optBoolean("ok"))
-        assertTrue(sessions().isEmpty())
-        assertFalse(meal("I had lunch but haven't done my walk").optBoolean("changed"))
-        assertTrue(sessions().isEmpty())
+        // "Yes" answers nothing here, so a wrong id can't tick the walk.
+        assertFalse(speak("Yes", "check_habit", "habit" to "h999").optBoolean("ok"))
+        say(meal("I had lunch but haven't done my walk"))
+        assertEquals("Lunch", sessions().single().habitTitle)
+        assertTrue(sessions().none { "h" + it.habitId == walk })
     }
 
     @Test fun currentMealReportIsFilteredEvenWhenAskedByHabitId() {
@@ -424,12 +415,13 @@ class DayLogTest {
 
     @Test fun aSpokenNoCancelsOnlyThePendingQuestion() {
         add("Lunch")
+        add("Eat lunch")
         say(meal("Log dinner", "dinner", "21:30"))
         ask(meal())
         reply("No", "cancel")
         assertTrue(sessions().isEmpty())
         assertEquals("dinner", entries().single().label)
-        assertFalse(reply("Yes", "check").optBoolean("ok"))
+        assertFalse(reply("Yes", "check").optBoolean("changed", true))
     }
 
     @Test fun choosingAHabitNarrowsTheConfirmation() {
@@ -444,8 +436,8 @@ class DayLogTest {
 
     @Test fun multipleExistingTimesCanBeLinkedByVoice() {
         add("Lunch")
-        say(meal("Log lunch", time = "12:00", food = "rice"))
-        say(meal("Log lunch", time = "15:00", food = "salad"))
+        say(meal("Just log lunch", time = "12:00", food = "rice"))
+        say(meal("Just log lunch", time = "15:00", food = "salad"))
         ask(speak("Lunch done", "log", "kind" to "meal", "label" to "lunch"))
         say(speak("The first one", "log", "kind" to "reply", "which" to 1))
         assertEquals(at(today, 12, 0), sessions().single().startedAt)
@@ -455,11 +447,12 @@ class DayLogTest {
 
     @Test fun decliningCannotUndoAPreviousWriteThroughTheUndoTool() {
         add("Lunch")
+        add("Eat lunch")
         say(meal("Log dinner", "dinner", "21:30"))
         ask(meal())
         speak("No", "undo")
         assertEquals("dinner", entries().single().label)
-        assertFalse(reply("yes", "check").optBoolean("ok"))
+        assertFalse(reply("yes", "check").optBoolean("changed", true))
     }
 
     @Test fun noCheckOffWhenSpeakingAboutSomethingElse() {
@@ -472,6 +465,7 @@ class DayLogTest {
 
     @Test fun anExpiredOfferCannotCheckAHabitByVoice() {
         add("Lunch")
+        add("Eat lunch")
         ask(meal())
         clock += 4 * 60_000
         assertFalse(reply("yes", "check").optBoolean("ok"))
@@ -488,19 +482,11 @@ class DayLogTest {
 
     @Test fun aCheckItOffReplyKeepsReportedTimeEvenThroughCheckTool() {
         val lunch = add("Lunch")
-        ask(meal(food = "dal"))
-        say(speak("Check it off", "check_habit", "habit" to lunch))
+        say(meal(food = "dal"))
+        assertFalse(speak("Check it off", "check_habit", "habit" to lunch).optBoolean("changed", true))
         assertEquals(at(today,15,0), sessions().single().startedAt)
         assertEquals("dal", entries().single().what)
-    }
-
-    @Test fun bareYesDoesNotChooseBetweenCreatingAndLogging() {
-        clock = at(today,22,10)
-        ask(meal("I had dinner at 9:30 pm", "dinner", "21:30"))
-        ask(reply("Yes", "create"))
-        assertTrue(entries().isEmpty())
-        say(reply("Just log it", "log"))
-        assertEquals(at(today,21,30), entries().single().at)
+        assertEquals(1, entries().size)
     }
 
     @Test fun cannotGuessAnOptionFromYesOrAContradictoryName() {
@@ -513,16 +499,6 @@ class DayLogTest {
         assertEquals("Lunch", sessions().single().habitTitle)
     }
 
-    @Test fun foodDetailsBeforeConfirmationKeepTheQuestionOpen() {
-        add("Lunch")
-        ask(meal())
-        ask(speak("I had rice", "log", "kind" to "reply", "what" to "rice"))
-        assertTrue(entries().isEmpty())
-        say(reply("Yes", "check"))
-        assertEquals("rice", entries().single().what)
-        assertEquals(at(today,15,0), sessions().single().startedAt)
-    }
-
     @Test fun alwaysRequiresAnUnambiguousAction() {
         add("Lunch")
         meal("I always have lunch at three")
@@ -533,10 +509,10 @@ class DayLogTest {
     @Test fun wakeAndSnackStaySeparateAndCanBeResetByVoice() {
         add("Wake up")
         add("Snack")
-        ask(speak("I woke up", "log", "kind" to "wake", "at" to "08:00"))
-        say(reply("Yes always", "check"))
-        ask(speak("I had a snack", "log", "kind" to "snack", "what" to "apple"))
+        say(speak("I woke up", "log", "kind" to "wake", "at" to "08:00"))
+        say(speak("I had a snack", "log", "kind" to "snack", "what" to "apple"))
         say(reply("Always just log it", "log"))
+        assertEquals("Wake up", sessions().single().habitTitle)
         reopen()
         clock = at(today.plusDays(1),22,10)
         say(speak("I woke up", "log", "kind" to "wake", "at" to "08:00"))
@@ -546,7 +522,8 @@ class DayLogTest {
         say(reply("Ask me again", "ask"))
         reopen()
         clock = at(today.plusDays(2),22,10)
-        ask(speak("I had a snack", "log", "kind" to "snack", "what" to "apple"))
+        say(speak("I had a snack", "log", "kind" to "snack", "what" to "apple"))
+        assertEquals("Snack", sessions().last().habitTitle)
     }
 
 
@@ -561,46 +538,32 @@ class DayLogTest {
     @Test fun noJustLogCannotUndoDinnerOrUntickAPreviousCheck() {
         val lunch = add("Lunch")
         say(meal("Log dinner", "dinner", "21:30"))
-        ask(meal())
+        say(meal())
         say(speak("No, just log it", "undo"))
         assertEquals(listOf("lunch", "dinner"), entries().map { it.label })
+        assertTrue(sessions().isEmpty())
         say(meal("Lunch done"))
         speak("I had lunch", "check_habit", "habit" to lunch, "done" to false)
         assertEquals(1, sessions().size)
     }
 
     @Test fun aNamedResetWorksInAFreshConversation() {
-        add("Lunch", HabitEntity(title = "Lunch", liveAction = "check"))
+        add("Lunch", HabitEntity(title = "Lunch", liveAction = "log"))
         reopen()
         say(reply("Ask me again for Lunch", "ask"))
         assertEquals(null, runBlocking { repo.habits.first().single().liveAction })
-        ask(meal())
+        say(meal())
+        assertEquals(1, sessions().size)
     }
 
-    @Test fun aQuestionAboutAnEarlierMealQuotesTheTimeItWillUse() {
+    @Test fun anEarlierMealIsTickedAtItsOwnTime() {
         add("Lunch")
-        say(meal("Log lunch at three"))
-        val q = speak("I had lunch", "log", "kind" to "meal", "label" to "lunch")
-        ask(q)
-        assertTrue(q.getString("say").contains("15:00"))
-        say(reply("Yes", "check"))
+        say(meal("Just log lunch at three"))
+        assertTrue(say(speak("I had lunch", "log", "kind" to "meal", "label" to "lunch")).contains("15:00"))
         assertEquals(at(today,15,0), sessions().single().startedAt)
         assertEquals(1,entries().size)
     }
 
-
-    @Test fun newDinnerOffersTrackingFirstAndWaits() {
-        clock = at(today,22,10)
-        val result = meal("I had dinner at 9:30", "dinner", "21:30", "soup")
-        ask(result)
-        val prompt = result.getString("say").lowercase()
-        assertTrue(prompt, prompt.indexOf("create") in 0 until prompt.indexOf("log"))
-        assertTrue(prompt.contains("daily") && prompt.contains("21:30"))
-        assertTrue(entries().isEmpty() && sessions().isEmpty())
-        say(reply("Just log it", "log"))
-        assertTrue(runBlocking { repo.allHabits.first().isEmpty() })
-        assertEquals("soup", entries().single().what)
-    }
 
     @Test fun convertLaterByVoiceDoesNotInventATodaysMeal() {
         clock = at(today,22,10)
@@ -727,8 +690,7 @@ class DayLogTest {
 
     @Test fun userCanConvertTheLastMealAfterJustLoggingIt() {
         clock = at(today,22,10)
-        ask(meal("I had dinner at nine thirty", "dinner", "21:30"))
-        say(reply("Just log it", "log"))
+        say(meal("Just log dinner at nine thirty", "dinner", "21:30"))
         say(reply("Make that a habit", "convert"))
         assertEquals("Dinner",runBlocking { repo.habits.first().single().title })
         assertTrue(sessions().isEmpty())
@@ -739,8 +701,7 @@ class DayLogTest {
     @Test fun existingLunchSurvivesLookupsAndFollowupWithoutRepeatingItsName() {
         add("Lunch")
         clock = at(today, 15, 32)
-        ask(speak("I just now had lunch.", "log", "kind" to "meal", "label" to "lunch"))
-        assertTrue(sessions().isEmpty() && entries().isEmpty())
+        say(speak("I just now had lunch.", "log", "kind" to "meal", "label" to "lunch"))
         call("find", "query" to "lunch")
         call("get_today")
         clock += 60_000L
@@ -756,42 +717,30 @@ class DayLogTest {
 
     @Test fun mealSpokenAsNowCanRecoverFromWrongToolOrId() {
         val id = add("Lunch")
-        val q = speak("I just now had lunch", "add_habit", "title" to "Lunch", "kind" to "check", "done_today" to 1)
-        ask(q)
-        assertTrue(q.getString("say").contains("check", true))
-        assertFalse(q.getString("say").contains("create", true))
-        assertTrue(entries().isEmpty())
-        say(speak("No, just mark the existing one done", "undo"))
+        say(speak("I just now had lunch", "add_habit", "title" to "Lunch", "kind" to "check", "done_today" to 1))
         assertEquals(id, "h" + sessions().single().habitId)
+        assertEquals(1, runBlocking { repo.habits.first().size })
         assertEquals(1, entries().size)
     }
 
-    @Test fun duplicateLunchCreationReturnsARealChoiceEvenIfNoOfferIsPending() {
+    @Test fun creatingALunchThatExistsTicksTheOneThere() {
         add("Lunch")
-        val q = speak("Create a new lunch habit and mark it done", "add_habit", "title" to "Lunch", "kind" to "check", "done_today" to 1)
-        ask(q)
-        assertFalse(q.getString("say").contains("create", true))
-        assertTrue(sessions().isEmpty())
-        say(reply("Mark the existing one done", "check"))
+        say(speak("Create a new lunch habit and mark it done", "add_habit", "title" to "Lunch", "kind" to "check", "done_today" to 1))
         assertEquals(1, sessions().size)
         assertEquals(1, runBlocking { repo.habits.first().size })
     }
 
-    @Test fun nowAndABadHabitReferenceStillAskAboutExistingLunch() {
+    @Test fun aBadHabitReferenceStillTicksLunch() {
         add("Lunch")
-        val result = speak("I had lunch", "check_habit", "habit" to "h999", "at" to "now")
-        ask(result)
-        assertTrue(result.getString("say").contains("Lunch"))
-        say(reply("Yes", "check"))
+        assertTrue(say(speak("I had lunch", "check_habit", "habit" to "h999", "at" to "now")).contains("Lunch"))
         assertEquals(1, entries().size)
         assertEquals(1, sessions().size)
     }
 
 
-    @Test fun phoneReplayCompletingATaskWithLunchIdAnswersTheMealQuestion() {
+    @Test fun aMealSentToTheTaskToolStillTicksLunch() {
         val id = add("Lunch")
-        ask(speak("I just now had lunch.", "log", "kind" to "meal", "label" to "lunch"))
-        val done = speak("No, just mark the existing one done.", "complete_task", "task" to id)
+        val done = speak("I just now had lunch.", "complete_task", "task" to id)
         assertTrue(say(done).contains("Lunch"))
         assertEquals("lunch", done.getString("checked_meal"))
         assertEquals(id, "h" + sessions().single().habitId)
@@ -802,24 +751,13 @@ class DayLogTest {
     }
 
 
-    @Test fun plainMealAndShortYesIgnoreInventedTimesAndTaskCalls() {
-        val id = add("Lunch")
+    @Test fun aPlainMealIgnoresAnInventedTime() {
+        add("Lunch")
         clock = at(today, 15, 32)
-        ask(speak("I had lunch.", "log", "kind" to "meal", "label" to "lunch", "at" to "10:31"))
-        clock += 60_000L
-        say(speak("Yes", "complete_task", "task" to id))
+        say(speak("I had lunch.", "log", "kind" to "meal", "label" to "lunch", "at" to "10:31"))
         assertEquals(at(today, 15, 32), sessions().single().startedAt)
         assertEquals(at(today, 15, 32), entries().single().at)
     }
 
-
-    @Test fun realMicrophonePauseAfterNoStillConfirmsExistingLunch() {
-        val id = add("Lunch")
-        ask(speak("I just now had lunch.", "log", "kind" to "meal", "label" to "lunch"))
-        val r = speak("No. Just mark the existing one done.", "complete_task", "task" to id)
-        assertEquals("lunch", r.optString("checked_meal"))
-        assertEquals(id, "h" + sessions().single().habitId)
-        assertEquals(1, entries().size)
-    }
 
 }

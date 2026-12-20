@@ -109,9 +109,8 @@ class FakeMeruTest {
         val five = JSONArray((1..5).map { JSONObject().put("title", "Race $it").put("date", "2027-0$it-01") })
         assertTrue(call("add_events", "events" to five).getString("error").contains("from_list"))
         val bday = JSONArray().put(JSONObject().put("title", "Sam's birthday").put("date", "2027-03-03").put("repeat", "yearly"))
-        // No start time and no reminder chosen: the app makes it ask, no time is assumed.
-        assertTrue(call("add_events", "events" to bday).optBoolean("needs_answer"))
-        assertTrue(say(call("add_events", "events" to bday, "remind_at" to "none")).contains("Sam's birthday, Wed 3 Mar 2027, all day, no reminder"))
+        // A day is enough: it's an all-day event, and what they get is read back. No time is assumed.
+        assertTrue(say(call("add_events", "events" to bday)).contains("Sam's birthday, Wed 3 Mar 2027, all day, no reminder"))
         assertTrue(meru.snapshot().events.single().yearly)
     }
 
@@ -226,21 +225,23 @@ class FakeMeruTest {
     @Test fun alwaysDoThatRemembersTheMealChoicePerHabit() {
         val m = FakeMeru(now = { clock }, zone = ZoneId.of("Asia/Kolkata"), existingLunch = true)
         fun c(name: String, vararg kv: Pair<String, Any>) = m.call(name, JSONObject().apply { kv.forEach { (k, v) -> put(k, v) } })
-        // First report asks; "always just log it" logs without checking off Lunch and remembers.
-        assertTrue(c("log_day", "kind" to "meal", "label" to "lunch", "said" to "I had lunch").optBoolean("needs_answer"))
+        // The first report checks Lunch off; "always just log it" takes the tick back and remembers.
+        assertTrue(say(c("log_day", "kind" to "meal", "label" to "lunch", "said" to "I had lunch")).contains("checked off"))
         val saved = say(c("log_day", "kind" to "reply", "choice" to "log", "said" to "Always just log it"))
         assertTrue(saved, saved.contains("always just log Lunch", true))
         assertTrue(m.snapshot().habits.first { it.id == "hLunch" }.complete.not())
-        // Next report is logged straight away, still without checking off Lunch.
+        // The next report is logged, still without checking off Lunch.
+        clock = clock.plusHours(1)
         val again = say(c("log_day", "kind" to "meal", "label" to "lunch", "said" to "I had lunch"))
         assertTrue(again, again.contains("Lunch logged at"))
         assertEquals(2, m.dayLog.size)
         assertTrue(m.snapshot().habits.first { it.id == "hLunch" }.complete.not())
-        // A bare "yes" doesn't remember; "yes, always do that" checks off and remembers check.
+        // "Yes" after a save has nothing left to do.
         val m2 = FakeMeru(now = { clock }, zone = ZoneId.of("Asia/Kolkata"), existingLunch = true)
-        assertTrue(m2.call("log_day", JSONObject().put("kind", "meal").put("label", "lunch").put("said", "I had lunch")).optBoolean("needs_answer"))
-        val done = say(m2.call("log_day", JSONObject().put("kind", "reply").put("said", "Yes, always do that")))
-        assertTrue(done, done.contains("checked off", true) && done.contains("I'll always check off Lunch", true))
+        say(m2.call("log_day", JSONObject().put("kind", "meal").put("label", "lunch").put("said", "I had lunch")))
+        val yes = m2.call("log_day", JSONObject().put("kind", "reply").put("said", "Yes"))
+        assertTrue(yes.toString(), Brain.alreadyDone("log", yes))
+        assertEquals(1, m2.dayLog.size)
         assertTrue(m2.snapshot().habits.first { it.id == "hLunch" }.complete)
     }
 

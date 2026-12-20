@@ -93,6 +93,9 @@ fun MeruApp(
     /** The Calendar widget's day to open Calendar on; [onOpenCalendarDayShown] once it's shown. */
     openCalendarDay: Long? = null,
     onOpenCalendarDayShown: () -> Unit = {},
+    /** The voice widget before it's set up: talk as soon as Meru is open; [onTalkShown] once it's on its way. */
+    talk: Boolean = false,
+    onTalkShown: () -> Unit = {},
     intentEpoch: Long = 0L,
     forceOnboarding: Boolean = false,
     forceWhatsNew: Boolean = false,
@@ -313,6 +316,21 @@ fun MeruApp(
             com.chiraglabs.meru.ui.habits.BackfillSheet(startDay = day, onDismiss = { shadeBackfillDay = null })
         }
 
+        // Voice: one session for the whole app, drawn over whatever page is open.
+        val voice = remember { com.chiraglabs.meru.live.Voice.of(context) }
+        var micAt by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+        var talkOnceReady by rememberSaveable { mutableStateOf(false) }
+        val startVoice = com.chiraglabs.meru.ui.voice.rememberVoiceStart(voice) {
+            talkOnceReady = true
+            navController.navigate("settings/voice") { launchSingleTop = true }
+        }
+        LaunchedEffect(talk) {
+            if (talk) {
+                onTalkShown()
+                if (!voice.on) startVoice()
+            }
+        }
+
         val openSettings: () -> Unit = {
             navController.navigate("settings") { launchSingleTop = true }
         }
@@ -327,7 +345,11 @@ fun MeruApp(
                 )
             },
         ) { innerPadding ->
-            CompositionLocalProvider(LocalSnackbarHost provides snackbarHostState) {
+            CompositionLocalProvider(
+                LocalSnackbarHost provides snackbarHostState,
+                com.chiraglabs.meru.ui.voice.LocalVoiceTap provides { at -> micAt = at; startVoice() },
+            ) {
+            Box(Modifier.fillMaxSize()) {
             val isOnTimerScreen = currentDestination?.route?.startsWith("timer/") == true
             // The focus screen is dark edge to edge and pads itself for the system bars.
             Box(Modifier.padding(if (isOnTimerScreen) PaddingValues(0.dp) else innerPadding)) {
@@ -687,6 +709,7 @@ fun MeruApp(
                                 onBack = { navController.popBackStack() },
                                 onOpenNotifications = { navController.navigate("settings/notifications") { launchSingleTop = true } },
                                 onOpenBackup = { navController.navigate("settings/backup") { launchSingleTop = true } },
+                                onOpenVoice = { navController.navigate("settings/voice") { launchSingleTop = true } },
                                 onOpenTags = { navController.navigate("settings/tags") { launchSingleTop = true } },
                             )
                         }
@@ -701,6 +724,18 @@ fun MeruApp(
                                 factory = com.chiraglabs.meru.ui.settings.SettingsViewModelFactory(app.repository, app.settings),
                             )
                             com.chiraglabs.meru.ui.settings.TagsPage(vm = settingsVm, onBack = { navController.popBackStack() })
+                        }
+                        composable("settings/voice") {
+                            com.chiraglabs.meru.ui.settings.VoicePage(
+                                onBack = { talkOnceReady = false; navController.popBackStack() },
+                                startAfter = talkOnceReady,
+                                onReady = {
+                                    if (talkOnceReady) {
+                                        talkOnceReady = false
+                                        startVoice()
+                                    }
+                                },
+                            )
                         }
                         composable("settings/notifications") {
                             com.chiraglabs.meru.ui.settings.NotificationsPage(onBack = { navController.popBackStack() })
@@ -742,6 +777,8 @@ fun MeruApp(
                 )
             }
         }
+            com.chiraglabs.meru.ui.voice.VoiceCard(voice, micAt)
+            }
             }
     }
 }

@@ -1,13 +1,13 @@
 # Privacy policy: Meru and Meru Live
 
-Effective 16 December 2026. Meru and Meru Live are open source; the code that does
+Effective 20 December 2026. Meru and Meru Live are open source; the code that does
 everything described here is in this repository.
 
 ## Meru
 
 Your habits, tasks, notes and settings stay on your phone. There are no accounts, no
 analytics, no ads and no servers of ours. Meru itself sends nothing anywhere; the only part
-that goes online is Meru Live (below), built into Meru since 0.8.0, and only during a voice
+that goes online is voice (below, called Meru Live in its separate app), and only during a
 session you start. Backups go to
 a file or folder you choose. Android's own device backup may copy app data to your Google
 account if you have that turned on in Android settings.
@@ -40,7 +40,8 @@ you ask Meru Live to look up. Tavily's terms: <https://www.tavily.com/terms>.
 - your API keys, encrypted with Android Keystore; they are sent only to the service they
   belong to;
 - the conversation, which is kept in memory for the current session and not saved;
-- the number of changes saved in the last session, shown on the widget (no names or words).
+- what a session saves. The widget and the notification show it for a few seconds, for example
+  "Lunch checked off at 13:00". They never show what you said.
 
 **Microphone:** used only during a session you start, from the app or its widget. A
 notification shows while a session runs, with a button to end it.
@@ -48,7 +49,7 @@ notification shows while a session runs, with a button to end it.
 **Phone calendar:** off until you allow it in Settings. Then Meru Live reads the next 7
 days and adds the events you ask for. Turn it off in Android's app settings at any time.
 
-**Your choices:** remove your keys in Meru Live's Settings, revoke permissions in
+**Your choices:** remove your keys in Settings → Talk to Meru (in the separate app, in its Settings), revoke permissions in
 Android settings, or uninstall the app. Nothing remains with us, because we never had it.
 
 Meru Live is not directed at children under 13.
