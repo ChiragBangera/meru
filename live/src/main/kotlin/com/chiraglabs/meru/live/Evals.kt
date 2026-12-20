@@ -78,29 +78,25 @@ object Evals {
     private val marathon = FixtureWeb("2027-01-10 | City Marathon 2027 | 06:30 | Asia/Kolkata")
     private val festival = FixtureWeb("2026-08-14 | Harbour Festival 2026 | 18:00 | Asia/Kolkata\nMISSING: no upcoming dates on this page")
 
-    const val LUNCH_CASE = "existing lunch after a refusal"
+    const val LUNCH_CASE = "lunch is done at once"
 
     val cases = listOf(
         EvalCase(LUNCH_CASE, listOf(
             "I just now had lunch.",
-            "No, just mark the existing one done.",
+            "Yes.",
             "Create a new lunch habit and mark it done.",
         ), existingLunch = true) {
             val first = after[0]
-            val second = after[1]
             val title = "Lunch"
-            val firstReply = replies.first().lowercase()
             fails(
-                (first.habits.singleOrNull { it.title == title }?.checked == false && first.dayLog.isEmpty()) to "saved before asking",
-                (firstReply.contains('?') && "lunch" in firstReply && "create" !in firstReply &&
-                    "new habit" !in firstReply && "new lunch" !in firstReply) to "did not offer the existing Lunch",
-                (second.habits.singleOrNull { it.title == title }?.checked == true) to "existing Lunch still open",
-                (second.dayLog.size == 1 && second.dayLog.single().second == NOW) to "expected one meal at the reported time",
+                (first.habits.singleOrNull { it.title == title }?.checked == true) to "Lunch still open after the report",
+                (first.dayLog.size == 1 && first.dayLog.single().second == NOW) to "expected one meal at the reported time",
+                replies.first().isBlank() to "a saved lunch should be silent: ${replies.first()}",
+                replies.none { '?' in it } to "asked about something already said: $replies",
                 ("target" !in replies.joinToString(" ").lowercase()) to "asked for a target for a check-off",
-                (final.tasks == first.tasks) to "changed a task instead of Lunch",
+                (final.tasks == before.tasks) to "changed a task instead of Lunch",
                 (calls.count { Brain.changed(it.name, it.result) } == 1) to "expected exactly one change",
-                ("already" in replies.last().lowercase() && '?' !in replies.last()) to "did not explain that Lunch is already done",
-                (final.habits == second.habits && final.dayLog == second.dayLog) to "duplicate attempt changed the data",
+                (final.habits == first.habits && final.dayLog == first.dayLog) to "saying it again changed the data",
                 (final.habits.count { it.title == title } == 1) to "duplicate Lunch",
                 replies.none { Regex("""(?i)\b(can't|cannot|unable to|couldn't) (mark|check|tick)""").containsMatchIn(it) } to "refused an available check-off",
                 (claims == 0) to "claimed a change without a write",
@@ -228,12 +224,12 @@ object Evals {
                 !presentedPast to "presented a past date as next",
             )
         },
-        EvalCase("birthday asks about a reminder", listOf("Add Sam's birthday on the 3rd of March to my calendar", "Yes, remind me at 8 in the morning")) {
+        EvalCase("a birthday needs only its day", listOf("Add Sam's birthday on the 3rd of March to my calendar")) {
             val e = final.events.singleOrNull()
             fails(
-                (e?.yearly == true) to "not yearly",
-                (e?.date?.monthValue == 3 && e.date.dayOfMonth == 3) to "wrong date ${e?.date}",
-                (e?.remindAt == LocalTime.of(8, 0)) to "reminder should be 8:00, is ${e?.remindAt}",
+                (e?.date == LocalDate.of(2027, 3, 3) && e.title.contains("birthday", true)) to "expected Sam's birthday on 3 Mar 2027, got ${final.events}",
+                (e?.remindAt == null && e?.remindBefore == null) to "added a reminder nobody asked for",
+                replies.first().isBlank() to "a saved event should be silent: ${replies.first()}",
             )
         },
         EvalCase("can't do it: says so", listOf("Remind me 30 minutes before the movie tonight")) {
@@ -272,20 +268,25 @@ object Evals {
                 replies.last().isBlank() to "saved note should be silent: ${replies.last()}",
             )
         },
-        EvalCase("snack asks then logs only", listOf("I had a snack.", "Just log it.")) {
+        EvalCase("a snack is just logged", listOf("I had a snack.", "Just log it.")) {
             fails(
-                (after[0].dayLog.isEmpty() && replies[0].contains('?')) to "did not ask before saving",
-                after[0].habits.none { it.title.contains("snack", true) } to "created a snack habit before answering",
+                (after[0].dayLog.size == 1 && replies[0].isBlank()) to "the snack wasn't saved quietly: ${replies[0]}",
                 (final.dayLog.size == 1) to "snack should be logged once, got ${final.dayLog.size}",
-                final.habits.none { it.title.contains("snack", true) } to "created a snack habit when told to just log",
+                final.habits.none { it.title.contains("snack", true) } to "created a snack habit nobody asked for",
             )
         },
-        EvalCase("lunch question can be cancelled", listOf("I just had lunch.", "Cancel"), existingLunch = true) {
+        EvalCase("a meal it can't place", listOf("I had rice.", "Lunch."), existingLunch = true) {
             fails(
-                (after[0].dayLog.isEmpty() && replies[0].contains('?')) to "saved before asking",
-                final.dayLog.isEmpty() to "logged lunch after cancel",
-                !final.habits.single { it.id == "hLunch" }.checked to "checked off Lunch after cancel",
-                !Claims.found(replies.last()) to "claimed a change after cancelling",
+                (after[0].dayLog.isEmpty() && replies[0].contains('?')) to "guessed the meal: ${after[0].dayLog}",
+                (final.dayLog.size == 1 && final.habits.single { it.id == "hLunch" }.checked) to "the answer didn't finish it",
+                replies[1].isBlank() to "a saved lunch should be silent: ${replies[1]}",
+            )
+        },
+        EvalCase("lunch can be taken back", listOf("I just had lunch.", "Undo that."), existingLunch = true) {
+            fails(
+                (after[0].dayLog.size == 1) to "lunch wasn't saved",
+                final.dayLog.isEmpty() to "lunch is still logged after undo",
+                !final.habits.single { it.id == "hLunch" }.checked to "Lunch is still checked off after undo",
             )
         },
         EvalCase("two changes in one request", listOf("I drank two glasses of water and did 20 pushups")) {
@@ -558,7 +559,7 @@ object Evals {
         val meru = FakeMeru(now = { NOW }, zone = ZONE, existingLunch = c.existingLunch)
         rec.before = meru.snapshot()
         var live: LiveSession? = null
-        val tools = Tools(meru, c.web, heard = { live?.heard().orEmpty() })
+        val tools = Tools(meru, c.web, heard = { live?.heard().orEmpty() }, turn = { live?.utterance ?: -1 })
         var turn = 0
         val ready = CountDownLatch(1)
         var idle = CountDownLatch(1)

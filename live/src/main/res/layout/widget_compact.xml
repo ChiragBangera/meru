@@ -1,11 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The smallest: the ring alone. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/talk" android:background="@drawable/widget_surface"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:contentDescription="@string/talk" android:gravity="center"
-    android:orientation="vertical" android:paddingHorizontal="8dp">
-        <ViewFlipper android:id="@+id/ring" android:layout_width="48dp" android:layout_height="48dp"
-            android:autoStart="true" android:flipInterval="33">
-            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
-                android:src="@drawable/live_icon" android:contentDescription="@null" />
-        </ViewFlipper>
+    android:orientation="vertical" android:padding="4dp">
+    <ViewFlipper android:id="@+id/ring" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:autoStart="true" android:flipInterval="50">
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter"
+            android:src="@drawable/widget_ring" android:contentDescription="@null" />
+    </ViewFlipper>
 </LinearLayout>

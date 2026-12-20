@@ -206,11 +206,11 @@ internal class RingRenderer {
 }
 
 @Composable
-internal fun VoiceRing(phase: Phase, volume: () -> Float, modifier: Modifier) {
+internal fun VoiceRing(phase: Phase, volume: () -> Float, modifier: Modifier, pixels: Int = 704) {
     val renderer = remember { RingRenderer() }
     // Drawing thousands of antialiased strokes on HWUI stalled RenderThread on the A059.
     // Rasterize off the main thread. Rotate buffers so the display never reads the one being drawn.
-    val buffers = remember { Array(3) { Bitmap.createBitmap(704, 704, Bitmap.Config.ARGB_8888) } }
+    val buffers = remember { Array(3) { Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888) } }
     val surfaces = remember { buffers.map { Canvas(it) } }
     val filter = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     val destination = remember { RectF() }

@@ -280,9 +280,11 @@ class VoiceActionsTest {
         assertTrue(call("start_timer", "for" to "h$water", "said" to "water").getString("error").contains("add_count"))
         assertTrue(call("start_timer", "for" to "h$routine", "said" to "routine").getString("error").contains("check_habit"))
         assertTrue(call("stop_timer").getString("error").contains("no timer"))
-        // Starting while one runs asks first instead of replacing silently.
+        // Starting the one that runs leaves it alone.
         say(call("start_timer", "for" to "h$read", "said" to "read timer"))
-        assertTrue(call("start_timer", "for" to "h$read", "said" to "read timer").getString("error").contains("already running"))
+        val again = call("start_timer", "for" to "h$read", "said" to "read timer")
+        assertTrue(say(again).contains("already running"))
+        assertFalse(again.optBoolean("changed", true))
         // The user's own minutes win over the clock's elapsed time.
         say(call("stop_timer", "minutes" to 7))
         assertTrue(timer.running == null)
@@ -439,6 +441,6 @@ class VoiceActionsTest {
         val session = runBlocking { repo.effortSessions.first().last { it.habitId == read } }
         assertEquals(9, java.time.Instant.ofEpochMilli(session.startedAt).atZone(zone).hour)
         assertEquals(15, java.time.Instant.ofEpochMilli(session.startedAt).atZone(zone).minute)
-        assertTrue(call("add_count", "habit" to "h$water", "amount" to 1, "said" to "water at 23:00", "at" to "23:00").getString("error").contains("passed"))
+        assertTrue(call("add_count", "habit" to "h$water", "amount" to 1, "said" to "water at 23:00", "at" to "23:00").getString("error").contains("later than now"))
     }
 }

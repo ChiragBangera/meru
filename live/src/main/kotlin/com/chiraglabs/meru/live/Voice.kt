@@ -1,0 +1,142 @@
+package com.chiraglabs.meru.live
+
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+
+/**
+ * Voice as Meru sees it: what to show, what a tap does, and the few settings. Meru draws all of
+ * it with its own pieces, so there is one app. Every value is Compose state: read it and the
+ * screen follows. The same session also drives the widget.
+ */
+class Voice private constructor(context: Context) {
+    enum class State { Off, Connecting, Listening, Working, Speaking, Asking, Muted, Saved, Ended }
+
+    companion object {
+        @Volatile private var one: Voice? = null
+        fun of(context: Context): Voice = one ?: synchronized(this) { one ?: Voice(context.applicationContext).also { one = it } }
+
+        internal fun stateOf(phase: Phase, active: Boolean, done: Boolean): State = when (phase) {
+            Phase.Ready -> State.Off
+            Phase.Connecting -> State.Connecting
+            Phase.Listening -> if (done) State.Saved else State.Listening
+            Phase.Working -> State.Working
+            Phase.Speaking -> State.Speaking
+            Phase.Asking -> State.Asking
+            Phase.Muted -> State.Muted
+            Phase.Done -> if (active) State.Listening else State.Ended
+        }
+
+        val voices = listOf("Kore", "Zephyr", "Puck", "Charon", "Aoede")
+        val pauses = listOf(800, 1200, 1800, 2500)
+        /** Where Meru's voice comes out, and what to call it. */
+        val sounds = listOf("auto" to "Auto", "speaker" to "Speaker", "earpiece" to "To my ear")
+    }
+
+    private val app = context
+    private val call = Live.call(context)
+    private var keys by mutableIntStateOf(0)
+
+    // --- the session ---
+
+    val on get() = call.active
+    val state get() = stateOf(call.phase, call.active, call.chat.doneLine != null)
+    /** Your words as you say them, or Meru's when it answers or asks. Never an error. */
+    val words get() = call.chat.caption
+    /** What was just saved, or undone. */
+    val done get() = call.doneLine
+    val error get() = call.chat.error
+    val savedCount get() = call.chat.saved.size
+    val canUndo get() = call.canUndo && call.chat.receiptVisible
+    val typing get() = call.typing
+    val sending get() = call.sending
+    /** Leaving Meru doesn't end a session the widget started. */
+    val fromWidget get() = call.fromWidget
+    /** The phone stays awake while a session is on and Meru is open. */
+    fun shownOn(keepAwake: (Boolean) -> Unit) { call.screen = keepAwake; keepAwake(on) }
+
+    /** True if that was the screen showing it. Android can stop an old screen after the next one has started. */
+    fun leftBy(keepAwake: (Boolean) -> Unit): Boolean = (call.screen === keepAwake).also { if (it) call.screen = null }
+
+    /** Start talking. The mic permission and a key must be there already. */
+    fun start() { if (call.demo) call.reset(); call.showVoice(); call.start() }
+    /** The same session without the mic, for when it isn't allowed or you can't talk. */
+    fun startTyping() { if (call.demo) call.reset(); call.showTranscript(); call.start() }
+    fun end() = call.end()
+    /** A scripted session on a pretend day, to look at: no key, no connection, no mic, nothing saved. */
+    fun preview() = call.preview()
+    fun undo() = call.undo()
+    fun toggleMute() = call.toggleMute()
+    fun holdStart() = call.holdStart()
+    fun holdEnd() = call.holdEnd()
+    fun type() = call.showTranscript()
+    fun talk() = call.showVoice()
+    fun composing() = call.composing()
+    fun send(text: String) = call.sendText(text)
+    /** Back to nothing, once an ended session has been seen. */
+    fun clear() { if (!call.active) call.reset() }
+    fun tapFeel(strong: Boolean = false) = LiveHaptics.tap(app, strong)
+
+    // --- settings: each is kept the moment it changes ---
+
+    val ready get() = keys.let { call.configured }
+    val hasGoogleKey get() = keys.let { call.prefs.contains("sealed.key") || call.prefs.contains("key") }
+    val hasSearchKey get() = keys.let { call.prefs.contains("sealed.tavily") || call.prefs.contains("tavily") }
+    val development get() = devBuild
+
+    private fun change(to: LiveSettings) { call.options = to; to.save(call.prefs) }
+    var talkBack: Boolean
+        get() = call.options.talkBack
+        set(v) = change(call.options.copy(talkBack = v))
+    var voice: String
+        get() = call.options.voice
+        set(v) = change(call.options.copy(voice = v))
+    var pauseMs: Int
+        get() = call.options.waitMs
+        set(v) = change(call.options.copy(waitMs = v))
+    var micBoost: Boolean
+        get() = call.options.boost
+        set(v) = change(call.options.copy(boost = v))
+    var model: String
+        get() = call.options.model
+        set(v) = change(call.options.copy(model = v.trim().ifEmpty { LiveSettings().model }))
+    var sound: String
+        get() = call.options.route
+        set(v) = call.route(v)
+
+    /** Keep the Google key, encrypted on this phone. Saving it is the go-ahead to send a session to Google. */
+    fun saveGoogleKey(key: String): Boolean = keep("key", key) { change(call.options.copy(accepted = true)) }
+    fun saveSearchKey(key: String): Boolean = keep("tavily", key) {}
+
+    private fun keep(name: String, key: String, then: () -> Unit): Boolean = runCatching {
+        LiveKeys.saveOne(call.prefs, name, key.trim())
+        then()
+        call.chat.error = null
+        keys++
+        permissionChanged()
+    }.isSuccess
+
+    fun removeKeys() {
+        LiveKeys.save(call.prefs, "", "")
+        call.reset()
+        change(call.options.copy(accepted = false))
+        keys++
+        permissionChanged()
+    }
+
+    /** The mic was just allowed: the widget can start by itself from now on. */
+    fun permissionChanged() = Thread { runCatching { LiveWidget.refresh(app) } }.start()
+
+    /** Green is only for what worked: an error leaves the ring grey. */
+    internal val phase get() = if (error != null && !on) Phase.Muted else call.phase
+    internal fun volume() = call.volume()
+}
+
+/** The living ring: listening, hearing you, working, done. Decoration only; the words beside it say the same. */
+@Composable
+fun VoiceRing(voice: Voice, modifier: Modifier = Modifier) =
+    VoiceRing(voice.phase, voice::volume, modifier.clearAndSetSemantics { }, pixels = 288)

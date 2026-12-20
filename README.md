@@ -6,8 +6,8 @@ your tasks beside your habits.
 
 **Private by design.** No account, no cloud, no ads, no analytics. Your habits,
 tasks and history stay on your phone; backups go to a file you keep. The only
-part that goes online is Meru Live, the voice companion, and only during a
-session you start with your own key.
+part that goes online is voice, and only during a session you start with your
+own key.
 
 [Get it on Google Play](https://play.google.com/store/apps/details?id=com.chiraglabs.sadhana)
 
@@ -27,15 +27,19 @@ session you start with your own key.
 - **Backup**: export and restore to a file, and automatic copies to a folder
   you pick.
 
-## Meru Live (optional, built in)
+## Talk to Meru (optional, built in)
 
-Meru Live is the voice companion: "I drank two glasses of water", "remind me
-to call the plumber tomorrow at 10", "good night", "how was my week?". It makes
-the change in Meru, or answers from the same numbers as Meru's own screens.
+Say what you did and Meru saves it: "I had lunch at one", "I drank two glasses
+of water", "remind me to call the plumber tomorrow at 10". Ask "how was my week?"
+and it answers from the same numbers as Meru's own screens.
 
-Tap the mic on a main screen to talk, or use **Settings → Meru Live → Add widget**.
-Live stays off until you open it and add your own Gemini API key. It goes online
-only during a session you start. There are no accounts or servers of ours.
+Tap the mic on any screen and it opens right there, over the page you're on. Or
+add the **voice widget**: tap it, say it, see the tick, without opening Meru. Clear
+requests are done at once and quietly. Meru speaks only to answer you, or when it
+can't tell what you meant. Turn on **Talk back** to have it say what it saved.
+
+Voice is off until you add your own Gemini API key in **Settings → Talk to Meru**. It
+goes online only during a session you start. There are no accounts or servers of ours.
 
 Open **Today → Day log** to see meals and check-offs together and edit their times.
 **Effort → Log reports** charts your entries even if you have no habit.
@@ -54,7 +58,7 @@ Privacy policy: [docs/PRIVACY.md](docs/PRIVACY.md).
 | Folder | What's there |
 | --- | --- |
 | `app/` | Meru |
-| `live/` | Meru Live, the voice companion (a library: built into Meru, and wrapped by `live-app/`) |
+| `live/` | Voice: the session, the actions and the widget (a library: built into Meru, and wrapped by `live-app/`) |
 | `live-app/` | The separate Meru Live app for GitHub releases (launcher, self-updater) |
 | `baselineprofile/` | Startup profile and benchmarks |
 | `scripts/` | Sample data for the dev app |
@@ -71,9 +75,11 @@ Android 12 (API 31) and later.
 ```
 
 Publishing a release APK or bundle to Play runs both offline test suites. They replay
-the Lunch conversation through the real database and the voice tools. For a live
-model check before release, use **Test lunch** in the debug Live diagnostics.
-It uses a fresh sample habit, typed turns and the configured Gemini key. Check the
+whole conversations through the real database and the voice tools. For a live
+model check before release, use **Test lunch** in the diagnostics of the debug
+Meru Live app (`./gradlew :live-app:assembleDebug`).
+It uses a fresh sample habit, typed turns and the configured Gemini key, with Talk
+back off: the lunch must be saved at once, with nothing said. Check the
 saved state and replies in the eval report. A retry marked FLAKY needs inspection.
 Separately check microphone timing and widget animation on a phone.
 

@@ -1,11 +1,5 @@
 package com.chiraglabs.meru.live
 
-import android.util.Base64
-import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -21,81 +15,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
 class LiveSessionTalkBackTest {
-    private class Recorder : LiveEvents {
-        val statuses = mutableListOf<String>()
-        val gemini = mutableListOf<String>()
-        val idles = mutableListOf<String>()
-        val claims = mutableListOf<String>()
-        val tools = mutableListOf<String>()
-        @Volatile var silentSaves = 0
-        @Volatile var ready = false
-
-        override fun status(text: String) { synchronized(this) { statuses += text } }
-        override fun you(text: String, newTurn: Boolean) = Unit
-        override fun gemini(text: String, newTurn: Boolean) { synchronized(this) { gemini += text } }
-        override fun geminiCut(heard: String) = Unit
-        override fun latency(fromLastWordMs: Long?, fromServerEndMs: Long?) = Unit
-        override fun tokens(total: Int) = Unit
-        override fun searched(queries: String) = Unit
-        override fun tool(name: String, args: JSONObject, result: JSONObject) { synchronized(this) { tools += name } }
-        override fun ended(reason: String) = Unit
-        override fun ready() { ready = true }
-        override fun idle(reply: String) { synchronized(this) { idles += reply } }
-        override fun silentSaved() { silentSaves++ }
-        override fun claimCaught(reply: String) { synchronized(this) { claims += reply } }
-    }
-
-    private class FakeGemini {
-        val server = MockWebServer()
-        @Volatile private var ws: WebSocket? = null
-        private val incoming = mutableListOf<String>()
-
-        init {
-            server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
-                override fun onOpen(webSocket: WebSocket, response: Response) { ws = webSocket }
-                override fun onMessage(webSocket: WebSocket, text: String) {
-                    synchronized(incoming) { incoming += text }
-                    if (text.contains("\"setup\"")) webSocket.send("{\"setupComplete\":{}}")
-                }
-            }))
-            server.start()
-        }
-
-        val url: String get() = server.url("/").toString().replaceFirst("http", "ws")
-
-        fun send(json: String) = requireNotNull(ws).send(json)
-        fun send(obj: JSONObject) = send(obj.toString())
-
-        fun awaitClient(needle: String, timeoutMs: Long = 4000): String {
-            val end = System.currentTimeMillis() + timeoutMs
-            while (System.currentTimeMillis() < end) {
-                synchronized(incoming) {
-                    val hit = incoming.firstOrNull { it.contains(needle) }
-                    if (hit != null) { incoming.remove(hit); return hit }
-                }
-                Thread.sleep(20)
-            }
-            throw AssertionError("client never sent $needle; saw ${synchronized(incoming) { incoming.toList() }}")
-        }
-
-        fun sendReply(text: String) {
-            send(JSONObject().put("serverContent", JSONObject().put("outputTranscription", JSONObject().put("text", text))))
-            val pcm = Base64.encodeToString(byteArrayOf(0, 0), Base64.NO_WRAP)
-            val part = JSONObject().put("inlineData", JSONObject().put("mimeType", "audio/pcm;rate=24000").put("data", pcm))
-            send(JSONObject().put("serverContent", JSONObject().put("modelTurn", JSONObject().put("parts", JSONArray().put(part)))))
-            send(JSONObject().put("serverContent", JSONObject().put("turnComplete", true)))
-        }
-
-        fun sendToolCall(name: String, args: JSONObject) {
-            val call = JSONObject().put("id", "c1").put("name", name).put("args", args)
-            send(JSONObject().put("toolCall", JSONObject().put("functionCalls", JSONArray().put(call))))
-            // Gemini closes the model turn that asked for the tool; the answer is a new turn.
-            send(JSONObject().put("serverContent", JSONObject().put("turnComplete", true)))
-        }
-
-        fun close() { ws?.close(1000, "done"); server.shutdown() }
-    }
-
     private fun waitFor(timeoutMs: Long = 4000, cond: () -> Boolean) {
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end) {
@@ -354,30 +273,30 @@ class LiveSessionTalkBackTest {
         }
     }
 
-    @Test fun aNoOpWithoutASaveIsSpokenWithNoTalkBack() {
+    @Test fun aNoOpOtherThanAlreadyDoneIsSpoken() {
         val events = Recorder()
         val sound = audio()
         val gemini = FakeGemini()
         val session = LiveSession(
             "k", "m", "Kore", "system", JSONArray(), false,
-            { _, _ -> JSONObject().put("ok", true).put("changed", false).put("say", "Run is already done for today.") },
+            { _, _ -> JSONObject().put("ok", true).put("changed", false).put("say", "Read has no reminder to change.") },
             { sound }, events, 200,
-            isWrite = { name, r -> name == "check_habit" && r.optBoolean("ok") && r.optBoolean("changed", true) },
+            isWrite = { name, r -> name == "update_habit" && r.optBoolean("ok") && r.optBoolean("changed", true) },
             claimCheck = true, latinOnly = true, numberCheck = true, talkBack = false, socketUrl = gemini.url,
         )
         try {
             session.start()
             waitFor { events.ready }
-            session.sendText("Mark Run as done.")
+            session.sendText("Move the reading reminder to nine.")
             gemini.awaitClient("\"clientContent\"")
-            gemini.sendToolCall("check_habit", JSONObject().put("habit", "h4"))
+            gemini.sendToolCall("update_habit", JSONObject())
             gemini.awaitClient("\"toolResponse\"")
-            gemini.sendReply("Run is already done for today.")
+            gemini.sendReply("Read has no reminder to change.")
             waitFor { synchronized(events) { events.idles.isNotEmpty() } }
             synchronized(events) {
                 assertEquals(0, events.silentSaves)
-                assertEquals(listOf("Run is already done for today."), events.idles)
-                assertTrue("already done must be heard", sound.speaking)
+                assertEquals(listOf("Read has no reminder to change."), events.idles)
+                assertTrue("an outcome they did not expect must be heard", sound.speaking)
                 assertTrue(events.claims.isEmpty())
             }
         } finally {

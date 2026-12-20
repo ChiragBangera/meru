@@ -15,36 +15,27 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.util.SizeF
+import android.view.View
 import android.widget.RemoteViews
 import kotlin.math.PI
 
-/** What the widget shows: the ring's mood and the words under it. */
-internal enum class WidgetLook(val phase: Phase, val level: Float, val cream: Boolean) {
-    Idle(Phase.Ready, 0f, false),
-    Connecting(Phase.Connecting, 0f, false),
-    Listening(Phase.Listening, 0f, false),
+/** What the widget shows: the ring's mood and the words with it. */
+internal enum class WidgetLook(val phase: Phase, val label: String, val live: Boolean = true, val level: Float = 0f, val cream: Boolean = false) {
+    Idle(Phase.Ready, "Talk to Meru", live = false),
+    Connecting(Phase.Connecting, "Connecting…"),
+    Listening(Phase.Listening, "Listening"),
     /** You are talking: the ring turns cream and swells, as in the app. */
-    Hearing(Phase.Listening, .8f, true),
-    Working(Phase.Working, 0f, false),
-    Speaking(Phase.Speaking, 0f, false),
-    Asking(Phase.Asking, 0f, false),
-    Muted(Phase.Muted, 0f, false),
-    Done(Phase.Done, 0f, false),
-    /** A change just landed in a live session: a brief green ring and Done. */
-    Saved(Phase.Done, 0f, false);
-
-    fun label(saved: Int) = when (this) {
-        Idle -> "Talk to Meru"
-        Connecting -> "Connecting…"
-        Listening -> "Listening"
-        Hearing -> "Hearing you"
-        Working -> "Working…"
-        Speaking -> "Meru is speaking"
-        Asking -> "Your turn"
-        Muted -> "Mic off"
-        Saved -> "Done"
-        Done -> when (saved) { 0 -> "Session ended"; 1 -> "1 change saved"; else -> "$saved changes saved" }
-    }
+    Hearing(Phase.Listening, "Hearing you", level = .8f, cream = true),
+    Working(Phase.Working, "Working…"),
+    Speaking(Phase.Speaking, "Meru is speaking"),
+    Asking(Phase.Asking, "Your turn"),
+    Muted(Phase.Muted, "Mic off"),
+    /** Over, with nothing changed. */
+    Done(Phase.Done, "Session ended", live = false),
+    /** What you said is done: a green ring, a tick and what was saved. */
+    Saved(Phase.Done, "Done"),
+    /** It ended because something went wrong; the line says what. */
+    Failed(Phase.Muted, "Stopped", live = false);
 
     companion object {
         fun of(call: LiveCall): WidgetLook = when (call.phase) {
@@ -56,6 +47,20 @@ internal enum class WidgetLook(val phase: Phase, val level: Float, val cream: Bo
             Phase.Muted -> Muted
             Phase.Done -> Done
         }
+
+        /**
+         * A save stays on the widget until you say the next thing: a loud place alone doesn't
+         * take the tick away. A question comes first, and with Talk back on the tick gives way
+         * to Meru speaking.
+         */
+        fun shown(base: WidgetLook, phase: Phase, done: Boolean, sinceSave: Long): WidgetLook = when {
+            !done || phase == Phase.Asking -> base
+            base == Listening || base == Hearing -> Saved
+            (base == Working || base == Speaking) && sinceSave < TICK -> Saved
+            else -> base
+        }
+
+        private const val TICK = 2_400L
     }
 }
 
@@ -64,7 +69,7 @@ internal enum class WidgetLook(val phase: Phase, val level: Float, val cream: Bo
  * Until setup is done (keys, microphone) the tap opens the app instead. A widget can't sense a
  * press and hold (the launcher takes long presses), so hold-to-talk is in the app only.
  * The ring moves: a flipper of frames drawn by the app's own ring, coloured by what's happening.
- * It never shows what was said.
+ * It shows what was saved, never what was said.
  */
 class LiveWidget : AppWidgetProvider() {
     companion object {
@@ -78,7 +83,6 @@ class LiveWidget : AppWidgetProvider() {
         private const val SIDE = 158
         private const val FRAMES = 48
         private val CREAM = 0xfffaf6f0.toInt()
-        private val SUMMARY = 0xfffff9f3.toInt()
         private val MINT = 0xff9ff2cf.toInt()
 
         /** Two looks kept drawn (resting and the current one); each is about 4.8 MB. */
@@ -86,13 +90,8 @@ class LiveWidget : AppWidgetProvider() {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<WidgetLook, List<Bitmap>>) = size > 2
         }
 
-        fun updateCount(context: Context, count: Int, refreshNow: Boolean) {
-            context.getSharedPreferences("meru_live", 0).edit().putInt("widget_count", count).apply()
-            if (refreshNow) refresh(context)
-        }
-
         /** Redraw at rest (after setup changes, a finished session, or the launcher asking). */
-        fun refresh(context: Context) = show(context, WidgetLook.Idle, -1)
+        fun refresh(context: Context) = show(context, WidgetLook.Idle)
 
         /**
          * One seamless loop of the ring, one ring in every frame. The renderer snaps its
@@ -147,77 +146,51 @@ class LiveWidget : AppWidgetProvider() {
         internal fun pinned(context: Context) = AppWidgetManager.getInstance(context)
             .getAppWidgetIds(ComponentName(context, LiveWidget::class.java)).isNotEmpty()
 
-        /** Idle uses its own slower, still smooth flip (50 ms instead of 33 ms): clearly at rest, not listening. */
-        internal fun idleLayout(base: Int) = when (base) {
-            R.layout.widget_compact -> R.layout.widget_idle_compact
-            R.layout.widget_square -> R.layout.widget_idle_square
-            R.layout.widget_wide -> R.layout.widget_idle_wide
-            R.layout.widget_large -> R.layout.widget_idle_large
-            else -> base
-        }
+        /** One size of the widget, as the home screen will draw it. [line]: what was saved, or what went wrong. */
+        internal fun layout(context: Context, size: Int, look: WidgetLook, line: String?, animate: Boolean, tap: PendingIntent? = null) =
+            RemoteViews(context.packageName, size).apply {
+                val loop = frames(look)
+                removeAllViews(R.id.ring)
+                // At rest it turns slower, so it's clearly not listening.
+                setInt(R.id.ring, "setFlipInterval", if (look == WidgetLook.Idle) 50 else 33)
+                (if (animate) loop else loop.take(1)).forEach { picture ->
+                    addView(R.id.ring, RemoteViews(context.packageName, R.layout.widget_frame).apply { setImageViewBitmap(R.id.frame, picture) })
+                }
+                if (tap != null) setOnClickPendingIntent(R.id.talk, tap)
+                val said = listOfNotNull(look.label, line?.trimEnd('.')).joinToString(". ")
+                setContentDescription(R.id.talk, when {
+                    look.live -> "$said. ${context.getString(R.string.tap_to_end)}."
+                    look == WidgetLook.Idle -> context.getString(R.string.talk)
+                    else -> "$said. ${context.getString(R.string.talk)}"
+                })
+                if (size == R.layout.widget_compact) return@apply
+                val hint = line ?: if (look.live) context.getString(R.string.tap_to_end) else null
+                setTextViewText(R.id.label, look.label)
+                setTextColor(R.id.label, if (look == WidgetLook.Saved) MINT else CREAM)
+                setTextViewText(R.id.hint, hint.orEmpty())
+                setViewVisibility(R.id.hint, if (hint == null) View.GONE else View.VISIBLE)
+                if (size != R.layout.widget_square) setImageViewResource(R.id.act, if (look.live) R.drawable.widget_stop else R.drawable.widget_mic)
+            }
 
         @Synchronized
-        internal fun show(context: Context, look: WidgetLook, saved: Int) {
+        internal fun show(context: Context, look: WidgetLook, line: String? = null) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, LiveWidget::class.java))
             if (ids.isEmpty()) return
             val prefs = context.getSharedPreferences("meru_live", 0)
-            val count = if (saved >= 0) saved else prefs.getInt("widget_count", -1)
             val ready = LiveSettings.load(prefs).accepted && prefs.contains("sealed.key") &&
                 context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-            fun open(action: String): PendingIntent {
-                val intent = Intent(action).setComponent(ComponentName(context, "com.chiraglabs.meru.live.WidgetEntry"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            }
-            val tap = if (ready) PendingIntent.getForegroundService(context, 2, LiveService.intent(context, LiveService.TOGGLE),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) else open(TALK)
-            val loop = frames(look)
-            val resting = look == WidgetLook.Idle
-            val ended = look == WidgetLook.Done
-            val savedNow = look == WidgetLook.Saved
-            fun layout(resource: Int, animate: Boolean) = RemoteViews(
-                context.packageName, if (resting) idleLayout(resource) else resource,
-            ).apply {
-                removeAllViews(R.id.ring)
-                (if (animate) loop else loop.take(1)).forEach { picture ->
-                    addView(R.id.ring, RemoteViews(context.packageName, R.layout.widget_frame).apply { setImageViewBitmap(R.id.frame, picture) })
-                }
-                setOnClickPendingIntent(R.id.talk, tap)
-                setContentDescription(R.id.talk, when {
-                    resting || ended -> context.getString(R.string.talk)
-                    savedNow -> "Done. Tap to end."
-                    else -> "${look.label(count)}. Tap to end."
-                })
-                when (resource) {
-                    R.layout.widget_large -> {
-                        setTextViewText(R.id.label, when {
-                            resting || ended -> context.getString(R.string.talk)
-                            savedNow -> ""
-                            else -> "Tap to end"
-                        })
-                        if (!resting) {
-                            setTextViewText(R.id.last, context.getString(R.string.live_name))
-                            setTextViewText(R.id.summary, look.label(count))
-                            setTextColor(R.id.summary, if (savedNow) MINT else SUMMARY)
-                        } else if (count >= 0) {
-                            setTextViewText(R.id.last, context.getString(R.string.last_session))
-                            setTextViewText(R.id.summary, context.resources.getQuantityString(R.plurals.saved_changes, count, count))
-                        }
-                    }
-                    R.layout.widget_compact -> Unit
-                    else -> {
-                        setTextViewText(R.id.label, if (resting) context.getString(R.string.talk) else look.label(count))
-                        setTextColor(R.id.label, if (savedNow) MINT else CREAM)
-                    }
-                }
-            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val tap = if (ready) PendingIntent.getForegroundService(context, 2, LiveService.intent(context, LiveService.TOGGLE), flags)
+            else PendingIntent.getActivity(
+                context, 0, LiveHost.open(context, TALK).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), flags,
+            )
             fun views(animate: Boolean) = RemoteViews(mapOf(
-                SizeF(80f, 44f) to layout(R.layout.widget_compact, animate),
-                SizeF(105f, 112f) to layout(R.layout.widget_square, animate),
-                SizeF(238f, 48f) to layout(R.layout.widget_wide, animate),
-                SizeF(238f, 112f) to layout(R.layout.widget_large, animate),
-            ))
+                SizeF(80f, 44f) to R.layout.widget_compact,
+                SizeF(105f, 112f) to R.layout.widget_square,
+                SizeF(200f, 48f) to R.layout.widget_wide,
+                SizeF(210f, 112f) to R.layout.widget_large,
+            ).mapValues { (_, size) -> layout(context, size, look, line, animate, tap) })
             // If a launcher refuses that many pictures, show a still ring rather than nothing.
             runCatching { manager.updateAppWidget(ids, views(true)) }
                 .onFailure { TestLog.d("widget frames refused: ${it.message}"); runCatching { manager.updateAppWidget(ids, views(false)) } }

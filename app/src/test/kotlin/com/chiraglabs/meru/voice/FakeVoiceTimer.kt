@@ -15,6 +15,8 @@ internal class FakeVoiceTimer(private val repo: Repository, private val clock: (
 
     override suspend fun start(habit: HabitEntity, limitSeconds: Int?): Boolean {
         if (startFails) return false
+        // Like the service: one timer at a time, and the one it replaces is logged first.
+        if (running != null) stop("")
         running = VoiceTimerSnapshot(habit.id, habit.title, habit.icon, clock(), limitSeconds, false, 0L)
         return true
     }

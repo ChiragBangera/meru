@@ -88,15 +88,8 @@ class WidgetFramesTest {
             }
         }
         assertTrue("saved ring should read green, got ${green / lit}", green / lit > 15.0)
-        assertEquals("Done", WidgetLook.Saved.label(1))
+        assertEquals("Done", WidgetLook.Saved.label)
         assertTrue(saved.sumOf { it.byteCount } <= 4_900_000)
-    }
-
-    @Test fun idleWidgetsFlipAtHalfSpeed() {
-        assertEquals(R.layout.widget_idle_compact, LiveWidget.idleLayout(R.layout.widget_compact))
-        assertEquals(R.layout.widget_idle_square, LiveWidget.idleLayout(R.layout.widget_square))
-        assertEquals(R.layout.widget_idle_wide, LiveWidget.idleLayout(R.layout.widget_wide))
-        assertEquals(R.layout.widget_idle_large, LiveWidget.idleLayout(R.layout.widget_large))
     }
 
     @Test fun talkingLooksDifferentAndALoopFitsTheLauncher() {

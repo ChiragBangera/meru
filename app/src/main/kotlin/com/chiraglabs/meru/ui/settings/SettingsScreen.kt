@@ -1,8 +1,6 @@
 package com.chiraglabs.meru.ui.settings
 
 import com.chiraglabs.meru.ui.components.LiveButton
-import com.chiraglabs.meru.ui.components.LiveButton
-import com.chiraglabs.meru.ui.components.LiveButton
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -120,6 +118,7 @@ fun SettingsScreen(
     onOpenBackup: () -> Unit = {},
     onOpenTags: () -> Unit = {},
     onDayLog: () -> Unit = {},
+    onOpenVoice: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -189,8 +188,8 @@ fun SettingsScreen(
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp),
         )
 
-        SectionLabel("Meru Live")
-        AppPanel { MeruLiveRow(onDayLog) }
+        SectionLabel("Voice")
+        AppPanel { VoiceRows(onOpenVoice, onDayLog) }
 
         // ── APPEARANCE ──
         SectionLabel("Appearance")
@@ -403,7 +402,7 @@ fun SettingsScreen(
             Icon(Diya, contentDescription = null, tint = InkSaffron.SaffronDeep, modifier = Modifier.size(36.dp))
             Text("The effort is the reward.", style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.ExtraBold), color = ink, modifier = Modifier.padding(top = 6.dp))
             Text(
-                "Everything stays on this device; only Meru Live, when you use it, goes online. No accounts, no cloud, no tracking.",
+                "Everything stays on this device; only voice, when you use it, goes online. No accounts, no cloud, no tracking.",
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
                 color = ink2,
                 textAlign = TextAlign.Center,
@@ -616,7 +615,7 @@ private fun SoundRow(option: TimerChimeOption, selected: Boolean, playing: Boole
 }
 
 @Composable
-private fun SwitchRow(title: String, subtitle: String, checked: Boolean, divider: Boolean = true, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, subtitle: String, checked: Boolean, divider: Boolean = true, onChange: (Boolean) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         if (divider) com.chiraglabs.meru.ui.components.Hairline()
         Row(

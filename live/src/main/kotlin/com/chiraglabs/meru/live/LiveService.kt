@@ -40,7 +40,7 @@ class LiveService : Service() {
         val call = Live.call(this)
         // Android needs the notification at once, whatever the action.
         val initial = if (intent?.action == TOGGLE && !call.active) WidgetLook.Connecting else WidgetLook.of(call)
-        if (!foreground(notification(call, initial))) { stopSelf(); return START_NOT_STICKY }
+        if (!foreground(notification(initial))) { stopSelf(); return START_NOT_STICKY }
         when (intent?.action) {
             TOGGLE -> if (call.active) call.end() else {
                 if (call.demo) call.reset()
@@ -49,7 +49,7 @@ class LiveService : Service() {
                     call.start(widget = true)
                 } else {
                     // Setup isn't done: open the app if Android allows it, and the widget opens it from now on.
-                    runCatching { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    runCatching { startActivity(LiveHost.open(this, LiveWidget.TALK).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     LiveWidget.refresh(this)
                 }
             }
@@ -85,33 +85,38 @@ class LiveService : Service() {
                 }
             }
             var shown: WidgetLook? = null
-            var shownCompleted = call.chat.completed
-            var savedUntil = 0L
+            var shownLine: String? = null
+            var completed = call.chat.completed
+            var savedAt = 0L
             while (isActive && call.active) {
-                val now = SystemClock.elapsedRealtime()
-                val completed = call.chat.completed
-                if (completed != shownCompleted) {
-                    shownCompleted = completed
-                    savedUntil = now + 2400
-                    shown = null
+                if (call.chat.completed != completed) {
+                    completed = call.chat.completed
+                    savedAt = SystemClock.elapsedRealtime()
                 }
-                val base = WidgetLook.of(call)
-                val look = if (now < savedUntil && base != WidgetLook.Hearing && base != WidgetLook.Asking) WidgetLook.Saved else base
-                if (look != shown) {
+                val error = call.chat.error
+                val look = if (error != null) WidgetLook.Asking else
+                    WidgetLook.shown(WidgetLook.of(call), call.phase, call.chat.doneLine != null, SystemClock.elapsedRealtime() - savedAt)
+                val line = if (look == WidgetLook.Saved) call.doneLine else error
+                if (look != shown || line != shownLine) {
                     shown = look
-                    val saved = call.chat.saved.size
-                    TestLog.d("widget ${look.name} saved=$saved")
-                    getSystemService(NotificationManager::class.java).notify(ID, notification(call, look))
-                    withContext(Dispatchers.Default) { LiveWidget.show(this@LiveService, look, saved) }
+                    shownLine = line
+                    publish(look, line)
                 }
                 delay(50)
             }
             // One job owns the final frame and reset. A new session cancels both.
-            val saved = call.chat.saved.size
             if (call.phase == Phase.Done) {
-                getSystemService(NotificationManager::class.java).notify(ID, notification(call, WidgetLook.Done))
-                withContext(Dispatchers.Default) { LiveWidget.show(this@LiveService, WidgetLook.Done, saved) }
-                delay(if (saved > 0) 1050 else 550)
+                val saved = call.chat.saved.size
+                val error = call.chat.error
+                when {
+                    error != null -> { publish(WidgetLook.Failed, error); delay(5_000) }
+                    saved > 0 -> {
+                        val line = call.doneLine ?: if (saved == 1) "1 change saved" else "$saved changes saved"
+                        if (shown != WidgetLook.Saved || shownLine != line) publish(WidgetLook.Saved, line)
+                        delay(1_600)
+                    }
+                    else -> { publish(WidgetLook.Done, null); delay(550) }
+                }
             }
             if (!call.active) {
                 withContext(Dispatchers.Default) { LiveWidget.refresh(this@LiveService) }
@@ -123,21 +128,31 @@ class LiveService : Service() {
         }
     }
 
-    private fun notification(call: LiveCall, look: WidgetLook): Notification {
+    private suspend fun publish(look: WidgetLook, line: String?) {
+        TestLog.d("widget ${look.name}${if (line == null) "" else ": $line"}")
+        getSystemService(NotificationManager::class.java).notify(ID, notification(look, line))
+        withContext(Dispatchers.Default) { LiveWidget.show(this@LiveService, look, line) }
+    }
+
+    private fun notification(look: WidgetLook, line: String? = null): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Meru Live session", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Shown while Meru Live is listening"
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "${getString(R.string.live_name)} session", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Shown while Meru is listening"
                 setShowBadge(false)
             })
         }
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        val open = PendingIntent.getActivity(this, 3, LiveHost.open(this, null).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val end = PendingIntent.getService(this, 1, intent(this, END), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return Notification.Builder(this, CHANNEL)
+        fun says(text: String) = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.live_icon)
-            .setContentTitle("Meru Live")
-            .setContentText(look.label(call.chat.saved.size))
+            .setContentTitle(getString(R.string.live_name))
+            .setContentText(text)
+        return says(line ?: look.label)
+            // A locked phone that hides private notifications shows that Meru is on, not what was saved.
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(says(look.label).build())
             .setContentIntent(open)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)

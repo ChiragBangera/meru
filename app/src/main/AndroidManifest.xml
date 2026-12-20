@@ -70,6 +70,10 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- Voice is part of Meru's own screens; the voice module's screen is for the separate GitHub app. -->
+        <activity android:name="com.chiraglabs.meru.live.MainActivity" tools:node="remove" />
+        <activity-alias android:name="com.chiraglabs.meru.live.WidgetEntry" tools:node="remove" />
+
         <!-- Meru Live's door: call() only, checked against the VOICE permission on every call. -->
         <provider
             android:name=".voice.VoiceProvider"
@@ -90,6 +94,12 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- The voice widget's and notification's way in. It can turn the mic on, so no other app may use it. -->
+        <activity-alias
+            android:name="com.chiraglabs.meru.VoiceEntry"
+            android:targetActivity=".MainActivity"
+            android:exported="false" />
 
         <!-- Share to Meru: the capture sheet over the app you shared from. -->
         <activity
