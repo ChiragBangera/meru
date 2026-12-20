@@ -15,6 +15,50 @@ places that are easy to get wrong. The user-facing guide is
 `live/` is a library, not an app. Meru builds it in, and `live-app/` wraps it
 for GitHub releases. Both run the same code.
 
+## The map
+
+```mermaid
+flowchart TB
+  subgraph phone["Phone: Meru app · live-app"]
+    ui["Voice screen · widget · notification"]
+    lc["LiveCall<br/>session state · audio I/O"]
+    audio["CallAudio<br/>mic 16 kHz · speaker 24 kHz"]
+    session["LiveSession<br/>raw WebSocket · turn pairing · reply checks"]
+    tools["Tools<br/>policy gate"]
+    brain["Brain<br/>instructions · tool schemas · resolve"]
+    port(["MeruPort<br/>call · brief · label · actions"])
+    real["RealMeru"]
+    provider["VoiceProvider<br/>signature-checked door"]
+    actions["VoiceActions"]
+    room[("Room database")]
+    fake["FakeMeru<br/>in memory"]
+    web["WebSearch<br/>Tavily · Wikipedia"]
+    cal["PhoneCalendar"]
+  end
+
+  gemini["Gemini Live"]
+  www["Web pages"]
+
+  ui --> lc
+  lc --> audio
+  lc --> session
+  lc --> tools
+  session <-->|"PCM + JSON"| gemini
+  session -->|"toolCall"| lc
+  tools --> brain
+  tools --> port
+  port --- real
+  port -.->|"tests · evals · demo · dev Pretend"| fake
+  real -->|"ContentResolver.call"| provider --> actions --> room
+  tools --> web --> www
+  tools --> cal
+```
+
+Three paths run through that picture: **audio** (mic ↔ `CallAudio` ↔
+`LiveSession` ↔ Gemini), **policy** (`LiveSession` → `Tools` → `Brain`), and
+**data** (`Tools` → `MeruPort` → `RealMeru` → Binder → Room, or `FakeMeru` in
+memory).
+
 ## One utterance, end to end
 
 1. `CallAudio` records 16 kHz mono PCM in 40 ms frames (`live/.../Audio.kt`).
@@ -32,7 +76,138 @@ for GitHub releases. Both run the same code.
 7. The receipt goes back as `toolResponse`; `LiveEvents` updates the screen,
    notification and widget. Gemini's voice returns as 24 kHz PCM.
 
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant A as CallAudio
+  participant S as LiveSession
+  participant G as Gemini Live
+  participant T as Tools + Brain
+  participant M as MeruPort
+  participant V as VoiceActions
+  participant W as Screen / widget
+
+  U->>A: speaks
+  A->>S: 16 kHz PCM, 40 ms frames
+  S->>G: realtimeInput (base64 PCM)
+  G-->>S: inputTranscription (your words)
+  G-->>S: toolCall (action · ids · said)
+  S->>T: same utterance pairs the call
+  T->>T: known · resolve · duplicate · fromUser
+  alt not asked
+    T-->>S: error: "the user didn't ask for this"
+  else allowed
+    T->>M: call(action, args)
+    M->>V: ContentResolver.call
+    V->>V: check id · write · build receipt
+    V-->>M: ok + say "Water: 4 of 8."
+    M-->>T: result
+    T-->>S: result + receipt
+  end
+  S->>G: toolResponse (WHEN_IDLE or SILENT)
+  G-->>S: 24 kHz audio + outputTranscription
+  S->>S: claim · number · language checks
+  S-->>W: transcript · Done tick only on a real save
+  S-->>U: speaks (silent save when Talk back off)
+```
+
+If the model claims a save that did not happen, the claim check sends a
+correction turn before the reply stands.
+
+## The brain, up close
+
+Two threads meet at `Tools`: the socket thread produces words and tool calls;
+the tool thread decides whether the call may run.
+
+```mermaid
+flowchart LR
+  subgraph session["LiveSession — socket thread"]
+    words["inputTranscription<br/>your words"]
+    toolcall["toolCall<br/>name · id · args"]
+    pair["turn pairing<br/>utterance · awaitWords"]
+    claims["Claims.found<br/>claim without a save"]
+    numbers["Numbers.unbacked<br/>number without a source"]
+    speech["outputTranscription<br/>what it said"]
+  end
+
+  subgraph policy["Tools + Brain — tool thread"]
+    resolve["Brain.resolve<br/>timer · habit_state · tick"]
+    known["known<br/>only tools that were offered"]
+    route["Tools.route"]
+    dup["signature + echo<br/>same sentence, twice?"]
+    from["fromUser<br/>your words vs the call"]
+    intent["INTENT regex"]
+    consent["consent word or short answer"]
+    overlap["overlap()"]
+    execute["execute"]
+    desk["desk — in memory<br/>lookup lists · staged events"]
+    ground["Grounding.check<br/>date and time must be on the page"]
+  end
+
+  port(["MeruPort"])
+  real["RealMeru → VoiceProvider → Room"]
+  web["WebSearch → Tavily / Wikipedia"]
+
+  words --> pair
+  toolcall --> pair
+  pair --> resolve --> known --> route
+  route --> dup --> from
+  from --> intent
+  from --> consent
+  from --> overlap
+  intent --> execute
+  consent --> execute
+  overlap --> execute
+  route --> web --> ground
+  route --> desk
+  execute --> port --> real
+  execute --> desk
+  claims -.-> speech
+  numbers -.-> speech
+```
+
+`fromUser` is the permission gate. It runs only for writes, and it accepts the
+call if any of these is true:
+
+```mermaid
+flowchart TD
+  start["Model returns a tool call<br/>name · ids · args · said"]
+  known{"Brain.known<br/>was this tool offered?"}
+  resolve["Brain.resolve<br/>short name → real action"]
+  route["Tools.route<br/>duplicate · signature · day · reminder"]
+  write{"Needs permission?<br/>(writes only)"}
+  intent{"INTENT action matches<br/>the last sentence?"}
+  looked{"Did this turn read<br/>the web?"}
+  consent{"Short reply or<br/>consent word?"}
+  overlap{"Overlap: action words<br/>∩ user's words?"}
+  exec["MeruPort.call<br/>validate id → write → receipt"]
+  refuse["Refuse: nothing written<br/>error goes back to the model"]
+  ok["Receipt goes back as toolResponse"]
+
+  start --> known
+  known -->|"no"| refuse
+  known -->|"yes"| resolve --> route --> write
+  write -->|"no (read)"| exec
+  write -->|"yes"| intent
+  intent -->|"yes"| exec
+  intent -->|"no"| looked
+  looked -->|"yes: only an explicit ask counts"| refuse
+  looked -->|"no"| consent
+  consent -->|"yes"| exec
+  consent -->|"no"| overlap
+  overlap -->|"yes"| exec
+  overlap -->|"no"| refuse
+  exec --> ok
+```
+
+Short answers to the reminder question ("nine am", "no reminder") are also
+accepted. The `said` field and the other words in the call (`title`, `item`,
+`notes`, `events`) are what gets compared with the user's words; a habit's
+stored name is never evidence of consent.
+
 ## The three seams
+
 
 | Seam | Interface | Adapters |
 |---|---|---|
@@ -42,6 +217,19 @@ for GitHub releases. Both run the same code.
 
 `MeruPort` is why the test strategy works. `Brain` and `Tools` are shared, so a
 conversation that passes against `FakeMeru` runs the same rules on the phone.
+
+```mermaid
+flowchart LR
+  T["Tools + Brain<br/>same rules either way"] --> P["MeruPort"]
+  P --> R["RealMeru"] -->|"ContentResolver.call"| V["VoiceProvider<br/>signature-checked"] --> A["VoiceActions"] --> DB[("Room")]
+  P -.->|"dev · evals · tests · demo"| F["FakeMeru<br/>in memory"]
+```
+
+`FakeMeru` is a test double, not a second backend: a release build forces
+`pretend = false` (`LiveSettings.load`), so a user's session always goes
+through `RealMeru`. The class is still compiled into the release APK because
+the offline demo and the `Tools` desk use it as an in-memory store for lookup
+lists and staged events. It never reads or writes Room.
 
 ## The trust boundary
 
