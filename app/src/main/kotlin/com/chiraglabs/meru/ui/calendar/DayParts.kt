@@ -203,17 +203,17 @@ private fun blockTop(timeline: Timeline, from: Int): Float = timeline.y(from) + 
 fun blockHeight(timeline: Timeline, from: Int, to: Int): Float = maxOf(timeline.minBlock, timeline.y(to) - timeline.y(from) - 2)
 
 /**
- * Where each block is drawn: at its time, or just below the one before when
- * two short blocks sit back to back (a block is never shorter than 36 dp).
+ * Where each block is drawn: at its time, or just below the one before when two
+ * short ones sit back to back (a block is never shorter than two lines of text).
+ * Blocks side by side don't push each other: only what shares their strip does.
  */
-fun blockTops(timeline: Timeline, blocks: List<DayBlock>, momentMinutes: List<Int> = emptyList()): Map<String, Float> {
-    var bottom = Float.NEGATIVE_INFINITY
-    val labels = momentMinutes.map { timeline.y(it) }
+fun blockTops(timeline: Timeline, blocks: List<DayBlock>, lanes: Map<String, Lane> = lanes(blocks)): Map<String, Float> {
+    val placed = ArrayList<Pair<Lane, Float>>()
     return blocks.sortedBy { it.from }.associate { b ->
-        var top = maxOf(blockTop(timeline, b.from), bottom + 2f)
-        // A moment's label (16 dp tall, centred on its time) stays readable above a block that starts on it.
-        labels.firstOrNull { y -> top > y - 10f && top < y + 10f }?.let { y -> top = y + 10f }
-        bottom = top + blockHeight(timeline, b.from, b.to)
+        val lane = lanes[b.key] ?: Lane(0, 1)
+        val above = placed.filter { (l, _) -> l.index * lane.of < (lane.index + 1) * l.of && lane.index * l.of < (l.index + 1) * lane.of }.maxOfOrNull { it.second }
+        val top = maxOf(blockTop(timeline, b.from), (above ?: Float.NEGATIVE_INFINITY) + 2f)
+        placed += lane to top + blockHeight(timeline, b.from, b.to)
         b.key to top
     }
 }
@@ -241,6 +241,7 @@ fun Block(timeline: Timeline, b: DayBlock, top: Float, onTap: () -> Unit, onStar
         BlockLook.OVERDUE -> "task, overdue"
         BlockLook.EXTRA -> "second session"
         BlockLook.PLANNED -> "planned"
+        BlockLook.EVENT -> "event"
     }
     val border = paint.border
     Row(

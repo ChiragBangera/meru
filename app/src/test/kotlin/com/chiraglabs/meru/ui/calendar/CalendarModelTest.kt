@@ -157,8 +157,9 @@ class CalendarModelTest {
         val timed = tuesday.items.mapNotNull { it.minute }
         assertEquals(timed.sorted(), timed)
         assertTrue(tuesday.items.any { it.title == "Groceries" && it.minute == null })
-        // The now line sits before the first thing at or after 7:00.
-        assertEquals(tuesday.items.indexOfFirst { it.minute != null && it.minute >= 7 * 60 }, tuesday.nowAt)
+        // Habits are dots, so the now line sits among the tasks: after Groceries, before Call mom.
+        assertEquals(listOf("Groceries", "Call mom"), tuesday.chips.map { it.title })
+        assertEquals(1, tuesday.nowAt)
         assertTrue(ui.columns[5].items.none { it.title == "Deep work" }) // Saturday
         assertTrue(ui.title.startsWith("5 – 11 October"))
         assertTrue(ui.kicker.contains("KEPT"))

@@ -162,6 +162,7 @@ private fun WeekChip(item: CalItem, is24: Boolean, onClick: () -> Unit) {
         ItemLook.TASK -> "task"
         ItemLook.TASK_DONE -> "task, done"
         ItemLook.OVERDUE -> "task, overdue"
+        ItemLook.EVENT -> "event"
     }
     val border = paint.border
     Column(

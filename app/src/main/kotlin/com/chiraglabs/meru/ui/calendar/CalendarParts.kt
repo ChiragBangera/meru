@@ -327,6 +327,7 @@ fun itemPaint(look: ItemLook, habit: HabitEntity?): ItemPaint {
         ItemLook.TASK -> ItemPaint(scheme.surface, scheme.outline, scheme.onSurface, scheme.onSurfaceVariant)
         ItemLook.TASK_DONE -> ItemPaint(scheme.surface, scheme.outline, Roles.ink3, Roles.ink3)
         ItemLook.OVERDUE -> ItemPaint(scheme.surface, scheme.outline, if (isDarkScheme) InkSaffron.DangerDark else InkSaffron.Danger, scheme.onSurfaceVariant)
+        ItemLook.EVENT -> ItemPaint(scheme.surfaceContainerHighest, null, scheme.onSurface, scheme.onSurfaceVariant)
     }
 }
 
@@ -338,6 +339,7 @@ fun BlockLook.item(): ItemLook = when (this) {
     BlockLook.TASK -> ItemLook.TASK
     BlockLook.TASK_DONE -> ItemLook.TASK_DONE
     BlockLook.OVERDUE -> ItemLook.OVERDUE
+    BlockLook.EVENT -> ItemLook.EVENT
 }
 
 /** The small mark before a name: a dot for a habit (filled when kept), a square for a task (filled when done, red when overdue). */
