@@ -31,42 +31,6 @@ interface LiveEvents {
     fun processed(total: Long) {}
 }
 
-/** Do not play setup instructions for a meal we just checked off without verifying it.
- * Only a lookup or action may establish the current state. Never change data here. */
-internal class MealReplyGuard {
-    @Volatile private var checked: String? = null
-    @Volatile private var verified = false
-    private var held = false
-    private var retried = false
-
-    fun nextTurn() {
-        verified = false
-        held = false
-        retried = false
-    }
-
-    fun result(name: String, result: JSONObject) {
-        if (result.has("error")) return
-        if (name == "find" || name == "get_today" || result.optBoolean("ok")) verified = true
-        if (Brain.changed(name, result)) checked = result.optString("checked_meal").ifBlank { null }
-    }
-
-    fun hold(words: String): Boolean {
-        val meal = checked ?: return false
-        if (!verified && !retried && Tools.requestedMealHabit(words) == meal) held = true
-        return held
-    }
-
-    fun retry(): Boolean {
-        if (!held || retried) return false
-        held = false
-        retried = true
-        return true
-    }
-
-    fun interrupted() { held = false }
-}
-
 /** Coordinates one conversation. Only the compatibility constructor selects Gemini. */
 class LiveSession internal constructor(
     options: SessionOptions,
@@ -123,32 +87,11 @@ class LiveSession internal constructor(
     val utterance: Int get() = words.utterance
     fun heard(): List<String> = words.heard()
 
-    @Volatile private var numbersSent = false
-    @Volatile private var languageSent = false
-    // Since the user last spoke: did any action change Meru, and was a correction already sent?
-    @Volatile private var wroteSinceUser = false
-    @Volatile private var claimSent = false
-    /** This turn asked a question of Meru (report, today, stats, web lookup): its answer is spoken. */
-    @Volatile private var queryAnswered = false
-    /** A tool needs an answer from the user, failed, or changed nothing worth relaying: speak. */
-    @Volatile private var needsSpeech = false
-    /** What the last change left in Meru, in its own words, and whether a question was asked since. */
-    @Volatile private var standing: String? = null
-    @Volatile private var asked = false
-    /** It has answered you at least once, so "thanks" is for that. */
-    @Volatile private var answered = false
-    @Volatile private var undid = false
-    /** The turn was closed locally after a silent save; a later empty model turn must not close it again. */
-    @Volatile private var silentFinished = false
+    private val results = TurnResults(this, words, events, talkBack, isWrite, claimCheck, latinOnly, numberCheck, provider::correct)
     /** A command's reply waiting to see whether a tool settles it; dropped if it was only chatter. */
     private val heldText = StringBuilder()
     private val heldAudio = ArrayList<ByteArray>()
     private var heldNewTurn = false
-    private val mealGuard = MealReplyGuard()
-    @Volatile private var mealAnswered = false
-    @Volatile private var mealPrompted = false
-    @Volatile private var toolInModelTurn = false
-    @Volatile private var pendingTools = 0
     // Turn bookkeeping for the latency numbers.
     @Volatile private var awaitingFirstAudio = true
     @Volatile private var turnEndedAt = 0L
@@ -161,44 +104,13 @@ class LiveSession internal constructor(
     @Volatile private var processed = 0L
     private val geminiText = StringBuilder()
 
-    /** The last thing it did was look something up for this request: the action it's for comes next. */
-    @Volatile private var lookingUp = false
-    /** Everything asked for so far is saved: nothing left to do or say. */
-    private val allSaved get() = wroteSinceUser && !lookingUp
-    /** Actions of this sentence that were refused. Once the same request works, there's nothing to say about it. */
-    private val failed = mutableListOf<Failed>()
-
-    private class Failed(val name: String, val args: JSONObject, val error: String) {
-        private fun JSONObject.target() = listOf("habit", "for", "task", "label", "title", "what").firstNotNullOfOrNull { k -> optString(k).trim().ifBlank { null } }
-
-        /** Another try at the same thing, perhaps with the tool the error named. Two things in one sentence are not. */
-        fun retriedBy(name: String, args: JSONObject): Boolean {
-            if (Regex("\\b${Regex.escape(name)}\\b").containsMatchIn(error)) return true
-            val a = this.args.target()
-            val b = args.target()
-            if (a != null && b != null) return a.equals(b, true)
-            val mine = plain(this.args.optString("said"))
-            val its = plain(args.optString("said"))
-            return name == this.name || mine.isNotEmpty() && its.isNotEmpty() && (mine in its || its in mine)
-        }
+    private fun newSentence(): Unit = results.newSentence {
+        heldText.setLength(0)
+        heldAudio.clear()
+        heldNewTurn = false
     }
-
-    private fun newSentence(): Unit = words.begin(wroteSinceUser, undid, ::resetTurnChecks)
-
-    /** What you're saying asks for nothing: "okay, thanks" after a save or an answer, or what was just saved, said again. */
-    fun needsNothing(): Boolean = !asked && (words.repeated || (standing != null || answered) && TalkBackRules.isNod(words.current))
-
-    /** "It was lunch", with lunch just saved: every word of it is already in what Meru answered. A new time or a "not" isn't. */
-    private fun confirms(): Boolean {
-        val (has, kept) = clocks(standing ?: return false)
-        val (said, times) = clocks(words.current)
-        val mine = plain(said).split(" ").filter { it.isNotEmpty() && it !in TalkBackRules.FILLER }
-        return !asked && mine.isNotEmpty() && plain(has).split(" ").containsAll(mine) &&
-            times.all { t -> kept.any { it.intersect(t).isNotEmpty() } }
-    }
-
-    /** The last change was taken back with a tap: saying it again asks for it again. */
-    fun undone() = synchronized(this) { words.undone(); standing = null; undid = true }
+    fun needsNothing() = results.needsNothing()
+    fun undone() = results.undone()
 
     fun start() {
         if (unavailable != null) events.ended("Provider does not support $unavailable")
@@ -229,24 +141,6 @@ class LiveSession internal constructor(
         val note = if (heard.isEmpty()) "[Note from the app, not spoken by the user: the user cut you off before hearing any of that reply. Treat it as unsaid.]"
             else "[Note from the app, not spoken by the user: the user cut you off. They only heard: \"$heard\". Everything after that was not heard. If they ask you to go on, continue right after that point.]"
         provider.correct(note, false)
-    }
-
-    private fun resetTurnChecks() {
-        wroteSinceUser = false
-        lookingUp = false
-        claimSent = false
-        languageSent = false
-        numbersSent = false
-        queryAnswered = false
-        needsSpeech = false
-        silentFinished = false
-        heldText.setLength(0)
-        heldAudio.clear()
-        heldNewTurn = false
-        mealGuard.nextTurn()
-        mealAnswered = false
-        mealPrompted = false
-        synchronized(failed) { failed.clear() }
     }
 
     /** Typed input (the evals): the same as speaking it, without the audio. */
@@ -304,8 +198,7 @@ class LiveSession internal constructor(
     }
 
     private fun actions(event: ProviderEvent.Actions) {
-        toolInModelTurn = true
-        val alone = synchronized(this) { ++pendingTools == 1 }
+        val alone = results.startBatch()
         // Decided here, in the order Google sent it: the end of this turn can overtake the thread below.
         val wordsDueAfter = synchronized(this) { words.actionRequested() }
         // Off the socket thread: a web search can take seconds, and audio must keep flowing.
@@ -315,60 +208,18 @@ class LiveSession internal constructor(
                 words.acted()
             }
             val responses = mutableListOf<ActionReply>()
-            val failedBefore = synchronized(failed) { failed.toList() }
-            var looked = false
+            val batch = results.Batch(alone)
             for (call in event.calls) {
                 val (name, args) = Brain.resolve(call.name, call.args)
                 val result = runCatching { runTool(name, args) }
                     .getOrElse { JSONObject().put("error", it.message ?: "failed") }
-                mealGuard.result(name, result)
-                if (name in QUERY_TOOLS) queryAnswered = true
-                // What you asked for is so, whether this call did it, an earlier one did, or you said no.
-                val settled = isWrite(name, result) || Brain.alreadyDone(name, result) ||
-                    name in Brain.WRITES && result.optBoolean("ok") && TalkBackRules.isRefusal(words.current)
-                if (settled) synchronized(failed) {
-                    // Only what the answer before this one refused can have been tried again.
-                    if (failed.removeAll { it in failedBefore && it.retriedBy(name, args) } && failed.isEmpty()) needsSpeech = false
-                }
-                if (result.has("error")) synchronized(failed) { failed += Failed(name, args, result.optString("error")) }
-                if (result.optBoolean("needs_answer") || result.optBoolean("needs_confirmation") || result.has("error") ||
-                    (result.optJSONArray("problems")?.length() ?: 0) > 0 ||
-                    (result.has("changed") && !result.optBoolean("changed") && result.optString("say").isNotBlank() && !settled && !wroteSinceUser)) {
-                    needsSpeech = true
-                }
-                if (settled) {
-                    wroteSinceUser = true
-                    standing = result.optString("say").ifBlank { null }
-                    asked = false
-                    undid = name == "undo"
-                }
-                if (name !in Brain.WRITES && name !in QUERY_TOOLS) looked = true
-                if (result.optString("resolved_as", name) == "log" &&
-                    (result.optBoolean("needs_answer") || result.optBoolean("ok"))) mealAnswered = true
+                batch.record(name, args, result)
                 words.result(result)
                 if (!stopped) events.tool(name, args, result)
                 logLong("tool $name $args -> $result")
                 responses += ActionReply(call, Brain.forModel(result))
             }
-            // Looked up here or in an answer still on its way back: what it was for comes next.
-            if (looked) lookingUp = true else if (alone) lookingUp = false
-            // Talk back off: a saved change needs no model audio. Close the turn as soon as the
-            // last save lands; Gemini may send no final turn at all when it has nothing to say.
-            var closeSilently = false
-            // A save with Talk back off needs no reply at all; anything else is said once Gemini has
-            // finished its sentence, not over it. This sits beside the answer, not inside it.
-            // Every answer that isn't silent gets a reply of its own, so only the last one may ask for it.
-            // One step, so of two that finish together exactly one is the last.
-            synchronized(this) {
-                val last = --pendingTools == 0
-                closeSilently = last && TalkBackRules.isSilent(talkBack, allSaved, queryAnswered, needsSpeech)
-                if (closeSilently) silentFinished = true
-                if (last && !closeSilently && responses.isNotEmpty()) {
-                    responses[responses.lastIndex] = responses.last().copy(whenIdle = true)
-                }
-                event.respond(responses)
-            }
-            if (closeSilently && !stopped) events.silentSaved()
+            if (batch.finish(event, responses) && !stopped) events.silentSaved()
         }.start()
     }
 
@@ -379,14 +230,7 @@ class LiveSession internal constructor(
                 events.you(it, fresh)
             }
         }
-        // A plain meal report must reach the log tool first: don't play chatter or guesses before it does.
-        val mealReportWaiting = !mealAnswered && !mealPrompted && Tools.isMealReport(words.current)
-        val withheld = sc.hasOutput &&
-            (mealGuard.hold(words.current) || mealReportWaiting)
-        // Talk back off (default): a saved change is not spoken; only answers, questions and clarifications are.
-        val silentNow = TalkBackRules.isSilent(talkBack, allSaved, queryAnswered, needsSpeech)
-        val dayGiven = !claimSent && !allSaved && !queryAnswered && !needsSpeech && TalkBackRules.namesADay(words.current)
-        val holdNow = dayGiven || TalkBackRules.holds(talkBack, allSaved, queryAnswered, needsSpeech, TalkBackRules.isCommand(words.current))
+        val (withheld, silentNow, dayGiven, holdNow) = results.policy(sc.hasOutput)
         if (silentNow) {
             heldText.setLength(0)
             heldAudio.clear()
@@ -444,15 +288,10 @@ class LiveSession internal constructor(
         }
         if (sc.complete) {
             var droppedReply = ""
-            // "Yes" or "thanks" after a save, the same thing again, or "never mind": there is nothing to do and nothing to say.
-            val nod = !talkBack && (needsNothing() || confirms())
-            val over = !talkBack && !wroteSinceUser && !needsSpeech && (nod || TalkBackRules.isRefusal(words.current))
-            val finalReply = !toolInModelTurn && synchronized(this) { pendingTools == 0 }
-            // You said what and which day: a question first is one too many. Asked again, it is asked out loud.
-            val needless = dayGiven && finalReply && heldText.contains('?')
+            val finish = results.finish(dayGiven, heldText.contains('?'))
             if (heldText.isNotEmpty() || heldAudio.isNotEmpty()) {
                 val held = heldText.toString().trim()
-                when (if (nod && over || needless) TalkBackRules.Held.DROP else if (talkBack) TalkBackRules.Held.SPEAK else TalkBackRules.held(held, talkBack, allSaved, queryAnswered, needsSpeech)) {
+                when (results.held(finish.drop, held)) {
                     TalkBackRules.Held.SILENT -> {
                         heldText.setLength(0)
                         heldAudio.clear()
@@ -471,93 +310,17 @@ class LiveSession internal constructor(
             processed += lastTotal
             TestLog.d("tokens: $lastUsage | session so far $processed")
             events.processed(processed)
-            toolInModelTurn = false
-            // A single spoken answer can span a tool boundary. Its second half may
-            // replay the unverified setup question even after a successful lookup.
-            if (sc.interrupted) mealGuard.interrupted()
-            if (finalReply && reply.isNotEmpty()) { answered = true; if (reply.contains('?')) asked = true }
-            if (finalReply && over && reply.isEmpty()) {
-                events.silentSaved()
-            } else if (needless) {
-                claimSent = true
-                TestLog.d("day check: \"$droppedReply\" was not played; a day is enough")
-                note(
-                    "[Note from the app, not spoken by the user: your question was not played. A day is enough. If they said what and " +
-                        "which day, save it now as they said it with the right tool, with no time: don't look it up. If they didn't, ask again.]",
-                    turnComplete = true,
-                )
-            } else if (finalReply && droppedReply.isNotEmpty() && claimSent) {
-                if (Claims.soundsSaved(droppedReply)) {
-                    TestLog.d("talk back check: still nothing done; saying so on screen")
-                    events.nothingDone()
-                } else events.idle("")
-            } else if (finalReply && droppedReply.isNotEmpty()) {
-                // Talk back kept an unrequested statement quiet: make sure the action really happened.
-                claimSent = true
-                TestLog.d("talk back check: \"$droppedReply\" was not played; asking it to act now")
-                events.claimCaught(droppedReply)
-                note(
-                    "[Note from the app, not spoken by the user: that reply was not played because ${if (wroteSinceUser) "what you looked up hasn't been used" else "nothing was saved in Meru"} " +
-                        "for this request. ${standing?.let { "Meru still has this from before: \"$it\" If they want that different, change it with its tool. " } ?: ""}" +
-                        "If the user asked for it, do it now with the right tool${TalkBackRules.rightTool(words.current)}. If no tool can do it, tell them plainly it wasn't done.]",
-                    turnComplete = true,
-                )
-            } else if (finalReply && mealGuard.retry()) {
-                mealPrompted = true
-                TestLog.d("meal check: withheld unverified setup reply")
-                note("[App: Your reply was not played. Verify the requested habit with find. If checked, say only that it is already done today. Do not create or change anything.]", turnComplete = true)
-            } else if (finalReply) {
-                val correction = if (claimCheck && !wroteSinceUser && !mealPrompted && !sc.interrupted)
-                    Tools.mealCorrection(words.current, reply, mealAnswered) else null
-                if (correction != null) {
-                    // At most one correction per utterance, even if the model repeats its question.
-                    mealPrompted = true
-                    TestLog.d("meal check: $correction")
-                    note("[Note from the app, not spoken by the user: $correction]", turnComplete = true)
-                } else if (latinOnly && !languageSent && OTHER_SCRIPT.containsMatchIn(reply)) {
-                    languageSent = true
-                    TestLog.d("language check: reply not in the user's language; asking it to say it again")
-                    note("[Note from the app, not spoken by the user: you replied in another language. The user doesn't speak it. Say that again in the user's language, the one in your instructions.]", turnComplete = true)
-                } else if (claimCheck && !wroteSinceUser && !claimSent && Claims.found(reply)) {
-                    // It said it changed something; nothing did. Make it fix that out loud.
-                    claimSent = true
-                    TestLog.d("claim check: \"$reply\" but nothing was saved; asking it to correct")
-                    events.claimCaught(reply)
-                    note(
-                        "[Note from the app, not spoken by the user: you said something was changed, but nothing was saved in Meru " +
-                            "for this request. If the user asked for it, do it now with the right tool. If no tool can do it, tell them plainly it wasn't done.]",
-                        turnComplete = true,
-                    )
-                } else if (numberCheck && !numbersSent && reply.isNotEmpty() && !reply.endsWith("?") &&
-                    Numbers.unbacked(reply, words.forNumbers()).isNotEmpty()) {
-                    // A number with no source: an estimate, a sum it did itself, or a slip. Make it say only Meru's.
-                    numbersSent = true
-                    val bad = Numbers.unbacked(reply, words.forNumbers())
-                    TestLog.d("number check: ${bad.joinToString()} in \"$reply\" has no source; asking it to correct")
-                    note(
-                        "[Note from the app, not spoken by the user: you said ${bad.joinToString(", ")}, which isn't in anything Meru gave you " +
-                            "or the user said. Correct it now, using only numbers and times from Meru's answers (ask report if you need one). " +
-                            "If Meru doesn't have it, say you don't know.]",
-                        turnComplete = true,
-                    )
-                } else {
-                    val silentNowDone = TalkBackRules.isSilent(talkBack, allSaved, queryAnswered, needsSpeech)
-                    if (!silentNowDone || !silentFinished) events.idle(reply)
-                }
-            }
+            results.complete(finish, sc.interrupted, reply, droppedReply)
             awaitingFirstAudio = true
             muteTurn = false
             // A tool call is part of the user's turn. Keep its last-word timestamp
             // until the audible response so latency includes the lookup and write.
-            if (finalReply) { turnEndedAt = SystemClock.elapsedRealtime(); words.finished() }
+            if (finish.finalReply) { turnEndedAt = SystemClock.elapsedRealtime(); words.finished() }
             words.nextInput()
             geminiNewTurn = true
             events.status("Listening")
         }
     }
-
-    /** Tools whose result answers a question from the user, so it must be heard. */
-    private val QUERY_TOOLS = setOf("report", "get_today", "get_stats", "web_search", "read_page")
 
     /** Play back a command's reply that was held until we knew it was a question or a problem. */
     private fun flushHeld() {
@@ -587,91 +350,5 @@ class LiveSession internal constructor(
                 if (!muteTurn) audio()?.play(pcm)
             }
         }
-    }
-
-    private companion object {
-        /** Scripts other than Latin letters: CJK, Japanese, Korean, Indian, Cyrillic, Arabic, Thai. */
-        val OTHER_SCRIPT = Regex("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}\\p{IsDevanagari}\\p{IsBengali}\\p{IsTamil}\\p{IsTelugu}\\p{IsKannada}\\p{IsCyrillic}\\p{IsArabic}\\p{IsThai}]")
-    }
-}
-
-private val CLOCK = Regex("""\b(\d{1,2})(?::(\d{2}))?(?:\s*([ap])\.?\s?m\b\.?)?""", RegexOption.IGNORE_CASE)
-
-/** The text without its times, and each time as minutes of the day. "1:00" with no am or pm can be either. */
-private fun clocks(text: String): Pair<String, List<Set<Int>>> {
-    val times = mutableListOf<Set<Int>>()
-    val rest = CLOCK.replace(text) { m ->
-        val (h, min, half) = m.destructured
-        if (min.isEmpty() && half.isEmpty()) return@replace m.value
-        val hour = h.toInt()
-        val hours = when {
-            half.equals("a", true) -> setOf(hour % 12)
-            half.equals("p", true) -> setOf(hour % 12 + 12)
-            hour in 1..12 -> setOf(hour % 12, hour % 12 + 12)
-            else -> setOf(hour)
-        }
-        times += hours.map { it * 60 + (min.toIntOrNull() ?: 0) }.toSet()
-        " "
-    }
-    return rest to times
-}
-
-/** Only the words: "Lunch, at 1:00." and "lunch at 1:00" are the same sentence. */
-
-
-/** When talk back is off (the default), decide what is heard and what is saved quietly. */
-internal object TalkBackRules {
-    enum class Held { SILENT, SPEAK, DROP }
-
-    private val QUESTION_START = Regex("""^(what|when|where|who|which|why|how|do|does|did|is|are|was|were|can|could|will|would|should|have|has|tell me|show me|give me|find|look up|look for|search|list)\b""")
-    private val FAILURE_WORDS = Regex("""\b(can't|cannot|couldn't|unable|failed|fail|not found|no such|don't have|do not have|doesn't have|isn't|wasn't|didn't|error|sorry)\b""")
-
-    /** A request, not a question: "add water", "pause Run", "I had lunch", "Yes". */
-    fun isCommand(text: String): Boolean {
-        val t = text.trim().lowercase()
-        if (t.isEmpty() || t.endsWith("?") || t.endsWith("？")) return false
-        return !QUESTION_START.containsMatchIn(t)
-    }
-
-    private val REFUSAL = Regex("""^(no|nope|nah|no thanks|no thank you|cancel|cancel that|never mind|nevermind|forget it|leave it)$""")
-
-    private const val NOD = "(yes|yeah|yep|yup|ok|okay|all right|alright|right|that's right|correct|sure|good|great|perfect|nice|cool|thanks|thank you|thanks a lot)"
-    private val NODS = Regex("^$NOD([,.! ]+($NOD|meru|please))*$")
-
-    /** Words that ask for nothing by themselves. */
-    val FILLER = setOf("it", "that", "this", "was", "is", "s", "the", "a", "an", "i", "had", "have", "my", "for", "at", "and", "so", "yes", "yeah", "yep", "ok", "okay", "right")
-
-    private val LOG_ONLY = Regex("""\b(just|only) (log|record|save)\b""")
-
-    /** For the few words whose action is easily missed: which one it is. */
-    fun rightTool(words: String) = if (LOG_ONLY.containsMatchIn(words.lowercase())) ": log with kind reply and choice log" else ""
-
-    private val ADD = Regex("""\b(add|put|create|schedule|book|set up|plan|remind)\b""")
-    private val DAY = Regex("""\b(today|tonight|tomorrow|(mon|tues|wednes|thurs|fri|satur|sun)day|\d{1,2}(st|nd|rd|th))\b""")
-
-    /** "Add a match on Saturday": what and when are both said, so there is nothing to ask first. */
-    fun namesADay(words: String) = isCommand(words) && words.lowercase().let { ADD.containsMatchIn(it) && DAY.containsMatchIn(it) }
-
-    /** "Yes", "okay, thanks": an answer to a question, or nothing at all if none was asked. */
-    fun isNod(text: String): Boolean = NODS.matches(text.trim().trimEnd('.', '!', ',').lowercase())
-
-    /** "No", "never mind": nothing happens, and that is what they asked for. */
-    fun isRefusal(text: String): Boolean = REFUSAL.matches(text.trim().trimEnd('.', '!', ',').lowercase())
-
-    /** A clarification or an error the user must hear. */
-    fun looksLikeFailure(text: String): Boolean = FAILURE_WORDS.containsMatchIn(text.lowercase())
-
-    /** A real change, no talk back and no question to answer: save silently. */
-    fun isSilent(talkBack: Boolean, wrote: Boolean, queried: Boolean, needsSpeech: Boolean): Boolean =
-        !talkBack && wrote && !queried && !needsSpeech
-
-    /** Hold a command's reply while a tool decides whether it was a save, a question or just chatter. */
-    fun holds(talkBack: Boolean, wrote: Boolean, queried: Boolean, needsSpeech: Boolean, command: Boolean): Boolean =
-        !talkBack && !wrote && !queried && !needsSpeech && command
-
-    fun held(text: String, talkBack: Boolean, wrote: Boolean, queried: Boolean, needsSpeech: Boolean): Held = when {
-        isSilent(talkBack, wrote, queried, needsSpeech) -> Held.SILENT
-        queried || needsSpeech || text.contains('?') || text.contains('？') || looksLikeFailure(text) -> Held.SPEAK
-        else -> Held.DROP
     }
 }
