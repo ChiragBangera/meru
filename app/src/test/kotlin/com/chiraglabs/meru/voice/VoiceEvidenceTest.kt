@@ -24,7 +24,7 @@ class VoiceEvidenceTest {
     private val zone = ZoneId.of("Asia/Kolkata")
     private val now = LocalDateTime.of(2026, 12, 15, 17, 30).atZone(zone).toInstant().toEpochMilli()
 
-    private fun attempt(words: List<String>, proposed: String, target: Int? = null, direct: Boolean = false): List<String> {
+    private fun attempt(words: List<String>, proposed: String, target: Int? = null, direct: Boolean = false, title: String = "Cycling"): List<String> {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java)
             .allowMainThreadQueries().build()
         return try {
@@ -39,7 +39,7 @@ class VoiceEvidenceTest {
                 }
             }
             val tools = Tools(port, null, heard = { words }, turn = { 1 }, clock = { now })
-            val args = JSONObject().put("title", "Cycling").put("said", proposed)
+            val args = JSONObject().put("title", title).put("said", proposed)
                 .put("kind", if (target == null) "check" else "minutes")
             if (target != null) args.put("target", target)
             if (direct) port.call("add_habit", args, words) else tools.run("add_habit", args)
@@ -77,10 +77,24 @@ class VoiceEvidenceTest {
         assertEquals(requests.map { listOf("Cycling") }, requests.map { attempt(listOf(it), it) })
     }
 
+    @Test fun refusalInsideANameOrReminderPreferenceIsNotARefusalToCreate() {
+        val requests = mapOf(
+            "Create a habit called No Sugar" to "No Sugar",
+            "Create a habit called Stop Smoking" to "Stop Smoking",
+            "Create a Cycling habit but don’t remind me" to "Cycling",
+        )
+        val saved = requests.map { (words, title) -> attempt(listOf(words), words, title = title) }
+        assertEquals(requests.values.map { listOf(it) }, saved)
+        for ((words, title) in requests) {
+            assertEquals(emptyList<String>(), attempt(listOf("Don't $words"), words, title = title))
+        }
+    }
+
     @Test fun nonRequestsAndRefusalsDoNotBecomeRequests() {
         val proposal = "Create a new habit called Cycling"
         for (words in listOf("I don't want a new habit called Cycling", "No, add nothing",
                 "Don't create a Cycling habit with no reminder", "Turn on the timer",
+                "Don't remind me to create a Cycling habit", "Do not remind me to start Cycling",
                 "I already have a Cycling habit", "I want to know about my Cycling habit")) {
             assertEquals(words, emptyList<String>(), attempt(listOf(words), proposal))
         }

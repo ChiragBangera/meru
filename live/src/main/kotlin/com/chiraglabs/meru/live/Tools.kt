@@ -29,7 +29,8 @@ class Tools(
     private val real = meru !== desk
     private val eventDesk = desk?.eventDesk ?: StagedEvents()
     // Preserve the question across lookups. Meru still checks expiry, eligibility and identity.
-    private var awaitingLogAnswer = false
+    private enum class LogQuestion { REPORT, CREATION }
+    private var logQuestion: LogQuestion? = null
     /** The last change was a report: a short "just log it" is about that one, not another meal. */
     private var justLogged = false
     /** The app asked when to remind about an untimed event: the user's short reply is its answer. */
@@ -61,7 +62,12 @@ class Tools(
         }
         if (name in Brain.WRITES) {
             val action = result.optString("resolved_as", name)
-            awaitingLogAnswer = action in setOf("log", "check_habit", "add_habit") && result.optBoolean("needs_answer")
+            logQuestion = when {
+                !result.optBoolean("needs_answer") || action !in setOf("log", "check_habit", "add_habit") -> null
+                action == "add_habit" || logQuestion == LogQuestion.CREATION ||
+                    HabitCreation.mentionsCreation(heard().lastOrNull().orEmpty().lowercase()) -> LogQuestion.CREATION
+                else -> LogQuestion.REPORT
+            }
             justLogged = action == "log" && result.optBoolean("ok")
             awaitingEventAnswer = name == "add_events" && result.optBoolean("needs_answer")
         }
@@ -76,7 +82,7 @@ class Tools(
             // A plain meal report goes to the day log, even if the model
             // guessed a habit id or tried to create it. Never infer this from tool arguments.
             val meal = MEAL_REPORT.matchEntire(words)?.groupValues?.get(1)
-            val aboutLog = awaitingLogAnswer || justLogged && name == "log"
+            val aboutLog = logQuestion != null || justLogged && name == "log"
             val normalized = when {
                 meal != null -> JSONObject().put("kind", "meal").put("label", meal)
                 aboutLog && EXISTING_CHECK.matches(words) ->
@@ -105,6 +111,11 @@ class Tools(
             }
             if (name != "log" && Regex("""^no[,\s]+(?:just|only) (?:log|save|record)\b""").containsMatchIn(words)) {
                 return route("log", JSONObject().put("kind", "reply").put("choice", "log").put("said", words)).put("resolved_as", "log")
+            }
+            // Rejecting a mistaken add_habit here would leave Meru's original question open.
+            if (logQuestion == LogQuestion.CREATION && name == "add_habit" && HabitCreation.refused(words)) {
+                return dispatch("log", JSONObject().put("kind", "reply").put("choice", "cancel"))
+                    .put("resolved_as", "log")
             }
         }
         // "Create a habit called Journaling" means a separate habit even if Journal is a step of another.
@@ -173,7 +184,7 @@ class Tools(
 
     /** A tap is its own request. Never interpret the previous utterance as the tap. */
     internal fun undoFromReceipt(): JSONObject {
-        awaitingLogAnswer = false
+        logQuestion = null
         return history.undo()
     }
 

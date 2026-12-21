@@ -71,7 +71,7 @@ internal class LiveLog(
         val text = tidy(words)
         if (text.isBlank()) return null
         val target = LogTopic.fromTitle(a.optString("title"))
-        if (target != null && (NEGATIVE.containsMatchIn(text) || LOG_ONLY.containsMatchIn(text))) {
+        if (target != null && (negative(text) || LOG_ONLY.containsMatchIn(text))) {
             return run(JSONObject().put("kind", "reply"), words)
         }
         this.words = text
@@ -95,8 +95,11 @@ internal class LiveLog(
             direct = true, logOnly = false, repeats = false, correcting = false, reset = false)
     }
 
-    private fun converting(text: String) = CREATE.containsMatchIn(text) && HABIT.containsMatchIn(text) &&
-        !NEGATIVE.containsMatchIn(text) && !HabitCreation.refused(text) && !QUESTION.containsMatchIn(text)
+    private fun negative(text: String) =
+        NEGATIVE.containsMatchIn(if (HabitCreation.mentionsCreation(text)) HabitCreation.withoutReminderOption(text) else text)
+
+    private fun converting(text: String) = HabitCreation.mentionsCreation(text) &&
+        !negative(text) && !HabitCreation.refused(text) && !QUESTION.containsMatchIn(text)
 
     private fun conversionTopic(text: String): LogTopic? {
         val names = TOPIC.findAll(text).mapNotNull { LogTopic.fromTitle(it.value.removeSuffix("s")) }.distinct().toList()
@@ -222,14 +225,14 @@ internal class LiveLog(
         val logOnly = LOG_ONLY.containsMatchIn(text)
         val reset = RESET.containsMatchIn(text)
         // "I had lunch but haven't done my walk" is still lunch: only a no about the meal itself counts.
-        val refused = NEGATIVE.containsMatchIn(named?.let { m -> text.split(CLAUSE).firstOrNull { m in it } } ?: text) && !logOnly && !reset
+        val refused = negative(named?.let { m -> text.split(CLAUSE).firstOrNull { m in it } } ?: text) && !logOnly && !reset
         if (CANCEL.matches(text) || choice == "cancel" || refused) return cancel()
         if (NOT_AN_EVENT.containsMatchIn(text)) return ask("Are you reporting something you already did?")
         if (QUESTION.containsMatchIn(text)) return error("That sounds like a question. Use report to look it up.")
 
         val q = pending?.takeIf { recent(it.entry) }
         val selecting = selection?.takeIf { recent(it.change) }
-        if (q?.createOpen == true || selecting?.conversion != null || converting(text)) {
+        if (q?.createOpen == true || selecting?.conversion != null || HabitCreation.mentionsCreation(text)) {
             if (!hasTranscript) return error("Confirm the habit name first.")
             if (HabitCreation.refused(text)) return cancel()
         }
@@ -239,7 +242,7 @@ internal class LiveLog(
             repeated(a, kind, clock, text)?.let { return it }
         }
         if (q?.createOpen == true && (kind == "reply" || YES.containsMatchIn(text))) {
-            if (YES.containsMatchIn(text) || CREATE.containsMatchIn(text)) return finishConversion(q.entry.topic, null)
+            if (YES.containsMatchIn(text) || HabitCreation.hasCreationWord(text)) return finishConversion(q.entry.topic, null)
             return ask("Create a daily ${q.entry.topic.title} habit and leave today open?")
         }
         if (converting(text) && DONE.containsMatchIn(text)) {
@@ -604,7 +607,6 @@ internal class LiveLog(
             ?.takeIf { it in MEALS || it == "wake" || it == "snack" }
         private val TOPIC = Regex("""\b(breakfast|lunch|dinner|snack|drink|wake|sleep|meal)s?\b""")
         private val REFERENCE = Regex("""\b(it|this|that|those|them)\b""")
-        private val HABIT = Regex("""\bhabit\b""")
         private val NOT_AN_EVENT = Regex("""\b(i always (have|eat|take)|i will|i'll|going to|planning to|i plan to)\b""")
         private val QUESTION = Regex("""^(check (if|whether)|did i|have i|when|what|where|how|is my|was my|do i|has my)\b""")
         private val INCOMPLETE = Regex("""(?:i (?:had|ate|drank|am having)|i'm having|had|ate|drank)(?: a| some| my)?""")
@@ -613,7 +615,6 @@ internal class LiveLog(
         private val DONE = Regex("""\b(done|check(?:ed)? off|check|tick|mark|completed)\b""")
         private val AFFIRMATION = Regex("""(?:yes|yep|yeah|okay|ok|sure|please do|do it|go ahead)(?: please)?""")
         private val YES = Regex("""^(yes|yep|yeah|okay|ok|sure|please do|do it|go ahead)\b""")
-        private val CREATE = Regex("""\b(create|add|make|new|turn|convert)\b""")
         private val CANCEL = Regex("""(?:no|nope|cancel|never mind|nevermind|don'?t|forget it|stop)(?: thanks)?""")
         private val RESET = Regex("""\b(ask (?:me )?(?:again|first|every time|before)|forget (?:my |the )?preference|stop automatically)\b""")
         private val NEGATIVE = Regex("""\b(didn'?t|did not|haven'?t|have not|not done|skip(?:ped)?|don'?t|do not)\b""")
