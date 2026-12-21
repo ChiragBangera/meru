@@ -102,7 +102,7 @@ fun WeekView(
             }
             ui.bars.forEach { b ->
                 LongBar(
-                    b, 10.5f, 9.dp, 7.dp, 6.dp,
+                    b, 10.5f, 9.dp, 7.dp, if (b.from == b.to) 4.dp else 6.dp,
                     Modifier.offset(x = column * b.from + 2.dp, y = head + dots + barStep * b.row).width(column * (b.to - b.from + 1) - 4.dp).height(22.dp * scale),
                 ) { onOpenEvent(b.event, ui.columns[b.from].day) }
             }
@@ -129,8 +129,9 @@ fun LongBar(b: EventBar, fontSize: Float, mark: Dp, radius: Dp, side: Dp, modifi
     ) {
         EventMark(b.event.source.color, mark)
         Text(
-            b.event.title, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, color = paint.ink,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = fontSize.sp, lineHeight = (fontSize * 1.3f).sp, fontWeight = FontWeight.ExtraBold),
+            // One column is too narrow for "…": the letters it would cost say more.
+            b.event.title, maxLines = 1, softWrap = false, overflow = if (b.from == b.to) TextOverflow.Clip else TextOverflow.Ellipsis, color = paint.ink,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = fontSize.sp, lineHeight = (fontSize * 1.3f).sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.sp),
         )
     }
 }
@@ -269,6 +270,7 @@ private fun WeekChip(item: CalItem, is24: Boolean, onClick: () -> Unit) {
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = 10.sp,
                 lineHeight = 12.sp,
+                letterSpacing = 0.sp,
                 fontWeight = FontWeight.ExtraBold,
                 hyphens = androidx.compose.ui.text.style.Hyphens.Auto,
                 lineBreak = androidx.compose.ui.text.style.LineBreak.Paragraph,

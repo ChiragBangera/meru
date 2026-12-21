@@ -255,7 +255,7 @@ fun SettingsScreen(
         // ── CALENDAR ── (board SettingsRow)
         val google = remember { (context.applicationContext as com.chiraglabs.meru.MeruApp).googleCalendar }
         val chosen by google.choices.state.collectAsStateWithLifecycle()
-        val connect = com.chiraglabs.meru.ui.calendar.rememberCalendarConnect(google)
+        val connect = com.chiraglabs.meru.ui.calendar.rememberCalendarConnect(google, changed = true)
         SectionLabel("Calendar")
         AppPanel {
             AppRow(

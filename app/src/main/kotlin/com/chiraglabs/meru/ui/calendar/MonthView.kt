@@ -199,7 +199,7 @@ private fun MonthChip(item: CalItem) {
         ItemMark(item.look, null, paint, size = if (item.event != null) 7.dp else 6.dp, event = item.event)
         Text(
             item.title,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp, fontWeight = FontWeight.ExtraBold),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.sp),
             color = paint.ink,
             maxLines = 1,
             softWrap = false,

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -153,9 +154,9 @@ fun AllDayCard(rows: List<AllDayRow>, onOpen: (AllDayRow) -> Unit) {
                 ) {
                     ItemMark(r.look, r.habit, paint, event = r.event)
                     Spacer(Modifier.width(10.dp))
-                    Text(r.title, style = titleStyle.copy(fontSize = 14.sp), color = paint.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text(r.title, style = titleStyle.copy(fontSize = 14.sp), color = paint.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
-                    Text(r.meta, style = MonoMeta, color = paint.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+                    Text(r.meta, style = MonoMeta, color = paint.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))
                     r.progress?.let { p ->
                         val hue = paint.ink
                         val track = paint.ink.copy(alpha = 0.18f)
@@ -324,9 +325,9 @@ fun Block(timeline: Timeline, b: DayBlock, top: Float, lane: Lane, onTap: () -> 
         val titleInk = if (ghost != null) Roles.ink3 else paint.ink
         val metaInk = if (ghost != null) Roles.ink3 else paint.ink2
         if (compact) {
-            // One line: the name, then its time.
+            // One line: the name, then its time in the room that's left.
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                Text(b.title, style = titleStyle, color = titleInk, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(b.title, style = titleStyle, color = titleInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // Beside another there's room for the name only; where it sits says when.
                 if (alone) {
                     Spacer(Modifier.width(8.dp))
@@ -373,7 +374,7 @@ fun GhostBlock(timeline: Timeline, b: DayBlock, meta: String, lane: Lane, top: F
         val ring = if (isDarkScheme) Color(0xFF4E4840) else Color(0xFFCFC9BD)
         Box(Modifier.size(14.dp).drawBehind { drawCircle(ring, size.minDimension / 2f - 1.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx())) })
         if (blockHeight(timeline, b.from, b.to) < 34f * maxOf(1f, LocalDensity.current.fontScale)) {
-            Text(b.title, style = titleStyle, color = ink3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Text(b.title, style = titleStyle, color = ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(meta, style = MonoMeta, color = ink3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         } else {
             Column(Modifier.weight(1f)) {

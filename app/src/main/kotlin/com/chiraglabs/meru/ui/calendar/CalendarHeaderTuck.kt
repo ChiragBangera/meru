@@ -7,6 +7,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -88,7 +90,8 @@ fun TuckingPage(scroll: ScrollState, top: @Composable () -> Unit, bar: @Composab
 fun SmallTop(title: String, words: String, previous: String, next: String, onPrevious: () -> Unit, onNext: () -> Unit, onTop: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().background(scheme.background).heightIn(min = BAR).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        // A tap between its buttons stays on the bar, not on the hour under it.
+        Row(Modifier.fillMaxWidth().background(scheme.background).pointerInput(Unit) { detectTapGestures {} }.heightIn(min = BAR).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(
                 Modifier.weight(1f).heightIn(min = BAR).clickable(role = Role.Button, onClickLabel = "Show the top of Calendar", onClick = onTop).padding(start = 20.dp, end = 8.dp),
                 verticalArrangement = Arrangement.Center,

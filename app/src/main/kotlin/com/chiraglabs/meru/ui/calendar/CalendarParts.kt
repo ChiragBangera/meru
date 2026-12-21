@@ -116,64 +116,64 @@ fun CalendarHeader(
     onOpenSettings: (() -> Unit)? = null,
 ) {
     val ink = MaterialTheme.colorScheme.onSurface
-        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Calendar",
+                style = MaterialTheme.typography.displayLarge.copy(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold),
+                color = ink,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            val pillShape = RoundedCornerShape(18.dp)
+            Box(
+                Modifier
+                    .heightIn(min = 44.dp)
+                    .clickable(role = Role.Button, onClick = onPill),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
-                    "Calendar",
-                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold),
+                    pill,
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
                     color = ink,
-                    modifier = Modifier.weight(1f).semantics { heading() },
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(pillShape)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, pillShape)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                 )
-                val pillShape = RoundedCornerShape(18.dp)
-                Box(
-                    Modifier
-                        .heightIn(min = 44.dp)
-                        .clickable(role = Role.Button, onClick = onPill),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        pill,
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                        color = ink,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .clip(pillShape)
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, pillShape)
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                    )
-                }
-                LiveButton()
-                if (onOpenSettings != null) {
-                    // A 44 dp target pulled onto the gutter, where the other tabs keep theirs.
-                    Box(Modifier.offset(x = 10.dp)) {
-                        com.chiraglabs.meru.ui.components.HeaderTool(com.chiraglabs.meru.ui.navigation.MeruNavIcons.SettingsOutlined, "Settings", onOpenSettings)
-                    }
-                }
             }
-            Spacer(Modifier.height(12.dp))
-            switch()
-            Spacer(Modifier.height(14.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    androidx.compose.foundation.text.BasicText(
-                        title,
-                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.ExtraBold, color = ink),
-                        maxLines = 1,
-                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 20.sp),
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    androidx.compose.foundation.text.BasicText(
-                        kicker,
-                        style = MeruMono.kicker.copy(fontSize = 11.sp, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant),
-                        maxLines = 1,
-                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp),
-                    )
+            LiveButton()
+            if (onOpenSettings != null) {
+                // A 44 dp target pulled onto the gutter, where the other tabs keep theirs.
+                Box(Modifier.offset(x = 10.dp)) {
+                    com.chiraglabs.meru.ui.components.HeaderTool(com.chiraglabs.meru.ui.navigation.MeruNavIcons.SettingsOutlined, "Settings", onOpenSettings)
                 }
-                Spacer(Modifier.width(8.dp))
-                NavPair(previous, next, onPrevious, onNext)
             }
         }
+        Spacer(Modifier.height(12.dp))
+        switch()
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                androidx.compose.foundation.text.BasicText(
+                    title,
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.ExtraBold, color = ink),
+                    maxLines = 1,
+                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 20.sp),
+                )
+                Spacer(Modifier.height(2.dp))
+                androidx.compose.foundation.text.BasicText(
+                    kicker,
+                    style = MeruMono.kicker.copy(fontSize = 11.sp, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant),
+                    maxLines = 1,
+                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            NavPair(previous, next, onPrevious, onNext)
+        }
+    }
 }
 
 /** Colours for arcs, rails and folds, light and dark. */

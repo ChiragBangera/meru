@@ -58,6 +58,16 @@ class CalendarEventsTest {
         assertEquals(listOf(1, 1, 0), weekUi(read).columns.drop(1).take(3).map { it.chips.size })
     }
 
+    @Test fun clocksChangingKeepsEventsAtTheTimeOnTheClock() {
+        // New York: 2 am becomes 3 am on 14 March 2027, and 1 to 2 am happens twice on 1 November 2026.
+        val spring = dayUi(google(event(1, "Run", "2027-03-14T09:00", "2027-03-14T10:00")), "2027-03-14").blocks.single()
+        assertEquals(9 * 60 to 10 * 60, spring.from to spring.to)
+        val begin = at("2026-11-01T01:30")
+        val twice = dayUi(google(CalEvent(2, begin, begin + 45 * 60_000, false, "Backup", "", null, false, work, false)), "2026-11-01").blocks.single()
+        assertEquals(90, twice.from)
+        assertTrue("never ends before it starts", twice.to >= twice.from)
+    }
+
     @Test fun anAllDayEventIsARowOnEveryDayItCovers() {
         val read = google(allDay(1, "Winter holidays", "2026-12-21", "2027-01-04"))
         val row = dayUi(read).allDay.single()

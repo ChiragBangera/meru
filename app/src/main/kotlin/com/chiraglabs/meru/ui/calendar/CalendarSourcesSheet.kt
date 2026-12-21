@@ -90,17 +90,19 @@ fun rememberEvents(google: GoogleCalendar, from: Long, until: Long, retry: Int =
 /**
  * Turning calendars on, from the offer, a notice or Settings: Android's permission, then the
  * chooser, or what to do when there's no Google account. Returns the call that starts it.
+ * Calendars already chosen come straight back, unless this is where they're [changed].
  */
 @Composable
-fun rememberCalendarConnect(google: GoogleCalendar): () -> Unit {
+fun rememberCalendarConnect(google: GoogleCalendar, changed: Boolean = false): () -> Unit {
     val context = LocalContext.current
+    val chosen by google.choices.state.collectAsStateWithLifecycle()
     var open by rememberSaveable { mutableStateOf(false) }
     var visit by remember { mutableIntStateOf(0) }
     var askedAt by remember { mutableLongStateOf(0L) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { visit++ }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
         when {
-            yes -> open = true
+            yes -> open = changed || chosen.calendars.isEmpty()
             // Refused before, Android answers at once without asking: only its own page for Meru can turn it on.
             SystemClock.elapsedRealtime() - askedAt < 400 -> context.startActivity(
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
@@ -114,10 +116,11 @@ fun rememberCalendarConnect(google: GoogleCalendar): () -> Unit {
             found == null -> Unit
             found.isEmpty() -> NoAccountSheet(
                 onSettings = { runCatching { context.startActivity(Intent(Settings.ACTION_SYNC_SETTINGS)) } },
-                onNotNow = { google.choices.closeOffer(); open = false },
+                // Calendars chosen before are gone with their account: stop asking after them too.
+                onNotNow = { google.choices.save(emptyList()); open = false },
                 onDismiss = { open = false },
             )
-            else -> ChooseSheet(found, google.choices.state.value.calendars, onSave = { google.choices.save(it); open = false }, onDismiss = { open = false })
+            else -> ChooseSheet(found, chosen.calendars, onSave = { google.choices.save(it); open = false }, onDismiss = { open = false })
         }
     }
     return {

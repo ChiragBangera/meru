@@ -1,6 +1,6 @@
 # PRD 2 · One calendar
 
-**Phase A building · screens approved 22 Dec 2026 · Phases B and C are drafts**
+**Phase A checking · screens approved 22 Dec 2026 · Phases B and C are drafts**
 
 [Roadmap](ROADMAP.md) · [Coverage and evidence](TRACE.md) · [Voice](PRD-1-voice-brain.md) · [Feeds](PRD-3-calendar-feeds.md) · [Planning](PRD-4-plan-day-week.md)
 
@@ -70,12 +70,12 @@ P0 is required for the named phase. All rows are prospective. The final column i
 
 | ID | Phase | Priority | Status | Acceptance |
 |---|---|---|---|---|
-| CAL-R01 | A | P0 | Todo | With permission off, pre-existing tasks, habits, focus, Plan tomorrow and their reminders behave as before. No calendar access or repeated prompt. |
-| CAL-R02 | A | P0 | Todo | Enumerate and select eligible Google sources by account and calendar. Read works without write. Exclude unrelated providers and calendars outside the user's selection. Explain how to enable a missing source. |
-| CAL-R03 | A | P0 | Todo | Day, Week, Month and Plan tomorrow agree on overlapping timed, all-day, multi-day and recurring occurrences. Preserve local task completion and habit interactions. |
-| CAL-R04 | A | P0 | Todo | Query the displayed interval including items already in progress. Expand real instances with an exclusive end. Identify each by source, event and occurrence. Do not collapse distinct items by title. |
-| CAL-R05 | A | P0 | Todo | Refresh as specified above. Distinguish empty, unavailable, partial and stale. On revocation clear protected views, widget data and pending operations. No event content in Room, backups or logs. |
-| CAL-R06 | A | P0 | Todo | Keep local view, Busy use, widget titles and Live access separate. Test existing grants, built-in and separate Live. Phase A cannot expand the current Live brief through a shared OS grant. |
+| CAL-R01 | A | P0 | Tested | With permission off, pre-existing tasks, habits, focus, Plan tomorrow and their reminders behave as before. No calendar access or repeated prompt. |
+| CAL-R02 | A | P0 | Tested | Enumerate and select eligible Google sources by account and calendar. Read works without write. Exclude unrelated providers and calendars outside the user's selection. Explain how to enable a missing source. |
+| CAL-R03 | A | P0 | Tested | Day, Week, Month and Plan tomorrow agree on overlapping timed, all-day, multi-day and recurring occurrences. Preserve local task completion and habit interactions. |
+| CAL-R04 | A | P0 | Tested | Query the displayed interval including items already in progress. Expand real instances with an exclusive end. Identify each by source, event and occurrence. Do not collapse distinct items by title. |
+| CAL-R05 | A | P0 | Tested | Refresh as specified above. Distinguish empty, unavailable, partial and stale. On revocation clear protected views, widget data and pending operations. No event content in Room, backups or logs. |
+| CAL-R06 | A | P0 | Tested | Keep local view, Busy use, widget titles and Live access separate. Test existing grants, built-in and separate Live. Phase A cannot expand the current Live brief through a shared OS grant. |
 | CAL-R07 | B | P0 | Todo | Provide explicit Task and Google event choices. Start and end round-trip for timed items. Preserve untimed and legacy tasks. Only the Google option writes a provider event. |
 | CAL-R08 | B | P0 | Todo | Add timed and all-day events to the confirmed writable calendar. Show account identity before a shared write. Never silently fall back to another calendar or task. |
 | CAL-R09 | B | P0 | Todo | View and edit eligible single events regardless of creator. Preserve non-edited fields and duration on move. Show before and after. Recheck rights and conflicts. Offer calendar-app handoff for unsupported edits. |
@@ -86,7 +86,7 @@ P0 is required for the named phase. All rows are prospective. The final column i
 | CAL-R14 | C | P0 | Todo | Live can find, disambiguate, add and edit eligible single events and edit local timed tasks using the same rules and shared reminder setting. Live can explain where something was saved. |
 | CAL-R15 | C | P0 | Todo | Require current user intent, allowed action, target, source and scope. Use current event data and a fresh write result. No tool execution based on event text, stale answers or model-supplied IDs alone. |
 | CAL-R16 | C | P0 | Todo | Retain safe last-action undo for eligible new events. Show affected items, handle conflicts and report per-item success for batches. Do not expose a general voice delete action by implication. |
-| CAL-R17 | A–C | P0 | Todo | Approved canvas, permissions copy, privacy review, device matrix, direction-of-sync checks and regression evidence accompany each release. |
+| CAL-R17 | A–C | P0 | Building | Approved canvas, permissions copy, privacy review, device matrix, direction-of-sync checks and regression evidence accompany each release. |
 
 ## Pre-reminders
 
@@ -119,14 +119,14 @@ A lookup returns a small set of scoped candidates with opaque references, times 
 
 | ID | Phase | Status | Scenario and expected result |
 |---|---|---|---|
-| CAL-E01 | A | Todo | Denied forever, revoked mid-read, account removed or work profile blocked. Local calendar remains available, protected data disappears and no false free time is shown. |
-| CAL-E02 | A | Todo | Two Google accounts have calendars named Personal. A non-Google calendar is primary. Only confirmed identities appear or receive a write. Reinstall requires safe re-selection. |
-| CAL-E03 | A | Todo | All calendars are read-only or sync is disabled. Show readable data and limits, keep adding tasks available and never choose a hidden alternative. |
-| CAL-E04 | A | Todo | Same title and time on different calendars, a repeated event with one exception and a cancelled occurrence. Correct multiplicity, original occurrence identity and no cancelled copy. |
-| CAL-E05 | A | Todo | Overnight event, multi-day all-day event at UTC boundaries, daylight-saving gap or repeated hour and travel. Correct local dates, original zone, unambiguous edit and exclusive end. |
-| CAL-E06 | A | Todo | Dense month, rapid paging and slow old responses. No result from the wrong range. Overlaps stay selectable. A truncated response shows partial coverage. |
-| CAL-E07 | A | Todo | Laptop moves or deletes an event. After Android receives the change, Meru refreshes on return and widget refresh. Offline, show only what the device can establish. |
-| CAL-E08 | A | Todo | Enable app display then start either Live host with title sharing off. No unapproved title in instructions, lookup, tool output, log or widget. Verify upgrades with an old grant. |
+| CAL-E01 | A | Built | Denied forever, revoked mid-read, account removed or work profile blocked. Local calendar remains available, protected data disappears and no false free time is shown. |
+| CAL-E02 | A | Tested | Two Google accounts have calendars named Personal. A non-Google calendar is primary. Only confirmed identities appear or receive a write. Reinstall requires safe re-selection. |
+| CAL-E03 | A | Tested | All calendars are read-only or sync is disabled. Show readable data and limits, keep adding tasks available and never choose a hidden alternative. |
+| CAL-E04 | A | Tested | Same title and time on different calendars, a repeated event with one exception and a cancelled occurrence. Correct multiplicity, original occurrence identity and no cancelled copy. |
+| CAL-E05 | A | Built | Overnight event, multi-day all-day event at UTC boundaries, daylight-saving gap or repeated hour and travel. Correct local dates, original zone, unambiguous edit and exclusive end. |
+| CAL-E06 | A | Built | Dense month, rapid paging and slow old responses. No result from the wrong range. Overlaps stay selectable. A truncated response shows partial coverage. |
+| CAL-E07 | A | Built | Laptop moves or deletes an event. After Android receives the change, Meru refreshes on return and widget refresh. Offline, show only what the device can establish. |
+| CAL-E08 | A | Tested | Enable app display then start either Live host with title sharing off. No unapproved title in instructions, lookup, tool output, log or widget. Verify upgrades with an old grant. |
 | CAL-E09 | B | Todo | Edit a personal event created elsewhere and one created by Meru. Both persist after reopening. A guest, subscribed event or organizer restriction results in a clear handoff. |
 | CAL-E10 | B | Todo | Recurring instance or entire series, advanced conference or attendee change. Preserve existing yearly creation behaviour where supported. Unsupported changes never rewrite a series or send unexpected invites. |
 | CAL-E11 | B | Todo | Another device changes the item while the editor is open. Show current values and request review. Deletion or lost rights cancels the write. No recreation. |
@@ -161,3 +161,5 @@ Use an isolated test account. Capture expected and observed occurrence counts, b
 
 - 21 Dec 2026 — Draft reconstructed from today's discussion and the existing roadmap. Ownership decisions recorded. Scope details and canvases await review. No implementation or verification claimed.
 - 22 Dec 2026 — The owner approved phase A's screens, with seven changes to the existing calendar: overlaps side by side, Habits/Tasks/Events buttons in place of the colour key, free time, a top that tucks away, habit dots in Week, rings and a day list in Month, and clash warnings in Plan tomorrow. The [build plan](../superpowers/plans/2026-12-22-prd-2a-see-the-day.md) is written. Q1 to Q4 belong to phase B and stay open. PRD 1's check that Live writes correctly to the phone's calendar (VOI-R07, VOI-E13) moved here, to phase C.
+- 22 Dec 2026 — Phase A built and checked. Google events show in Day, Week, Month and Plan tomorrow, with all seven approved changes, calendar choosing, the problem notices and event details. All unit tests pass (app 804, live 234) and lint has no new errors. Checked once on an emulator with made-up Google calendars: light and dark, both clocks, large text, one calendar as Busy only, access turned off and on again, one and all calendars removed, and an event deleted while open. No event title was found in Meru's files or the log. Live has its own calendar switch; showing events here doesn't turn it on.
+  Still open for phase A: a change made on a computer arriving through Google's sync, and an event page opening in Google Calendar, both of which need a real account (CAL-E07); a work profile and a permission refused for good (CAL-E01); travelling to another time zone (CAL-E05); very fast paging through a crowded month (CAL-E06).

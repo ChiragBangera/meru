@@ -42,8 +42,8 @@
 - `data class CalendarRead(access: Access, events: List<CalEvent>, missing: List<String>, gone: Boolean)`, `enum class Access { NONE, OFF, ON }`, `complete`.
 - `class GoogleCalendar(...)` with `sources()`, `read(from, until)`, `stillThere(event)`, `changes: Flow<Unit>`.
 
-- [ ] Tests first: only `com.google` accounts; two calendars called Personal stay apart; cancelled occurrences are left out; an all-day event keeps its dates in `America/Los_Angeles`; the end is exclusive; an event already running at `from` is returned; "Only Busy" returns no title or place; a failing calendar is named in `missing`; no permission gives `OFF` without a query; nothing chosen gives `NONE` without a query; choices survive a new instance, a damaged file means nothing chosen.
-- [ ] Run them, see them fail. Implement. Run them, see them pass. Commit.
+- [x] Tests first: only `com.google` accounts; two calendars called Personal stay apart; cancelled occurrences are left out; an all-day event keeps its dates in `America/Los_Angeles`; the end is exclusive; an event already running at `from` is returned; "Only Busy" returns no title or place; a failing calendar is named in `missing`; no permission gives `OFF` without a query; nothing chosen gives `NONE` without a query; choices survive a new instance, a damaged file means nothing chosen.
+- [x] Run them, see them fail. Implement. Run them, see them pass. Commit.
 
 ### Task 2: One day's rules
 
@@ -51,8 +51,8 @@
 
 **Interfaces produced:** `events: List<CalEvent> = emptyList()` as the last input of `day`, `items`, `week`, `month`; `BlockLook.EVENT`, `ItemLook.EVENT`, `event` on `DayBlock`, `AllDayRow`, `CalItem`; `lanes(blocks): Map<String, Lane>`; `freeGaps(blocks, from): List<Gap>`; `bars(days, events): List<EventBar>`; `clash(from, length, busy): Clash?`.
 
-- [ ] Tests first: overlap shares the width and back-to-back does not; Day, Week and Month agree on the same events; an overnight event shows on both days; free time is 60 minutes or more, never in the past, and ignores free and declined events; a clash offers the nearest time that fits both events and other habits; no events gives exactly today's result.
-- [ ] Run, fail, implement, pass, commit.
+- [x] Tests first: overlap shares the width and back-to-back does not; Day, Week and Month agree on the same events; an overnight event shows on both days; free time is 60 minutes or more, never in the past, and ignores free and declined events; a clash offers the nearest time that fits both events and other habits; no events gives exactly today's result.
+- [x] Run, fail, implement, pass, commit.
 
 ### Task 3: Live keeps its own switch
 
@@ -60,25 +60,25 @@
 
 **Interfaces produced:** `object LiveCalendar { fun allowed(prefs, granted: Boolean): Boolean; fun set(prefs, on: Boolean) }`. The first call saves the answer: an existing full permission came from Live's own switch, so it stays on; anything else is off for good until the person turns it on.
 
-- [ ] Tests first: old full permission stays on; no permission saves off, and a later permission does not turn it on; on without permission is off.
-- [ ] Run, fail, implement, pass, commit. The calendar's permission request calls `allowed` before it asks.
+- [x] Tests first: old full permission stays on; no permission saves off, and a later permission does not turn it on; on without permission is off.
+- [x] Run, fail, implement, pass, commit. The calendar's permission request calls `allowed` before it asks.
 
 ### Task 4: Turning it on, and problems
 
 **Files:** Create `ui/calendar/CalendarSourcesSheet.kt`, `ui/calendar/CalendarNotices.kt`, `ui/calendar/EventSheet.kt`. Modify `SettingsScreen.kt`.
 
-- [ ] The offer, chooser, no-account sheet, access-off and partly-read notices, event details and "not on your calendar any more", word for word from the canvas.
-- [ ] Build, commit.
+- [x] The offer, chooser, no-account sheet, access-off and partly-read notices, event details and "not on your calendar any more", word for word from the canvas.
+- [x] Build, commit.
 
 ### Task 5: The seven changes
 
 **Files:** Modify `CalendarScreen.kt`, `CalendarParts.kt`, `DayView.kt`, `DayParts.kt`, `WeekView.kt`, `MonthView.kt`, `PlanTomorrowScreen.kt`. Create `ui/calendar/CalendarHeaderTuck.kt`.
 
-- [ ] 1 lanes · 2 Habits/Tasks/Events buttons in place of the key · 3 free time · 4 the top tucks away · 5 Week habit dots and event bars · 6 Month rings and the day list · 7 clashes in Plan tomorrow.
-- [ ] Build, commit.
+- [x] 1 lanes · 2 Habits/Tasks/Events buttons in place of the key · 3 free time · 4 the top tucks away · 5 Week habit dots and event bars · 6 Month rings and the day list · 7 clashes in Plan tomorrow.
+- [x] Build, commit.
 
 ### Task 6: Finish
 
-- [ ] All unit tests and lint, once.
-- [ ] On the emulator with made-up Google calendars: each canvas screen once in light and dark, large text, 24 hour, access removed, calendar removed, event deleted while open. Live's instructions contain no event title.
-- [ ] Update PRD 2, ROADMAP, `docs/PRIVACY.md`. Not proven here: a change made on a computer arriving through Google sync, which needs a real account.
+- [x] All unit tests and lint, once.
+- [x] On the emulator with made-up Google calendars: each canvas screen once in light and dark, large text, 24 hour, access removed, calendar removed, event deleted while open. Live's instructions contain no event title.
+- [x] Update PRD 2, ROADMAP, `docs/PRIVACY.md`. Not proven here: a change made on a computer arriving through Google sync, which needs a real account.

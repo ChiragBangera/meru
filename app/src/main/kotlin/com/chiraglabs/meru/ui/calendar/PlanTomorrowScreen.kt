@@ -336,7 +336,7 @@ fun PlanTomorrowScreen(
                                     .heightIn(min = if (s != null) 0.dp else ROW_DP.dp)
                                     .clickable(onClickLabel = "Change the time for $weekday", onClick = { editing = r })
                                     .semantics(mergeDescendants = true) {
-                                        contentDescription = "${titleWords(r.habit)}, ${hit?.words(is24) ?: r.sub}, ${clockWords(r.minute, is24)}"
+                                        contentDescription = "${titleWords(r.habit)}, ${hit?.words(is24) ?: if (r.habit.id in moves) "just for $weekday" else r.sub}, ${clockWords(r.minute, is24)}"
                                         customActions = listOfNotNull(
                                             rows.getOrNull(i - 1)?.let { prev -> CustomAccessibilityAction("Move earlier") { swap(r, prev); true } },
                                             rows.getOrNull(i + 1)?.let { next -> CustomAccessibilityAction("Move later") { swap(r, next); true } },
@@ -528,11 +528,11 @@ private fun FixedRow(line: PlanLine.Fixed, divider: Boolean, onClick: (() -> Uni
             Modifier.fillMaxWidth().background(paint.fill)
                 .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open event", onClick = onClick) else Modifier)
                 .semantics(mergeDescendants = true) {}
-                .heightIn(min = ROW_DP.dp).padding(start = 36.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                .heightIn(min = ROW_DP.dp).padding(start = 34.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ItemMark(look, null, paint, event = line.event)
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(line.title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.ExtraBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(line.sub, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp), color = paint.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)

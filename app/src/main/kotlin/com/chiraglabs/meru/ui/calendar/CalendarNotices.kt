@@ -63,14 +63,14 @@ fun EventMark(color: Int, size: Dp = 12.dp) {
 
 /** The offer, or what's wrong with the calendars, under the buttons in Day, Week and Month. */
 @Composable
-fun CalendarNotice(read: CalendarRead, chosen: Chosen, stretch: String, onConnect: () -> Unit, onNotNow: () -> Unit, onStop: () -> Unit, onRetry: () -> Unit) {
+fun CalendarNotice(read: CalendarRead, chosen: Chosen, stretch: String, freeTime: Boolean = false, onConnect: () -> Unit, onNotNow: () -> Unit, onStop: () -> Unit, onRetry: () -> Unit) {
     when {
         read.access == Access.OFF -> Notice(
             "Meru can’t read your calendars", "Access was turned off, so meetings aren’t shown.",
             primary = "Turn on" to onConnect, secondary = "Stop showing" to onStop,
         )
         read.missing.isNotEmpty() -> Notice(
-            missingWords(read.missing), "$stretch may be missing meetings, so free time is hidden.",
+            missingWords(read.missing), "$stretch may be missing meetings" + if (freeTime) ", so free time is hidden." else ".",
             primary = "Try again" to if (read.gone) onConnect else onRetry,
         )
         chosen.calendars.isEmpty() && !chosen.offerClosed -> Notice(

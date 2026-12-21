@@ -498,6 +498,10 @@ object CalendarModel {
         return parts.ifEmpty { listOf("nothing planned") }.joinToString(" · ").uppercase(Locale.getDefault())
     }
 
+    /** "Thu 22 October", for the small top. */
+    fun barDate(day: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        localDate(day, zone).format(DateTimeFormatter.ofPattern("EEE d MMMM", Locale.getDefault()))
+
     /** "Thursday, 22 October" (the year too when it isn't this one). */
     fun longDate(day: Long, zone: ZoneId = ZoneId.systemDefault()): String {
         val d = localDate(day, zone)

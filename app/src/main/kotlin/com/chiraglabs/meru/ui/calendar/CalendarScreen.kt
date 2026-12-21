@@ -243,7 +243,7 @@ fun CalendarScreen(
             ) }
             val bar = @Composable {
                 SmallTop(
-                    title = if (view == CalView.DAY) CalendarModel.localDate(selected).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMMM", java.util.Locale.getDefault())) else headerTitle,
+                    title = if (view == CalView.DAY) CalendarModel.barDate(selected) else headerTitle,
                     words = if (view == CalView.DAY && adding == null && asking == null) nextWords(dayUi, is24) else headerKicker,
                     previous = previous, next = next, onPrevious = onPrevious, onNext = onNext,
                     onTop = { scope.launch { scroll.animateScrollTo(0) } },
@@ -259,6 +259,7 @@ fun CalendarScreen(
                             CalView.WEEK -> "This week"
                             CalView.MONTH -> "This month"
                         },
+                        freeTime = view == CalView.DAY,
                         onConnect = connect,
                         onNotNow = google.choices::closeOffer,
                         onStop = { google.choices.save(emptyList()) },
