@@ -13,7 +13,7 @@ maps every point made that day to the requirement that covers it.
 | F-1 | Widgets stay light when Meru is set to Dark | Bug fix | Reported | none | Reproduce on the emulator, find the cause, fix with a test | Next small update |
 | F-2 | The 2×2 voice widget splits "1 pm" over two lines | Bug fix | Found | none | Fix alongside F-1 | Next small update |
 | [PRD-1](PRD-1-voice-brain.md) | Voice brain: structure and safety | Product | Checking, ready | none | Waits for the release after the whole roadmap | One small update (nothing visible changes) |
-| [PRD-2](PRD-2-one-calendar.md) | One calendar | Product | Draft | PRD-1, for its voice part only | Your approval, then the design canvas | Three updates (phases A, B, C) |
+| [PRD-2](PRD-2-one-calendar.md) | One calendar | Product | Phase A building | PRD-1, for its voice part only | Finish and check phase A | Three updates (phases A, B, C) |
 | [PRD-3](PRD-3-calendar-feeds.md) | Calendar feeds | Product | Draft | PRD-2 | Your approval | After PRD-2 |
 | [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | Draft | PRD-1, PRD-2 | Your approval | After PRD-3 |
 | [PRD-5](PRD-5-notes.md) | Notes and other Google apps | Decision | Draft, needs your call | none | Your decision | Nothing to ship unless you choose to build notes |
@@ -162,3 +162,4 @@ Read the calendar decision first because it determines what the widget, feeds, L
 - 21 Dec 2026 — Added the five linked drafts and coverage index. Preserved the earlier decisions, open questions and status history. No product approval, implementation, device check or release is implied.
 - 22 Dec 2026 — PRD 1 moved from Draft to Checking on `codex/prd-1-voice-brain`. The owner authorized implementation and a separate correction after repeated unauthorized saves. The original question 3 is resolved for these cases only. The [verification record](../voice-brain-verification.md) lists the remaining gates. Other products keep their previous status.
 - 22 Dec 2026 — Testing shortened on your request: a pass is never repeated, a new failure gets one more try, and only what a change can affect is checked on the phone. See [How Meru is tested](../TESTING.md). Nothing goes to Play production until the roadmap is complete.
+- 22 Dec 2026 — PRD 2 phase A designed and approved by the owner, planned, and building on `claude/prd-2-one-calendar`. Phases B and C stay drafts.
