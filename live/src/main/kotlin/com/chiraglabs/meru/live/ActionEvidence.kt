@@ -58,10 +58,10 @@ internal class ActionEvidence(private val heard: () -> List<String>) {
             val target = a.optDouble("target", 0.0)
             val said = words.flatMap { Tools.numbers(it) }
             if (target > 0 && target !in said) {
-                return JSONObject().put("error", "the user didn't say a daily target of ${FakeMeru.num(target)}. Ask them how many a day.")
+                return JSONObject().put("error", "the user didn't say a daily target of ${VoiceNames.num(target)}. Ask them how many a day.")
             }
             val done = a.optDouble("done_today", 0.0)
-            if (done > 0 && done !in said) return JSONObject().put("error", "the user didn't say they did ${FakeMeru.num(done)}. Leave done_today out or ask.")
+            if (done > 0 && done !in said) return JSONObject().put("error", "the user didn't say they did ${VoiceNames.num(done)}. Leave done_today out or ask.")
         }
         return null
     }

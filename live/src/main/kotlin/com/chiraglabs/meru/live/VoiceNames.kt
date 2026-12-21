@@ -1,8 +1,11 @@
 package com.chiraglabs.meru.live
 
 import java.time.LocalTime
+import java.util.Locale
 
 internal object VoiceNames {
+    fun num(d: Double) = if (d % 1.0 == 0.0) d.toLong().toString() else String.format(Locale.ENGLISH, "%.1f", d)
+
     val STOP = setOf(
         "the", "a", "an", "my", "to", "for", "of", "and", "habit", "task", "i", "did", "do", "done", "went", "go", "some", "today",
         "just", "finished", "made", "make", "got", "had", "have", "it", "this", "that", "with", "on", "in", "at",
