@@ -12,7 +12,7 @@ maps every point made that day to the requirement that covers it.
 |---|---|---|---|---|---|---|
 | F-1 | Widgets stay light when Meru is set to Dark | Bug fix | Reported | none | Reproduce on the emulator, find the cause, fix with a test | Next small update |
 | F-2 | The 2×2 voice widget splits "1 pm" over two lines | Bug fix | Found | none | Fix alongside F-1 | Next small update |
-| [PRD-1](PRD-1-voice-brain.md) | Voice brain: structure and safety | Product | Checking | none | [Your word on the open items](../voice-brain-verification.md#open), then merge | One small update (nothing visible changes) |
+| [PRD-1](PRD-1-voice-brain.md) | Voice brain: structure and safety | Product | Checking, ready | none | Waits for the release after the whole roadmap | One small update (nothing visible changes) |
 | [PRD-2](PRD-2-one-calendar.md) | One calendar | Product | Draft | PRD-1, for its voice part only | Your approval, then the design canvas | Three updates (phases A, B, C) |
 | [PRD-3](PRD-3-calendar-feeds.md) | Calendar feeds | Product | Draft | PRD-2 | Your approval | After PRD-2 |
 | [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | Draft | PRD-1, PRD-2 | Your approval | After PRD-3 |

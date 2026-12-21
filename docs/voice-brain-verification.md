@@ -1,6 +1,6 @@
 # PRD 1 verification on 22 December 2026
 
-**Checks finished, with the open items listed at the end.** The voice architecture is on `codex/prd-1-voice-brain`. Nothing has been published. The Play app was never touched.
+**Ready. The open items at the end are accepted.** The voice architecture is on `codex/prd-1-voice-brain`. Nothing has been published. The Play app was never touched.
 
 [PRD and original 0.9.0 evidence](prd/PRD-1-voice-brain.md) · [Implementation plan](superpowers/plans/2026-12-21-prd-1-voice-brain.md) · [Current architecture](ARCHITECTURE.md)
 
@@ -182,10 +182,12 @@ The development app's data, voice settings, text size and network access were re
 
 ## Open
 
+The owner accepted these as known gaps on 22 Dec 2026. The fourth moved to PRD 2.
+
 1. A natural conversation in a person's own voice. Only the owner can do this.
 2. Outside habit creation, an action whose words never arrive can still rely on Gemini's quote.
 3. "Yes… actually no" in one breath, and an amount carried over from an earlier sentence, have no test of their own.
-4. Writing to the phone's calendar. Proposed for PRD 2, which rebuilds that part.
+4. Writing to the phone's calendar. Moved to PRD 2, which rebuilds that part.
 5. A very long session.
 6. Two threads can still touch the newest words or held audio at the same moment, as in 0.9.0. No failure has been traced to it.
 
