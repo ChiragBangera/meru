@@ -1,5 +1,9 @@
 package com.chiraglabs.meru.live
 
+import com.chiraglabs.meru.live.VoiceNames.STOP
+import com.chiraglabs.meru.live.VoiceNames.words
+import com.chiraglabs.meru.live.VoiceNames.matches
+import com.chiraglabs.meru.live.VoiceNames.same
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Duration
@@ -54,15 +58,7 @@ data class Task(
 ) {
     val done: Boolean get() = stage == Stage.DONE
 }
-data class Event(
-    val id: String, val title: String, val date: LocalDate, val time: LocalTime?, val yearly: Boolean, val note: String = "",
-    val endDate: LocalDate? = null, val allDay: Boolean = false, val remindAt: LocalTime? = null, val remindBefore: Int? = null,
-)
 data class Timer(val targetId: String, val title: String, val startedAt: LocalDateTime, val plannedMinutes: Int?, val pausedAt: LocalDateTime? = null)
-/** One dated result. No time means the source didn't give one; endDate when it spans several days. */
-data class Row(val date: LocalDate, val title: String, val time: LocalTime?, val zone: String, val endDate: LocalDate? = null)
-/** looked: a page was read after this list came back, so missing start times were looked for once. */
-data class FoundList(val id: String, val what: String, val rows: List<Row>, val looked: Boolean = false)
 
 data class MeruState(
     val habits: List<Habit>,
@@ -91,13 +87,20 @@ class FakeMeru(
     private val lock = Any()
     private var state: MeruState = seed()
     private val undo = ArrayDeque<Pair<String, MeruState>>()
-    private val lists = linkedMapOf<String, FoundList>()
     private var nextTask = 10
     /** What stop_timer just logged, so the same minutes aren't logged twice (eval 15 Dec: 12 became 24). */
     private var timerLogged: Triple<String, Double, LocalDateTime>? = null
     private var nextHabit = 7
-    private var nextEvent = 1
-    private var nextList = 1
+
+    internal val eventDesk = object : EventDesk {
+        override val preparation = EventPreparation(now, zone, lock)
+        override val events get() = snapshot().events
+        override fun call(name: String, args: JSONObject) = this@FakeMeru.call(name, args)
+    }
+
+    fun keepList(what: String, answer: String, fromPage: Boolean = false) =
+        eventDesk.keepList(what, answer, fromPage)
+    fun pageRead() = eventDesk.pageRead()
 
     fun snapshot(): MeruState = synchronized(lock) { state }
 
@@ -632,85 +635,8 @@ class FakeMeru(
         )
     }
 
-    /**
-     * Events come either from a list the app already holds (`from_list`, the only way for
-     * looked-up results) or typed by the voice for one to three the user told it themselves.
-     *
-     * Reminders are never assumed (the user's call, 15 Dec): an event without a start time needs
-     * remind_at, a time on the day or "none", so the voice has to ask. Timed events can have
-     * remind_before (minutes).
-     */
     private fun addEvents(a: JSONObject): JSONObject = write("add events") {
-        val today = now().toLocalDate()
-        val problems = mutableListOf<String>()
-        val fresh = mutableListOf<Event>()
-        val listId = a.optString("from_list").trim()
-        val remindWords = a.optString("remind_at").trim().lowercase()
-        val remind: LocalTime? = when {
-            remindWords.isEmpty() || remindWords == "none" -> null
-            else -> clock(remindWords) ?: return@write err("remind_at must be HH:MM or none")
-        }
-        // Timed events remind 10 minutes before unless the user said otherwise (0 = at the start).
-        val before = if (a.has("remind_before")) a.optInt("remind_before", DEFAULT_BEFORE).coerceIn(0, 24 * 60) else DEFAULT_BEFORE
-        if (listId.isNotEmpty()) {
-            val list = lists[listId] ?: return@write err("no list $listId (lists: ${lists.keys.joinToString().ifBlank { "none yet" }})")
-            val rows = pickRows(list.rows, a.optString("pick").ifBlank { "all" }) ?: return@write err("pick must be 'all', 'first N', 'next N' or numbers like '1,3,5'")
-            // Start times are looked for once before anything is added without them.
-            val untimed = rows.count { r -> r.time == null }
-            if (untimed > 0 && !list.looked) {
-                return@write err("$untimed of these have no start time. Before adding them, read_page the one source most likely to have the times.")
-            }
-            // Still no time after looking: the user decides, and picks the reminder.
-            if (untimed > 0 && (!a.optBoolean("without_times_ok") || remindWords.isEmpty())) {
-                return@write JSONObject().put("needs_answer", true).put(
-                    "say",
-                    (if (!a.optBoolean("without_times_ok")) "$untimed of ${rows.size} have no start time even after looking: they must agree to adding them without one. " else "") +
-                        "A reminder on the day needs their choice: a time, or none (none is assumed only if they said so). " +
-                        "If they already answered, call again now with without_times_ok=true and remind_at: HH:MM or none. Otherwise ask, then call.",
-                )
-            }
-            rows.forEach { r -> fresh += toEvent(r, yearly = false, note = "", problems, remind, before) }
-        } else {
-            val arr = a.optJSONArray("events") ?: return@write err("give from_list (for looked-up results) or events")
-            if (arr.length() > 3) return@write err("more than 3 events: look them up and add them with from_list, don't type them")
-            for (i in 0 until arr.length()) {
-                val e = arr.optJSONObject(i) ?: continue
-                val title = e.optString("title").trim()
-                val date = runCatching { LocalDate.parse(e.optString("date").trim()) }.getOrNull()
-                if (title.isEmpty() || date == null) { problems += "event ${i + 1}: needs a title and a date YYYY-MM-DD"; continue }
-                // Something that came from a lookup must be added from its list, not retyped.
-                lists.values.firstNotNullOfOrNull { l -> l.rows.indexOfFirst { r -> r.date == date && (matches(title, r.title) || matches(r.title, title)) }.takeIf { it >= 0 }?.let { l.id to it + 1 } }
-                    ?.let { (id, n) -> return@write err("'$title' is row $n of list $id: add it with from_list=$id and pick, don't type it") }
-                val time = e.optString("start_time").trim().takeIf { s -> s.isNotEmpty() }?.let { s -> clock(s) }
-                fresh += toEvent(Row(date, title, time, e.optString("time_zone").trim()), e.optString("repeat") == "yearly", e.optString("note").trim(), problems, remind, before)
-            }
-        }
-        // Checks before saving: past dates, repeats inside the batch, things already in the calendar.
-        val seen = HashSet<String>()
-        val keep = fresh.filter { e ->
-            val key = norm(e.title) + "|" + e.date
-            when {
-                !e.yearly && (e.endDate ?: e.date) < today -> { problems += "${e.title} on ${e.date} is in the past, skipped"; false }
-                !seen.add(norm(e.title)) && listId.isNotEmpty() -> { problems += "${e.title} appeared twice in the list, kept the first"; false }
-                state.events.any { x -> norm(x.title) + "|" + x.date == key } -> { problems += "${e.title} on ${e.date} is already in the calendar (use update_event to change it)"; false }
-                else -> true
-            }
-        }
-        if (keep.isEmpty()) return@write err("nothing added").put("problems", JSONArray(problems))
-        val noTime = keep.count { e -> e.time == null && !e.allDay }
-        val first = keep.minWith(compareBy({ it.date }, { it.time ?: LocalTime.MIN }))
-        if (keep.size >= 6 && !a.optBoolean("confirmed")) {
-            return@write JSONObject().put("needs_confirmation", true)
-                .put("say", "${keep.size} events, from ${human(first.date, first.time)} (${first.title}) to ${keep.maxOf { e -> e.date }}" +
-                    (if (noTime > 0) "; $noTime without a start time yet" else "") + ". If the user already asked to add them, call again now with confirmed=true without asking; otherwise ask once.")
-                .apply { if (problems.isNotEmpty()) put("problems", JSONArray(problems)) }
-        }
-        state = state.copy(events = state.events + keep)
-        ok(
-            "Added ${keep.size} event${if (keep.size == 1) "" else "s"}. " +
-                (if (keep.size == 1) "${first.title}, ${whenOf(first)}" else "First: ${first.title}, ${whenOf(first)}") +
-                (if (noTime > 0) ". $noTime without a start time yet, marked time TBC" else "") + ".",
-        ).put("ids", JSONArray(keep.map { e -> e.id })).apply { if (problems.isNotEmpty()) put("problems", JSONArray(problems)) }
+        eventDesk.preparation.add(a, state.events) { state = state.copy(events = state.events + it) }
     }
 
     /** Change or remove one event: title, date, start time, or its reminder. */
@@ -749,35 +675,6 @@ class FakeMeru(
         ok("${u.title}: ${whenOf(u)}.")
     }
 
-    private fun toEvent(r: Row, yearly: Boolean, note: String, problems: MutableList<String>, remind: LocalTime?, before: Int?): Event {
-        var date = r.date
-        var time: LocalTime? = null
-        var n = note
-        if (r.time != null) {
-            // The app converts, DST-correct, from the source's zone to the phone's.
-            val src = when (r.zone.trim().uppercase()) {
-                "UTC", "GMT", "Z" -> ZoneOffset.UTC
-                "" -> zone
-                else -> runCatching { ZoneId.of(r.zone.trim()) }.getOrNull()
-            }
-            if (src == null) {
-                problems += "${r.title}: can't convert time zone '${r.zone}', added without a time"
-                n = "time TBC"
-            } else {
-                val at = ZonedDateTime.of(r.date, r.time, src).withZoneSameInstant(zone)
-                date = at.toLocalDate(); time = at.toLocalTime()
-            }
-        }
-        // Whole days: yearly occasions and things spanning several days. Otherwise a missing time is "time TBC".
-        val allDay = time == null && (yearly || r.endDate != null)
-        if (time == null && !allDay && n.isBlank()) n = "time TBC"
-        return Event(
-            "e${nextEvent++}", r.title, date, time, yearly, n, r.endDate, allDay,
-            remindAt = if (time == null) remind else null,
-            remindBefore = if (time != null) before else null,
-        )
-    }
-
     private fun undoLast(): JSONObject = synchronized(lock) {
         val (label, before) = undo.removeLastOrNull() ?: return err("nothing to undo")
         state = before
@@ -785,65 +682,6 @@ class FakeMeru(
         ok("Undone ($label).")
     }
 
-    // ------------------------------------------------- search results as lists
-
-    /** Search and page results the extractor wrote as "date | title | time | zone" lines. */
-    fun keepList(what: String, answer: String, fromPage: Boolean = false): JSONObject {
-        val today = now().toLocalDate()
-        val rows = mutableListOf<Row>()
-        var past = 0
-        var missing = ""
-        answer.lines().map { it.trim() }.forEach { line ->
-            if (line.startsWith("MISSING", true)) { missing = line.substringAfter(":").trim(); return@forEach }
-            val parts = line.split("|").map { it.trim() }
-            val date = parts.getOrNull(0)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return@forEach
-            // "Bahrain Grand Prix Grand Prix" -> "Bahrain Grand Prix": sources and the extractor repeat words.
-            val title = parts.getOrNull(1).orEmpty().replace(Regex("\\b((?:\\w+\\s+)*\\w+)\\s+\\1\\b"), "$1")
-            if (title.isEmpty() || clock(title) != null) return@forEach
-            val time = parts.getOrNull(2)?.let { clock(it) }
-            val end = if (time == null) parts.getOrNull(3)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.takeIf { it > date } else null
-            if ((end ?: date) < today) { past++; return@forEach }
-            rows += Row(date, title, time, if (time != null) parts.getOrNull(3).orEmpty() else "", end)
-        }
-        val out = JSONObject()
-        if (rows.isEmpty()) {
-            out.put("answer", answer.take(1500))
-            if (past > 0) out.put("warning", "every dated result was in the past (today is $today): search again for upcoming ones, with the month and year in the query")
-            return out
-        }
-        val list = synchronized(lock) { FoundList("L${nextList++}", what, rows, looked = fromPage).also { lists[it.id] = it } }
-        val noTime = rows.count { it.time == null }
-        return out.put("list", list.id).put("rows", rows.size)
-            .put("first", JSONArray(rows.take(3).map { line(it) }))
-            .put("last", line(rows.last()))
-            .put("without_time", noTime)
-            .apply {
-                if (past > 0) put("dropped_past", past)
-                when {
-                    missing.isNotBlank() -> put("missing", missing)
-                    noTime > 0 -> put("missing", "start times for $noTime of ${rows.size}: read one of the sources that is most likely to have them")
-                }
-            }
-    }
-
-    private fun line(r: Row) = "${r.date} | ${r.title}" + when {
-        r.time != null -> " | ${r.time} ${r.zone}"
-        r.endDate != null -> " | no time, to ${r.endDate}"
-        else -> " | no time"
-    }
-
-    /** A page was read: lists that came back before it have had their one look for missing times. */
-    fun pageRead() = synchronized(lock) { lists.replaceAll { _, l -> l.copy(looked = true) } }
-
-    private fun pickRows(rows: List<Row>, pick: String): List<Row>? {
-        val p = pick.trim().lowercase()
-        if (p == "all") return rows
-        Regex("(first|next)\\s+(\\d+)").matchEntire(p)?.let { return rows.take(it.groupValues[2].toInt()) }
-        val nums = p.split(Regex("[,\\s]+")).filter { it.isNotBlank() }.map { it.toIntOrNull() ?: return null }
-        return nums.mapNotNull { rows.getOrNull(it - 1) }.takeIf { it.isNotEmpty() }
-    }
-
-    // ---------------------------------------------------------------- helpers
 
     /** Runs a change under the lock, remembering the state before it for undo. */
     private fun write(label: String, block: (JSONObject) -> JSONObject): JSONObject = synchronized(lock) {
@@ -1032,16 +870,6 @@ class FakeMeru(
         return null
     }
 
-    /** Word match that forgives endings: "meditation" finds Meditate, "groceries" finds Buy groceries. */
-    private fun matches(q: String, title: String): Boolean {
-        val qw = words(q).filter { it !in STOP }
-        val tw = words(title)
-        if (qw.isEmpty()) return false
-        return qw.all { w -> tw.any { t -> same(w, t) } }
-    }
-
-    private fun same(w: String, t: String) = t == w || (w.length >= 3 && t.length >= 3 && (t.startsWith(w.take(5)) || w.startsWith(t.take(5))))
-
     private fun pick(ref: String, titles: List<String>): Int? {
         ref.trim().toIntOrNull()?.let { n -> return (n - 1).takeIf { it in titles.indices } }
         titles.indexOfFirst { it.equals(ref.trim(), true) }.takeIf { it >= 0 }?.let { return it }
@@ -1085,23 +913,8 @@ class FakeMeru(
         else -> "${elapsedMs(t) / 60_000} min"
     }
 
-    fun whenOf(e: Event): String = human(e.date, e.time) + (e.endDate?.let { " to " + human(it, null) } ?: "") + (if (e.allDay) ", all day" else "") +
-        (e.remindAt?.let { ", reminder ${it.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))} on the day" } ?: "") +
-        (e.remindBefore?.let { m -> if (m == 0) ", reminder at the time" else ", reminder ${if (m % 60 == 0) "${m / 60} h" else "$m min"} before" } ?: "") +
-        (if (e.remindAt == null && e.remindBefore == null) ", no reminder" else "")
-
-    fun human(d: LocalDate?, t: LocalTime?): String {
-        if (d == null && t == null) return "no date"
-        val today = now().toLocalDate()
-        val day = when (d) {
-            null -> "today"
-            today -> "today"
-            today.plusDays(1) -> "tomorrow"
-            today.minusDays(1) -> "yesterday"
-            else -> d.format(DateTimeFormatter.ofPattern(if (d.year == today.year) "EEE d MMM" else "EEE d MMM yyyy", Locale.ENGLISH))
-        }
-        return day + (t?.let { " at " + it.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)) } ?: "")
-    }
+    fun whenOf(e: Event): String = eventDesk.preparation.whenOf(e)
+    fun human(d: LocalDate?, t: LocalTime?): String = eventDesk.preparation.human(d, t)
 
     private fun ok(say: String) = JSONObject().put("ok", true).put("say", say)
     private fun err(msg: String) = JSONObject().put("error", msg)
@@ -1109,19 +922,12 @@ class FakeMeru(
     companion object {
         private val MEAL_NAME = Regex("""\b(breakfast|lunch|dinner)\b""")
         /** Minutes before a timed task or event that Meru reminds, as Meru does (VoiceActions.DEFAULT_BEFORE). */
-        const val DEFAULT_BEFORE = 10
+        const val DEFAULT_BEFORE = EventPreparation.DEFAULT_BEFORE
         /** The moments every Meru starts with, for planning habits after/before one. */
         val MOMENTS = listOf("Waking up", "Coffee", "Shower", "Lunch", "Work ends", "Dinner", "Bedtime")
-        private val STOP = setOf(
-            "the", "a", "an", "my", "to", "for", "of", "and", "habit", "task", "i", "did", "do", "done", "went", "go", "some", "today",
-            "just", "finished", "made", "make", "got", "had", "have", "it", "this", "that", "with", "on", "in", "at",
-        )
-        private fun words(s: String) = s.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }
-        fun norm(s: String) = words(s).joinToString(" ")
+        fun norm(s: String) = VoiceNames.norm(s)
         fun num(d: Double) = if (d % 1.0 == 0.0) d.toLong().toString() else String.format(Locale.ENGLISH, "%.1f", d)
-        fun clock(s: String): LocalTime? = Regex("(\\d{1,2}):(\\d{2})").matchEntire(s.trim())?.let {
-            runCatching { LocalTime.of(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }.getOrNull()
-        }
+        fun clock(s: String): LocalTime? = VoiceNames.clock(s)
         fun strings(a: JSONArray?): List<String> = (0 until (a?.length() ?: 0)).mapNotNull { a?.optString(it)?.trim()?.takeIf { s -> s.isNotEmpty() } }
         fun priority(s: String, fallback: Int) = when (s.trim().lowercase()) { "high" -> 2; "medium" -> 1; "low" -> 0; else -> fallback }
         fun priorityName(p: Int) = when (p) { 2 -> "high"; 0 -> "low"; else -> "medium" }

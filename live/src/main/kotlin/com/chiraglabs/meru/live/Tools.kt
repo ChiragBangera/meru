@@ -19,7 +19,7 @@ class Tools(
      * with the real one it checks events (dates, times, duplicates, reminders) before they are
      * saved in Meru as timed tasks, or in the phone's calendar.
      */
-    private val desk: FakeMeru = (meru as? FakeMeru) ?: FakeMeru(),
+    desk: FakeMeru? = meru as? FakeMeru,
     /** The phone's calendar, when the user allowed it in Settings. Only used with the real Meru. */
     private val calendar: CalendarStore? = null,
     /** Which sentence the user is on ([LiveSession.utterance]); below zero: not known. */
@@ -28,6 +28,7 @@ class Tools(
     clock: () -> Long = System::currentTimeMillis,
 ) {
     private val real = meru !== desk
+    private val eventDesk = desk?.eventDesk ?: StagedEvents()
     /**
      * Who made each change, newest last, so undo goes to the right place: "meru", "desk",
      * "both:<n tasks>", or "cal:<event ids>;<n reminder tasks>".
@@ -145,7 +146,7 @@ class Tools(
                         if (events != null) for (i in 0 until events.length()) {
                             val e = events.optJSONObject(i) ?: continue
                             val date = e.optString("date")
-                            if (events.length() == 1 || date.isBlank() || date == desk.currentDate().toString()) {
+                            if (events.length() == 1 || date.isBlank() || date == eventDesk.currentDate().toString()) {
                                 e.put("date", day.toString())
                             }
                         }
@@ -165,7 +166,7 @@ class Tools(
             "tomorrow" -> 1L
             else -> 0L
         }
-        return desk.currentDate().plusDays(days)
+        return eventDesk.currentDate().plusDays(days)
     }
 
     /** Actions the model was given. Anything else is refused, never passed on to Meru. */
@@ -200,7 +201,7 @@ class Tools(
             val r = w.search(q, need)
             r.optJSONArray("sources")?.let { src -> (0 until src.length()).mapNotNull { src.optJSONObject(it)?.optString("url") }
                 .forEach { openable += it.substringBefore('#').trimEnd('/') } }
-            if (r.has("error")) r else small(secondLook(w, need, r, desk.keepList(need, r.optString("answer"))))
+            if (r.has("error")) r else small(secondLook(w, need, r, eventDesk.keepList(need, r.optString("answer"))))
         }
         "read_page" -> {
             evidence.lookedUpFor = heard().lastOrNull()?.lowercase()
@@ -210,8 +211,8 @@ class Tools(
             if (!canOpen(url)) return JSONObject().put("error", "only pages your searches found this session can be opened: search first")
             note("→ reading: $url")
             val r = w.readPage(url, args.optString("need").ifBlank { "the main facts" })
-            desk.pageRead()
-            if (r.has("error")) r else small(desk.keepList(args.optString("need"), r.optString("answer"), fromPage = true).put("via", url))
+            eventDesk.pageRead()
+            if (r.has("error")) r else small(eventDesk.keepList(args.optString("need"), r.optString("answer"), fromPage = true).put("via", url))
         }
         else -> if (name in known) tracked(name, meru.call(name, args, heard())) else JSONObject().put("error", "no action called $name")
     }
@@ -232,8 +233,8 @@ class Tools(
             note("→ reading: $url")
             val page = w.readPage(url, need)
             if (page.has("error")) continue
-            desk.pageRead()
-            val better = desk.keepList(need, page.optString("answer"), fromPage = true)
+            eventDesk.pageRead()
+            val better = eventDesk.keepList(need, page.optString("answer"), fromPage = true)
             val untimed = { o: JSONObject -> if (o.has("list")) o.optInt("without_time") else Int.MAX_VALUE }
             val found = better.has("list") && (!first.has("list") || untimed(better) < untimed(first))
             val answered = !better.has("list") && !first.has("list") && !better.optString("answer").let { it.contains("MISSING") || it.startsWith("NOT FOUND") }
@@ -281,13 +282,13 @@ class Tools(
             asked.isNotEmpty() -> "meru"
             else -> destination ?: "meru"
         }
-        val r = desk.call(name, args)
+        val r = eventDesk.call(name, args)
         if (!r.optBoolean("ok")) return r
         if (!real) { writers.addLast("desk"); return r }
         if (dest == "calendar") return toCalendar(r)
         destination = "meru"
         val added = (0 until (r.optJSONArray("ids")?.length() ?: 0)).mapNotNull { i -> r.getJSONArray("ids").optString(i) }
-        val events = desk.snapshot().events.filter { it.id in added }
+        val events = eventDesk.events.filter { it.id in added }
         val tasks = mutableListOf<String>()
         val problems = mutableListOf<String>()
         events.forEach { e ->
@@ -329,7 +330,7 @@ class Tools(
     private fun toCalendar(r: JSONObject): JSONObject {
         val cal = calendar ?: return JSONObject().put("error", "the phone calendar isn't available")
         val added = (0 until (r.optJSONArray("ids")?.length() ?: 0)).mapNotNull { i -> r.getJSONArray("ids").optString(i) }
-        val events = desk.snapshot().events.filter { it.id in added }
+        val events = eventDesk.events.filter { it.id in added }
         val ids = mutableListOf<Long>()
         val problems = mutableListOf<String>()
         var reminders = 0
@@ -344,7 +345,7 @@ class Tools(
             }
         }
         if (ids.isEmpty()) {
-            desk.call("undo", JSONObject())
+            eventDesk.call("undo", JSONObject())
             return JSONObject().put("error", "nothing was saved in the phone calendar").put("problems", JSONArray(problems))
         }
         destination = "calendar"
@@ -365,22 +366,22 @@ class Tools(
     private fun undo(): JSONObject {
         // What was taken back can be said again, however it was undone.
         repeats.clearEchoes()
-        val who = writers.removeLastOrNull() ?: return if (real) meru.call("undo", JSONObject()) else desk.call("undo", JSONObject())
+        val who = writers.removeLastOrNull() ?: return if (real) meru.call("undo", JSONObject()) else eventDesk.call("undo", JSONObject())
         return when {
-            who == "desk" -> desk.call("undo", JSONObject())
+            who == "desk" -> eventDesk.call("undo", JSONObject())
             who == "meru" -> meru.call("undo", JSONObject())
             who.startsWith("cal:") -> {
                 val ids = who.removePrefix("cal:").substringBefore(";").split(",").mapNotNull { it.toLongOrNull() }
                 val tasks = who.substringAfter(";").toIntOrNull() ?: 0
                 val gone = ids.count { calendar?.remove(it) == true }
                 repeat(tasks) { meru.call("undo", JSONObject()) }
-                desk.call("undo", JSONObject())
+                eventDesk.call("undo", JSONObject())
                 JSONObject().put("ok", true).put("say", "Undone: $gone event${if (gone == 1) "" else "s"} removed from the phone calendar.")
             }
             else -> {
                 val n = who.substringAfter(":").toIntOrNull() ?: 0
                 repeat(n) { meru.call("undo", JSONObject()) }
-                desk.call("undo", JSONObject())
+                eventDesk.call("undo", JSONObject())
                 JSONObject().put("ok", true).put("say", "Undone: the $n task${if (n == 1) "" else "s"} just added.")
             }
         }
