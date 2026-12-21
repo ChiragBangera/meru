@@ -65,7 +65,8 @@ internal data class LiveSettings(
     val model: String = "gemini-4-live",
     val voice: String = "Kore",
     val language: String = "English",
-    val waitMs: Int = 800,
+    /** How long you can stop mid-sentence before Meru takes its turn. Most people pause to think. */
+    val waitMs: Int = PAUSE,
     val boost: Boolean = false,
     val pretend: Boolean = false,
     val accepted: Boolean = false,
@@ -80,7 +81,7 @@ internal data class LiveSettings(
 ) {
     fun save(p: SharedPreferences) {
         p.edit().putString("model", model).putString("voice", voice).putString("language", language)
-            .putInt("wait", waitMs).putBoolean("boost", boost).putBoolean("pretend", pretend)
+            .putInt("pause", waitMs).putBoolean("boost", boost).putBoolean("pretend", pretend)
             .putBoolean("accepted", accepted).putString("route", route).putBoolean("captions", captions)
             // A new key on purpose: 0.8.3 shipped "talkback" with the opposite meaning (ON meant
             // silent saves). Ignoring it keeps a stored value from turning talk back on by surprise.
@@ -88,13 +89,22 @@ internal data class LiveSettings(
     }
 
     companion object {
+        const val PAUSE = 2500
+        /** The default up to 0.9.0. Saving a key stored it with everything else, so it isn't a choice. */
+        private const val OLD_PAUSE = 800
+
+        /** "wait" is the old name. Under the new one, 0.8 s is there only because someone picked it. */
+        private fun pause(p: SharedPreferences): Int =
+            if (p.contains("pause")) p.getInt("pause", PAUSE)
+            else p.getInt("wait", PAUSE).let { if (it == OLD_PAUSE) PAUSE else it }
+
         fun load(p: SharedPreferences) = LiveSettings(
             model = p.getString("model", null).orEmpty().ifBlank { "gemini-4-live" },
             voice = p.getString("voice", "Kore").orEmpty(),
             // English only (16 Dec 2026): other languages broke the app's own checks, which read
             // the user's words in English. A language saved by 0.1.0–0.1.2 is ignored.
             language = "English",
-            waitMs = p.getInt("wait", 800), boost = p.getBoolean("boost", false),
+            waitMs = pause(p), boost = p.getBoolean("boost", false),
             pretend = BuildConfig.BUILD_TYPE != "release" && p.getBoolean("pretend", false),
             accepted = p.getBoolean("accepted", false), route = p.getString("route", "auto").orEmpty(),
             captions = p.getBoolean("captions", true),
