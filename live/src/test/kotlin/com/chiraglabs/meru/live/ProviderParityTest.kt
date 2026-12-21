@@ -116,28 +116,51 @@ class ProviderParityTest {
         val server = okhttp3.mockwebserver.MockWebServer()
         val connections = LinkedBlockingQueue<okhttp3.WebSocket>()
         val setups = LinkedBlockingQueue<JSONObject>()
+        val replies = LinkedBlockingQueue<JSONObject>()
         repeat(3) {
             server.enqueue(okhttp3.mockwebserver.MockResponse().withWebSocketUpgrade(object : okhttp3.WebSocketListener() {
                 override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) { connections.add(webSocket) }
                 override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
-                    setups.add(JSONObject(text).getJSONObject("setup").getJSONObject("sessionResumption"))
-                    webSocket.send("""{"setupComplete":{}}""")
+                    val frame = JSONObject(text)
+                    frame.optJSONObject("setup")?.let {
+                        setups.add(it.getJSONObject("sessionResumption"))
+                        webSocket.send("""{"setupComplete":{}}""")
+                    }
+                    frame.optJSONObject("toolResponse")?.let {
+                        replies.add(it.getJSONArray("functionResponses").getJSONObject(0))
+                    }
                 }
                 override fun onClosing(webSocket: okhttp3.WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
             }))
         }
         server.start()
         val events = Recorder()
-        val session = LiveSession("test", "mock", "Kore", "fixed", JSONArray(), false, { _, _ -> error("unexpected") },
-            { null }, events, socketUrl = server.url("/").toString().replaceFirst("http", "ws"))
+        val meru = FakeMeru({ Evals.NOW }, Evals.ZONE)
+        lateinit var session: LiveSession
+        val tools = Tools(meru, null, heard = { session.heard() }, turn = { session.utterance })
+        session = LiveSession("test", "mock", "Kore", "fixed", Brain.tools(), false, tools::run,
+            { null }, events, isWrite = Brain::changed, socketUrl = server.url("/").toString().replaceFirst("http", "ws"))
+        fun addWater(connection: okhttp3.WebSocket): JSONObject {
+            val call = """{"id":"water","name":"add_count","args":{"habit":"h2","amount":2,"said":"I drank two glasses of water"}}"""
+            assertTrue(connection.send("""{"toolCall":{"functionCalls":[$call]}}"""))
+            val reply = requireNotNull(replies.poll(4, TimeUnit.SECONDS))
+            assertEquals("water", reply.getString("id"))
+            return reply.getJSONObject("response")
+        }
         try {
             session.start()
             assertEquals(0, requireNotNull(setups.poll(4, TimeUnit.SECONDS)).length())
             val first = requireNotNull(connections.poll())
+            first.send("""{"serverContent":{"inputTranscription":{"text":"I drank two glasses of water"}}}""")
+            assertTrue(addWater(first).getBoolean("ok"))
             first.send("""{"sessionResumptionUpdate":{"resumable":true,"newHandle":"first"}}""")
             first.send("""{"goAway":{"timeLeft":"2s"}}""")
             assertEquals("first", requireNotNull(setups.poll(4, TimeUnit.SECONDS)).getString("handle"))
             val second = requireNotNull(connections.poll())
+            val replay = addWater(second)
+            assertTrue(replay.getBoolean("ok"))
+            assertFalse(replay.getBoolean("changed"))
+            assertEquals(4.0, meru.snapshot().habits.single { it.id == "h2" }.amount, 0.0)
             second.send("""{"sessionResumptionUpdate":{"resumable":true,"newHandle":"second"}}""")
             second.send("""{"sessionResumptionUpdate":{"resumable":false,"newHandle":"ignore"}}""")
             second.close(1000, "retry")
