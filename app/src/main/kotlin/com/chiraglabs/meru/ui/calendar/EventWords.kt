@@ -133,3 +133,54 @@ fun contrast(color: Int, on: Int): Double = ColorUtils.calculateContrast(color o
 /** A calendar's own colour, taken towards [ink] only as far as it needs to be seen on [on] (3 to 1). */
 fun readable(color: Int, on: Int, ink: Int): Int =
     (0..10).map { if (it == 0) color else ColorUtils.blendARGB(color, ink, it / 10f) }.firstOrNull { contrast(it, on) >= 3.0 } ?: ink
+
+/** The week with some layers hidden; the now line stays between the same moments. */
+fun WeekColumn.without(hidden: Set<Layer>): WeekColumn = if (hidden.isEmpty()) this else copy(
+    items = items.without(hidden),
+    nowAt = nowAt?.let { chips.take(it).without(hidden).size },
+)
+
+fun CalendarWeekUi.without(hidden: Set<Layer>): CalendarWeekUi = copy(columns = columns.map { it.without(hidden) }, bars = if (Layer.EVENTS in hidden) emptyList() else bars)
+
+fun CalendarMonthUi.without(hidden: Set<Layer>): CalendarMonthUi = copy(
+    cells = cells.map { it.copy(items = it.items.without(hidden), arcs = if (Layer.HABITS in hidden) emptyList() else it.arcs) },
+    bars = if (Layer.EVENTS in hidden) bars.map { emptyList() } else bars,
+)
+
+/** The all-day rows before "2 more" is tapped: a habit and an event, so neither kind goes unseen. */
+fun folded(rows: List<AllDayRow>): List<AllDayRow> {
+    if (rows.size <= 3) return rows
+    val first = rows.first()
+    return listOf(first, rows.firstOrNull { it.event != null && it != first } ?: rows[1])
+}
+
+/** "Free 11:30–1 · 1 h 30 m". */
+fun Gap.words(is24: Boolean): String = "Free ${CalendarModel.shortClock(from, is24)}–${CalendarModel.shortClock(to, is24)} · ${lengthWords(to - from)}"
+
+/** Where adding in it begins: the first quarter hour inside. */
+val Gap.start get() = (from + 14) / 15 * 15
+
+/** Month's day list, the time on the left. */
+fun CalItem.timeWords(date: LocalDate, is24: Boolean, zone: ZoneId): String {
+    fun clock(minute: Int) = com.chiraglabs.meru.data.clockWords(minute, is24)
+    return when {
+        event?.long == true -> "all day"
+        event != null && event.firstDate(zone) < date -> "to " + clock(CalendarModel.minuteOf(event.end, event.end, zone))
+        else -> minute?.let(::clock) ?: "any time"
+    }
+}
+
+/** And under the name. */
+fun CalItem.moreWords(date: LocalDate, zone: ZoneId): String = when {
+    event != null -> listOfNotNull(event.source.name, if (event.long) event.untilWords(date, zone) else lengthWords(((event.end - event.begin) / 60_000L).toInt()).takeIf { event.end > event.begin }).joinToString(" · ")
+    look == ItemLook.TASK_DONE -> "Task, done"
+    look == ItemLook.OVERDUE -> "Task, overdue"
+    else -> "Task"
+}
+
+/** "Planned" for a day to come, "5 of 8 kept" once it has begun to count. */
+fun habitWords(habits: List<CalItem>): String =
+    if (habits.none { it.look == ItemLook.KEPT || it.look == ItemLook.MISSED }) "Planned" else "${habits.count { it.look == ItemLook.KEPT }} of ${habits.size} kept"
+
+/** "Runs into Dentist at 11". */
+fun Clash.words(is24: Boolean): String = "Runs into $with at ${CalendarModel.shortClock(at, is24)}"

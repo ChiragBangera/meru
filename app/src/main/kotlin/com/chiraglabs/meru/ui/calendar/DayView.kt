@@ -8,7 +8,6 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,7 +62,7 @@ private val BLOCK_LEFT = 76.dp
 private val GUTTER = 16.dp
 
 /**
- * Day (board Day): the week, the key, All day and the timeline. The whole
+ * Day (board Day): the week, the three buttons, All day and the timeline. The whole
  * day is drawn to scale, every hour the same height, so any empty time can be
  * tapped to add there; hold a planned habit to drag it.
  */
@@ -83,6 +81,10 @@ fun DayView(
     onStart: (DayBlock) -> Unit,
     onLetGo: (DayBlock, Int) -> Unit,
     onDragging: (Boolean) -> Unit = {},
+    top: @Composable () -> Unit,
+    bar: @Composable () -> Unit,
+    /** The three buttons and any notice about calendars. */
+    layers: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val view = LocalView.current
@@ -113,9 +115,9 @@ fun DayView(
     LaunchedEffect(adding?.minute, adding?.day) {
         val a = adding ?: return@LaunchedEffect
         if (a.day != ui.day || timelineTop <= 0f) return@LaunchedEffect
-        // Just under the header, so the ghost shows above the sheet (at most 480 dp tall).
+        // Just under the small top, so the ghost shows above the sheet (at most 480 dp tall).
         val y = with(density) { timeline.y(a.minute).dp.toPx() } + timelineTop
-        scroll.animateScrollTo((y - with(density) { 28.dp.toPx() }).roundToInt().coerceAtLeast(0))
+        scroll.animateScrollTo((y - with(density) { (SMALL_TOP + 28).dp.toPx() }).roundToInt().coerceAtLeast(0))
     }
 
     // So does the move being asked about.
@@ -127,10 +129,11 @@ fun DayView(
     }
 
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().verticalScroll(scroll, enabled = dragKey == null)) {
+    TuckingPage(scroll, top, bar, scrollable = dragKey == null) {
         WeekStrip(ui.strip, onPickDay)
-        CalendarKey(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
-        if (ui.allDay.isNotEmpty()) AllDayCard(ui.allDay, onOpenAllDay)
+        Spacer(Modifier.height(6.dp))
+        layers()
+        if (ui.allDay.isNotEmpty()) androidx.compose.runtime.key(ui.day) { AllDayCard(ui.allDay, onOpenAllDay) }
         Spacer(Modifier.height(12.dp))
 
         val hourLine = CalColors.hourLine
@@ -206,7 +209,8 @@ fun DayView(
                 StartDotMark(habitAccent(s.habit).main, Modifier.offset(x = 57.dp, y = (timeline.y(s.minute) - 5).dp).zIndex(4f))
             }
             // Blocks keep their own times; a moment's label finds room around them.
-            val tops = remember(timeline, ui.blocks) { blockTops(timeline, ui.blocks) }
+            val strips = remember(ui.blocks) { lanes(ui.blocks) }
+            val tops = remember(timeline, ui.blocks) { blockTops(timeline, ui.blocks, strips) }
             fun clear(y: Float): Boolean = ui.blocks.none { bl ->
                 val t = tops[bl.key] ?: return@none false
                 y + 16f > t && y < t + blockHeight(timeline, bl.from, bl.to)
@@ -230,18 +234,23 @@ fun DayView(
                     Text(clockWords(m.minute, is24), style = MonoMeta, color = ink3)
                 }
             }
+            if (moved == null && addingHere == null) ui.free.forEach { gap ->
+                FreeTime(timeline, gap, is24, clear = { y -> ui.moments.none { kotlin.math.abs(timeline.y(it.minute) - y) < 16f } }) { onAddAt(gap.start) }
+            }
             ui.blocks.forEach { b ->
+                val lane = strips[b.key] ?: Lane(0, 1)
                 val isMoving = moved?.first?.key == b.key
                 val top = tops[b.key] ?: (timeline.y(b.from) + 1)
                 if (isMoving && dragging == null) {
-                    GhostBlock(timeline, b, "was " + clockRange(b.from, b.to, is24), top)
+                    GhostBlock(timeline, b, "was " + clockRange(b.from, b.to, is24), lane, top)
                 } else if (addingHere != null && isSameHabitPicked(addingHere, b)) {
-                    GhostBlock(timeline, b, "was " + clockWords(b.from, is24) + " · moving to " + clockWords(addingHere.minute, is24), top)
+                    GhostBlock(timeline, b, "was " + clockWords(b.from, is24) + " · moving to " + clockWords(addingHere.minute, is24), lane, top)
                 } else {
                     Block(
                         timeline = timeline,
                         b = b,
-                        top = tops[b.key] ?: (timeline.y(b.from) + 1),
+                        top = top,
+                        lane = lane,
                         ghost = if (isMoving) "was " + clockRange(b.from, b.to, is24) else null,
                         onTap = { onOpenBlock(b) },
                         onStart = { onStart(b) },

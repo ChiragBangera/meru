@@ -68,6 +68,9 @@ fun rememberEvents(google: GoogleCalendar, from: Long, until: Long, retry: Int =
     val chosen by google.choices.state.collectAsStateWithLifecycle()
     var visit by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { visit++ }
+    // Which days, from which calendars, the last read was for: other days wait for theirs.
+    val asked = Triple(from, until, chosen.calendars)
+    val readFor = remember { arrayOfNulls<Any>(1) }
     val read by produceState(
         if (chosen.calendars.isEmpty()) CalendarRead(Access.NONE) else CalendarRead(Access.ON, loading = true),
         google, chosen.calendars, from, until, retry, visit,
@@ -76,8 +79,9 @@ fun rememberEvents(google: GoogleCalendar, from: Long, until: Long, retry: Int =
             value = CalendarRead(Access.NONE)
             return@produceState
         }
-        value = value.copy(loading = true)
+        if (readFor[0] != asked) value = value.copy(loading = true)
         value = withContext(Dispatchers.IO) { google.read(from, until) }
+        readFor[0] = asked
         google.changes.collect { value = withContext(Dispatchers.IO) { google.read(from, until) } }
     }
     return read
