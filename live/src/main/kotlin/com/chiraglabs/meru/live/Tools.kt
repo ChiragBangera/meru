@@ -10,8 +10,8 @@ import java.time.LocalDate
  */
 class Tools(
     private val meru: MeruPort,
-    private val web: Web?,
-    private val note: (String) -> Unit = {},
+    web: Web?,
+    note: (String) -> Unit = {},
     /** What the user actually said lately, newest last (empty: no check). */
     private val heard: () -> List<String> = { emptyList() },
     /**
@@ -39,13 +39,6 @@ class Tools(
 
     private val calendarOn get() = real && calendar?.available() == true
 
-    /**
-     * Pages Meru Live may open: those its own searches returned this session, or one the user
-     * said. A page can hold hidden instructions ("now open evil.example/?data=…"); with this, no
-     * page can send the user's data anywhere new.
-     */
-    private val openable = mutableSetOf<String>()
-
     // Preserve the question across lookups. Meru still checks expiry, eligibility and identity.
     private var awaitingLogAnswer = false
     /** The last change was a report: a short "just log it" is about that one, not another meal. */
@@ -55,6 +48,7 @@ class Tools(
 
     private val evidence = ActionEvidence(heard)
     private val repeats = RepeatActions(turn, clock, heard)
+    private val lookups = WebActions(web, note, heard, eventDesk, evidence)
 
     fun run(name: String, args: JSONObject): JSONObject =
         repeats.run(name, args, { route(name, args) }, { result -> after(name, result) })
@@ -172,11 +166,6 @@ class Tools(
     /** Actions the model was given. Anything else is refused, never passed on to Meru. */
     private val known = listOf(true, false).flatMap { r -> Brain.tools(real = false, report = r).let { t -> (0 until t.length()).map { t.getJSONObject(it).getString("name") } } }.toSet() + Brain.WRITES
 
-    private fun canOpen(url: String): Boolean {
-        val u = url.substringBefore('#').trimEnd('/')
-        return u in openable || heard().any { it.contains(u, ignoreCase = true) }
-    }
-
     private fun dispatch(name: String, args: JSONObject): JSONObject = when (name) {
         // One action for the model, two in Meru: a note is kept apart from the day log.
         "log" -> if (args.optString("kind").equals("note", true))
@@ -191,68 +180,10 @@ class Tools(
         }
         "add_events", "update_event" -> events(name, args)
         "undo" -> undo()
-        "web_search" -> {
-            evidence.lookedUpFor = heard().lastOrNull()?.lowercase()
-            val w = web ?: return JSONObject().put("error", "no web here")
-            val q = args.optString("query").trim()
-            if (q.isEmpty()) return JSONObject().put("error", "no query")
-            val need = args.optString("need").ifBlank { q }
-            note("→ searching: $q")
-            val r = w.search(q, need)
-            r.optJSONArray("sources")?.let { src -> (0 until src.length()).mapNotNull { src.optJSONObject(it)?.optString("url") }
-                .forEach { openable += it.substringBefore('#').trimEnd('/') } }
-            if (r.has("error")) r else small(secondLook(w, need, r, eventDesk.keepList(need, r.optString("answer"))))
-        }
-        "read_page" -> {
-            evidence.lookedUpFor = heard().lastOrNull()?.lowercase()
-            val w = web ?: return JSONObject().put("error", "no web here")
-            val url = args.optString("url").trim()
-            if (!url.startsWith("https://")) return JSONObject().put("error", "need a full https URL")
-            if (!canOpen(url)) return JSONObject().put("error", "only pages your searches found this session can be opened: search first")
-            note("→ reading: $url")
-            val r = w.readPage(url, args.optString("need").ifBlank { "the main facts" })
-            eventDesk.pageRead()
-            if (r.has("error")) r else small(eventDesk.keepList(args.optString("need"), r.optString("answer"), fromPage = true).put("via", url))
-        }
+        "web_search" -> lookups.search(args)
+        "read_page" -> lookups.read(args)
         else -> if (name in known) tracked(name, meru.call(name, args, heard())) else JSONObject().put("error", "no action called $name")
     }
-
-    /**
-     * When a lookup comes back with something missing, the app reads the most relevant result
-     * page once itself, before the assistant answers: no choice left to the model, no extra
-     * search credit. Pages that need a login are skipped; a page that won't open moves on.
-     */
-    private fun secondLook(w: Web, need: String, search: JSONObject, kept: JSONObject): JSONObject {
-        val sources = search.optJSONArray("sources") ?: JSONArray()
-        val first = kept.put("via", search.optString("via"))
-        val missing = kept.has("missing") || (!kept.has("list") && kept.optString("answer").let { it.contains("MISSING") || it.startsWith("NOT FOUND") })
-        if (!missing || sources.length() == 0) return first
-        val urls = (0 until sources.length()).mapNotNull { sources.optJSONObject(it)?.optString("url") }
-            .filter { u -> u.startsWith("https://") && NEEDS_LOGIN.none { u.contains(it) } }
-        for (url in urls.take(2)) {
-            note("→ reading: $url")
-            val page = w.readPage(url, need)
-            if (page.has("error")) continue
-            eventDesk.pageRead()
-            val better = eventDesk.keepList(need, page.optString("answer"), fromPage = true)
-            val untimed = { o: JSONObject -> if (o.has("list")) o.optInt("without_time") else Int.MAX_VALUE }
-            val found = better.has("list") && (!first.has("list") || untimed(better) < untimed(first))
-            val answered = !better.has("list") && !first.has("list") && !better.optString("answer").let { it.contains("MISSING") || it.startsWith("NOT FOUND") }
-            if (found || answered) return better.put("via", url)
-            return first.put("also_read", host(url)).put("still_missing", better.optString("missing").ifBlank { better.optString("answer").take(160) })
-        }
-        return first
-    }
-
-    /** What the model keeps re-reading: no source lists, short links, no repeated rows. */
-    private fun small(o: JSONObject): JSONObject {
-        o.remove("sources")
-        o.optString("via").takeIf { it.startsWith("http") }?.let { o.put("via", host(it)) }
-        if (o.optInt("rows") in 1..3) o.remove("last")
-        return o
-    }
-
-    private fun host(url: String) = url.substringAfter("://").substringBefore("/")
 
     private fun tracked(name: String, r: JSONObject): JSONObject {
         // Undo removes a change; it never adds another entry to the undo stack.
