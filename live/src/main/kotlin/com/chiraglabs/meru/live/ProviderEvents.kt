@@ -14,6 +14,8 @@ internal data class ActionReply(val call: ActionCall, val result: JSONObject, va
 /** A batch retains its own reply destination, even if the conversation reconnects. */
 internal sealed interface ProviderEvent {
     data class Usage(val total: Int, val detail: String) : ProviderEvent
+    data class Connecting(val resuming: Boolean) : ProviderEvent
+    data class Ended(val reason: String) : ProviderEvent
     data object Ready : ProviderEvent
     data class Activity(val description: String, val ended: Boolean) : ProviderEvent
     data class Actions(val calls: List<ActionCall>, val respond: (List<ActionReply>) -> Unit) : ProviderEvent

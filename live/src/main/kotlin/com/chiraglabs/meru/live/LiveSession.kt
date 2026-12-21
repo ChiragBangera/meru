@@ -1,17 +1,8 @@
 package com.chiraglabs.meru.live
 
 import android.os.SystemClock
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
-
-private const val URL =
-    "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 
 /** What the screen hears about. All calls come from OkHttp's thread. */
 interface LiveEvents {
@@ -76,23 +67,13 @@ internal class MealReplyGuard {
     fun interrupted() { held = false }
 }
 
-/**
- * One Gemini Live conversation over a raw WebSocket (no SDK), as the docs at
- * aistudio.google.com/docs/live-api describe it: setup, then mic audio as
- * realtimeInput, Gemini's voice back as 24 kHz PCM in serverContent.
- */
-class LiveSession(
-    private val key: String,
-    private val model: String,
-    private val voice: String,
-    private val systemText: String,
-    private val toolDecls: JSONArray,
-    private val search: Boolean,
+/** Coordinates one conversation. Only the compatibility constructor selects Gemini. */
+class LiveSession internal constructor(
+    options: SessionOptions,
+    factory: VoiceProviderFactory,
     private val runTool: (String, JSONObject) -> JSONObject,
     private val audio: () -> CallAudio?,
     private val events: LiveEvents,
-    /** How long you can pause before Gemini takes its turn. */
-    private val waitMs: Int = 1200,
     /** Whether an action changed Meru (so a reply claiming a change can be checked). */
     private val isWrite: (String, JSONObject) -> Boolean = { _, _ -> false },
     /** Catch replies that claim a change nothing made. English wording only, for now. */
@@ -103,11 +84,43 @@ class LiveSession(
     private val numberCheck: Boolean = false,
     /** Talk back option: off = speak only answers and clarifications; successful changes stay silent. */
     private val talkBack: Boolean = false,
-    /** Test hook: a local WebSocket instead of Gemini. */
-    private val socketUrl: String = URL,
 ) {
+    constructor(
+        key: String,
+        model: String,
+        voice: String,
+        systemText: String,
+        toolDecls: JSONArray,
+        search: Boolean,
+        runTool: (String, JSONObject) -> JSONObject,
+        audio: () -> CallAudio?,
+        events: LiveEvents,
+        /** How long you can pause before Gemini takes its turn. */
+        waitMs: Int = 1200,
+        /** Whether an action changed Meru (so a reply claiming a change can be checked). */
+        isWrite: (String, JSONObject) -> Boolean = { _, _ -> false },
+        /** Catch replies that claim a change nothing made. English wording only, for now. */
+        claimCheck: Boolean = false,
+        /** The user's language is written in Latin letters: a reply in another script gets sent back (15 Dec: Mandarin to an English speaker). */
+        latinOnly: Boolean = false,
+        /** Strict: numbers and times in a reply must come from Meru's answers or the user's words ([Numbers]). */
+        numberCheck: Boolean = false,
+        /** Talk back option: off = speak only answers and clarifications; successful changes stay silent. */
+        talkBack: Boolean = false,
+        /** Test hook: a local WebSocket instead of Gemini. */
+        socketUrl: String = GEMINI_SOCKET_URL,
+    ) : this(
+        SessionOptions(model, voice, systemText, toolDecls, search, waitMs),
+        VoiceProviderFactory { config, emit -> GeminiConnection(key, socketUrl, config, emit) },
+        runTool, audio, events, isWrite, claimCheck, latinOnly, numberCheck, talkBack,
+    )
+
+    private val provider = factory.create(options, ::receive)
+    private val unavailable = provider.capabilities.missing(options)
+    @Volatile private var stopped = false
+
     /** What backs a number: the instructions (brief, date), every action result, the user's words. */
-    private val evidence = StringBuilder(systemText)
+    private val evidence = StringBuilder(options.systemText)
     @Volatile private var numbersSent = false
     @Volatile private var languageSent = false
     // Since the user last spoke: did any action change Meru, and was a correction already sent?
@@ -138,17 +151,6 @@ class LiveSession(
     @Volatile private var mealPrompted = false
     @Volatile private var toolInModelTurn = false
     @Volatile private var pendingTools = 0
-    private val client = OkHttpClient.Builder()
-        .readTimeout(0, TimeUnit.MILLISECONDS)
-        .pingInterval(20, TimeUnit.SECONDS)
-        .build()
-
-    @Volatile private var ws: WebSocket? = null
-    @Volatile private var ready = false
-    @Volatile private var stopped = false
-    @Volatile private var handle: String? = null
-    @Volatile private var reconnects = 0
-
     // Turn bookkeeping for the latency numbers.
     @Volatile private var awaitingFirstAudio = true
     @Volatile private var turnEndedAt = 0L
@@ -156,7 +158,6 @@ class LiveSession(
     @Volatile private var youNewTurn = true
     @Volatile private var geminiNewTurn = true
 
-    @Volatile private var connectAt = 0L
     @Volatile private var lastUsage = ""
     /** Each reply re-reads the whole conversation; this adds up what Google counted, turn by turn. */
     @Volatile private var lastTotal = 0
@@ -265,31 +266,12 @@ class LiveSession(
     }
 
     fun start() {
-        TestLog.d("starting: model $model, google search ${if (search) "on" else "off"}")
-        connect(null)
+        if (unavailable != null) events.ended("Provider does not support $unavailable")
+        else provider.start()
     }
 
-    private fun connect(resume: String?) {
-        ready = false
-        connectAt = SystemClock.elapsedRealtime()
-        events.status(if (resume == null) "Connecting…" else "Reconnecting…")
-        val req = Request.Builder().url("$socketUrl?key=$key").build()
-        ws = client.newWebSocket(req, Listener(resume))
-    }
-
-    private val protocol = GeminiProtocol(SessionOptions(model, voice, systemText, toolDecls, search, waitMs))
-
-    /** 40 ms of mic audio. Dropped until Google says setup is complete. */
-    fun sendMic(pcm16k: ByteArray) {
-        if (!ready || stopped) return
-        ws?.send(protocol.audio(pcm16k))
-    }
-
-    /** The mic was let go (hold to talk): Google answers now instead of waiting for silence. */
-    fun endAudio() {
-        if (!ready || stopped) return
-        ws?.send(protocol.endAudio())
-    }
+    fun sendMic(pcm16k: ByteArray) = provider.sendMic(pcm16k)
+    fun endAudio() = provider.endAudio()
 
     /** The phone heard you over Gemini: go quiet now and drop the rest of this reply. */
     @Volatile private var muteTurn = false
@@ -311,7 +293,7 @@ class LiveSession(
         // Tells Gemini where you really were, and (per the docs) stops the rest of this reply.
         val note = if (heard.isEmpty()) "[Note from the app, not spoken by the user: the user cut you off before hearing any of that reply. Treat it as unsaid.]"
             else "[Note from the app, not spoken by the user: the user cut you off. They only heard: \"$heard\". Everything after that was not heard. If they ask you to go on, continue right after that point.]"
-        ws?.send(protocol.text(note, false))
+        provider.correct(note, false)
     }
 
     private fun resetTurnChecks() {
@@ -343,51 +325,12 @@ class LiveSession(
     }
 
     private fun note(text: String, turnComplete: Boolean, fromApp: Boolean = true) {
-        ws?.send(protocol.text(text, turnComplete))
+        if (fromApp) provider.correct(text, turnComplete) else provider.sendText(text)
     }
 
     fun stop() {
         stopped = true
-        ws?.close(1000, "bye")
-        ws = null
-    }
-
-    private inner class Listener(private val resume: String?) : WebSocketListener() {
-        override fun onOpen(webSocket: WebSocket, response: Response) {
-            webSocket.send(protocol.setup(resume))
-        }
-
-        override fun onMessage(webSocket: WebSocket, text: String) = handle(webSocket, text)
-
-        override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) = handle(webSocket, bytes.utf8())
-
-        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-            webSocket.close(1000, null)
-        }
-
-        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            if (webSocket !== ws) return
-            TestLog.d("closed $code $reason")
-            ended("Closed ($code) ${reason.ifBlank { "" }}".trim())
-        }
-
-        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            if (webSocket !== ws) return
-            TestLog.d("failure ${response?.code} ${t.message}")
-            ended("Connection failed: ${response?.code ?: ""} ${t.message ?: t.javaClass.simpleName}".trim())
-        }
-    }
-
-    private fun ended(reason: String) {
-        ready = false
-        if (stopped) return
-        val h = handle
-        if (h != null && reconnects < 5) {
-            reconnects++
-            connect(h)
-        } else {
-            events.ended(reason)
-        }
+        provider.stop()
     }
 
     private var geminiSpoke = false
@@ -398,28 +341,17 @@ class LiveSession(
         msg.chunked(3500).forEachIndexed { i, part -> TestLog.d((if (i == 0) "" else "  …${i + 1}: ") + part) }
     }
 
-    private fun handle(socket: WebSocket, text: String) {
-        protocol.receive(text, ::receive, { socket.send(it) }, transfer = {
-            TestLog.d("goAway $it")
-            val h = handle
-            if (h != null && !stopped) {
-                connect(h)
-                socket.close(1000, "moving")
-            }
-        }, resume = { handle = it })
-    }
-
     private fun receive(event: ProviderEvent) {
+        if (stopped) return
         when (event) {
+            is ProviderEvent.Connecting -> events.status(if (event.resuming) "Reconnecting…" else "Connecting…")
+            is ProviderEvent.Ended -> events.ended(event.reason)
             is ProviderEvent.Usage -> {
                 events.tokens(event.total)
                 lastTotal = event.total
                 lastUsage = event.detail
             }
             ProviderEvent.Ready -> {
-                ready = true
-                reconnects = 0
-                TestLog.d("setup complete in ${SystemClock.elapsedRealtime() - connectAt} ms")
                 events.status("Listening")
                 events.ready()
             }
@@ -485,7 +417,7 @@ class LiveSession(
                 if (result.optString("resolved_as", name) == "log" &&
                     (result.optBoolean("needs_answer") || result.optBoolean("ok"))) mealAnswered = true
                 synchronized(evidence) { evidence.append('\n').append(result.toString()) }
-                events.tool(name, args, result)
+                if (!stopped) events.tool(name, args, result)
                 logLong("tool $name $args -> $result")
                 responses += ActionReply(call, Brain.forModel(result))
             }
@@ -507,7 +439,7 @@ class LiveSession(
                 }
                 event.respond(responses)
             }
-            if (closeSilently) events.silentSaved()
+            if (closeSilently && !stopped) events.silentSaved()
         }.start()
     }
 
