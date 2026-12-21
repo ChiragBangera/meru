@@ -1,5 +1,6 @@
 package com.chiraglabs.meru.voice
 
+import com.chiraglabs.meru.live.HabitCreation
 import androidx.room.withTransaction
 import com.chiraglabs.meru.data.*
 import kotlinx.coroutines.flow.first
@@ -58,18 +59,19 @@ internal class LiveLog(
     }
 
     /** A reply to "which habit?" may come back through check_habit, naming the one they chose. */
-    suspend fun answerCheck(a: JSONObject, words: String): JSONObject? {
+    suspend fun answerCheck(a: JSONObject, words: String, hasTranscript: Boolean): JSONObject? {
         val q = pending?.takeIf { recent(it.entry) && it.options.isNotEmpty() } ?: return null
         val text = tidy(words)
         val i = q.options.indexOfFirst { a.optString("habit") == "h${it.id}" || a.optString("habit").equals(it.title, true) }
         if (i < 0 || text == q.words || mealName(text)?.let { it != q.entry.label } == true) return null
-        return run(JSONObject(a.toString()).put("kind", "reply").apply { if (!AFFIRMATION.matches(text)) put("which", i + 1) }, words)
+        return run(JSONObject(a.toString()).put("kind", "reply").apply { if (!AFFIRMATION.matches(text)) put("which", i + 1) }, words, hasTranscript)
     }
 
     suspend fun answerCreate(a: JSONObject, words: String): JSONObject? {
         val text = tidy(words)
+        if (text.isBlank()) return null
         val target = LogTopic.fromTitle(a.optString("title"))
-        if (target != null && (NEGATIVE.containsMatchIn(text) || LOG_ONLY.containsMatchIn(text))) {
+        if (target != null && (negative(text) || LOG_ONLY.containsMatchIn(text))) {
             return run(JSONObject().put("kind", "reply"), words)
         }
         this.words = text
@@ -93,8 +95,11 @@ internal class LiveLog(
             direct = true, logOnly = false, repeats = false, correcting = false, reset = false)
     }
 
-    private fun converting(text: String) = CREATE.containsMatchIn(text) && HABIT.containsMatchIn(text) &&
-        !NEGATIVE.containsMatchIn(text) && !QUESTION.containsMatchIn(text)
+    private fun negative(text: String) =
+        NEGATIVE.containsMatchIn(if (HabitCreation.mentionsCreation(text)) HabitCreation.withoutReminderOption(text) else text)
+
+    private fun converting(text: String) = HabitCreation.mentionsCreation(text) &&
+        !negative(text) && !HabitCreation.refused(text) && !QUESTION.containsMatchIn(text)
 
     private fun conversionTopic(text: String): LogTopic? {
         val names = TOPIC.findAll(text).mapNotNull { LogTopic.fromTitle(it.value.removeSuffix("s")) }.distinct().toList()
@@ -157,7 +162,7 @@ internal class LiveLog(
     }.replaceFirstChar { it.uppercase() }
 
     /** The model may choose either tool for "I had lunch". Apply exactly the same rules. */
-    suspend fun fromCheck(h: HabitEntity, args: JSONObject, words: String): JSONObject? {
+    suspend fun fromCheck(h: HabitEntity, args: JSONObject, words: String, hasTranscript: Boolean): JSONObject? {
         val text = tidy(words)
         val label = activity(h)
         val named = meals(text)
@@ -168,7 +173,7 @@ internal class LiveLog(
         // "Lunch done" for a Lunch with steps means the whole routine, which the habit code ticks.
         if (decodeSteps(h.stepsJson).isNotEmpty() && DONE.containsMatchIn(text)) return null
         return run(JSONObject(args.toString()).put("kind", if (label == "wake" || label == "snack") label else "meal")
-            .put("label", label).put("habit_named", true), words)
+            .put("label", label).put("habit_named", true), words, hasTranscript)
     }
 
     /** The receipt for what these same words, or a "yes" after them, already saved. Null: nothing yet. */
@@ -205,7 +210,7 @@ internal class LiveLog(
         return if (other.hour in usual && millis(day, other) <= now()) other else t
     }
 
-    suspend fun run(a: JSONObject, words: String): JSONObject {
+    suspend fun run(a: JSONObject, words: String, hasTranscript: Boolean = true): JSONObject {
         val text = tidy(words)
         this.words = text
         val choice = a.optString("choice").lowercase()
@@ -220,20 +225,24 @@ internal class LiveLog(
         val logOnly = LOG_ONLY.containsMatchIn(text)
         val reset = RESET.containsMatchIn(text)
         // "I had lunch but haven't done my walk" is still lunch: only a no about the meal itself counts.
-        val refused = NEGATIVE.containsMatchIn(named?.let { m -> text.split(CLAUSE).firstOrNull { m in it } } ?: text) && !logOnly && !reset
+        val refused = negative(named?.let { m -> text.split(CLAUSE).firstOrNull { m in it } } ?: text) && !logOnly && !reset
         if (CANCEL.matches(text) || choice == "cancel" || refused) return cancel()
         if (NOT_AN_EVENT.containsMatchIn(text)) return ask("Are you reporting something you already did?")
         if (QUESTION.containsMatchIn(text)) return error("That sounds like a question. Use report to look it up.")
 
         val q = pending?.takeIf { recent(it.entry) }
         val selecting = selection?.takeIf { recent(it.change) }
+        if (q?.createOpen == true || selecting?.conversion != null || HabitCreation.mentionsCreation(text)) {
+            if (!hasTranscript) return error("Confirm the habit name first.")
+            if (HabitCreation.refused(text)) return cancel()
+        }
         val missing = partial?.takeIf(::recent)
         val correcting = choice == "correct" || CORRECT.containsMatchIn(text)
         if (q == null && selecting == null && missing == null && !correcting && !reset) {
             repeated(a, kind, clock, text)?.let { return it }
         }
         if (q?.createOpen == true && (kind == "reply" || YES.containsMatchIn(text))) {
-            if (YES.containsMatchIn(text) || CREATE.containsMatchIn(text)) return finishConversion(q.entry.topic, null)
+            if (YES.containsMatchIn(text) || HabitCreation.hasCreationWord(text)) return finishConversion(q.entry.topic, null)
             return ask("Create a daily ${q.entry.topic.title} habit and leave today open?")
         }
         if (converting(text) && DONE.containsMatchIn(text)) {
@@ -598,7 +607,6 @@ internal class LiveLog(
             ?.takeIf { it in MEALS || it == "wake" || it == "snack" }
         private val TOPIC = Regex("""\b(breakfast|lunch|dinner|snack|drink|wake|sleep|meal)s?\b""")
         private val REFERENCE = Regex("""\b(it|this|that|those|them)\b""")
-        private val HABIT = Regex("""\bhabit\b""")
         private val NOT_AN_EVENT = Regex("""\b(i always (have|eat|take)|i will|i'll|going to|planning to|i plan to)\b""")
         private val QUESTION = Regex("""^(check (if|whether)|did i|have i|when|what|where|how|is my|was my|do i|has my)\b""")
         private val INCOMPLETE = Regex("""(?:i (?:had|ate|drank|am having)|i'm having|had|ate|drank)(?: a| some| my)?""")
@@ -607,7 +615,6 @@ internal class LiveLog(
         private val DONE = Regex("""\b(done|check(?:ed)? off|check|tick|mark|completed)\b""")
         private val AFFIRMATION = Regex("""(?:yes|yep|yeah|okay|ok|sure|please do|do it|go ahead)(?: please)?""")
         private val YES = Regex("""^(yes|yep|yeah|okay|ok|sure|please do|do it|go ahead)\b""")
-        private val CREATE = Regex("""\b(create|add|make|new|turn|convert)\b""")
         private val CANCEL = Regex("""(?:no|nope|cancel|never mind|nevermind|don'?t|forget it|stop)(?: thanks)?""")
         private val RESET = Regex("""\b(ask (?:me )?(?:again|first|every time|before)|forget (?:my |the )?preference|stop automatically)\b""")
         private val NEGATIVE = Regex("""\b(didn'?t|did not|haven'?t|have not|not done|skip(?:ped)?|don'?t|do not)\b""")

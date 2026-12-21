@@ -24,7 +24,7 @@ object Grounding {
             val parts = line.split("|").map { it.trim() }
             val date = parts.getOrNull(0)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             if (date == null) { kept += raw; return@forEach }
-            val time = parts.getOrNull(2)?.let { FakeMeru.clock(it) }
+            val time = parts.getOrNull(2)?.let { VoiceNames.clock(it) }
             val end = parts.getOrNull(3)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             val dateOk = dateWritten(date, text) || (end != null && dateWritten(end, text) && rangeStart(date, text))
             val timeOk = time == null || timeWritten(time, text)

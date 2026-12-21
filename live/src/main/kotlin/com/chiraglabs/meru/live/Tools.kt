@@ -1,0 +1,265 @@
+package com.chiraglabs.meru.live
+
+import org.json.JSONObject
+import java.time.LocalDate
+
+/**
+ * Routes one conversation through its Meru port, lookup lists and event destination.
+ * What goes back to the model is kept small, because it is re-read on every later turn.
+ */
+class Tools(
+    private val meru: MeruPort,
+    web: Web?,
+    note: (String) -> Unit = {},
+    /** What the user actually said lately, newest last. Creation always requires current evidence. */
+    private val heard: () -> List<String> = { emptyList() },
+    /**
+     * Looked-up lists and calendar events. With the pretend Meru it is the pretend Meru itself;
+     * with the real one it checks events (dates, times, duplicates, reminders) before they are
+     * saved in Meru as timed tasks, or in the phone's calendar.
+     */
+    desk: FakeMeru? = meru as? FakeMeru,
+    /** The phone's calendar, when the user allowed it in Settings. Only used with the real Meru. */
+    private val calendar: CalendarStore? = null,
+    /** Which sentence the user is on ([LiveSession.utterance]); below zero: not known. */
+    turn: () -> Int = { -1 },
+    /** Milliseconds, to tell an echo of the last sentence from a second helping. */
+    clock: () -> Long = System::currentTimeMillis,
+) {
+    private val real = meru !== desk
+    private val eventDesk = desk?.eventDesk ?: StagedEvents()
+    // Preserve the question across lookups. Meru still checks expiry, eligibility and identity.
+    private enum class LogQuestion { REPORT, CREATION }
+    private var logQuestion: LogQuestion? = null
+    /** The last change was a report: a short "just log it" is about that one, not another meal. */
+    private var justLogged = false
+    /** The app asked when to remind about an untimed event: the user's short reply is its answer. */
+    private var awaitingEventAnswer = false
+
+    private val evidence = ActionEvidence(heard)
+    private val repeats = RepeatActions(turn, clock, heard)
+    private val lookups = WebActions(web, note, heard, eventDesk, evidence)
+    private val history = ActionUndo(real, meru, calendar, eventDesk, repeats)
+    private val events = EventActions(real, meru, calendar, eventDesk, heard, history)
+
+    fun run(name: String, args: JSONObject): JSONObject =
+        repeats.run(name, args, { route(name, args) }, { result -> after(name, result) })
+
+    private fun after(name: String, result: JSONObject) {
+        // A lookup of a completed habit is evidence of an earlier change. Give the
+        // model the same explicit no-op receipt as a duplicate add_habit call.
+        if (name == "find") {
+            val meal = requestedMealHabit(heard().lastOrNull().orEmpty())
+            val matches = result.optJSONArray("matches")
+            if (meal != null && matches?.length() == 1) {
+                val match = matches.optJSONObject(0)
+                if (match != null && match.optString("habit").equals(meal, true) && match.optString("progress") == "done") {
+                    val title = match.getString("habit")
+                    result.put("say", "$title was already checked off today. Nothing changed.")
+                        .put("changed", false).put("next", "Relay say and stop. No new check or habit.")
+                }
+            }
+        }
+        if (name in Brain.WRITES) {
+            val action = result.optString("resolved_as", name)
+            logQuestion = when {
+                !result.optBoolean("needs_answer") || action !in setOf("log", "check_habit", "add_habit") -> null
+                action == "add_habit" || logQuestion == LogQuestion.CREATION ||
+                    HabitCreation.mentionsCreation(heard().lastOrNull().orEmpty().lowercase()) -> LogQuestion.CREATION
+                else -> LogQuestion.REPORT
+            }
+            justLogged = action == "log" && result.optBoolean("ok")
+            awaitingEventAnswer = name == "add_events" && result.optBoolean("needs_answer")
+        }
+    }
+
+    private fun route(name: String, args: JSONObject): JSONObject {
+        // A refusal answers the open question. It must never pop a previous change off the undo stack.
+        if (name in Brain.WRITES) {
+            // Speech recognition may put a full stop or a dash after "No".
+            // Normalize pauses only for matching. The original transcript still goes to Meru.
+            val words = heard().lastOrNull()?.lowercase()?.replace(SPOKEN_PAUSE, " ")?.trim().orEmpty()
+            // A plain meal report goes to the day log, even if the model
+            // guessed a habit id or tried to create it. Never infer this from tool arguments.
+            val meal = MEAL_REPORT.matchEntire(words)?.groupValues?.get(1)
+            val aboutLog = logQuestion != null || justLogged && name == "log"
+            val normalized = when {
+                meal != null -> JSONObject().put("kind", "meal").put("label", meal)
+                aboutLog && EXISTING_CHECK.matches(words) ->
+                    JSONObject().put("kind", "reply").put("choice", "check")
+                // "Always just log it" is about that report even if the model sent kind=meal (not reply).
+                aboutLog && LOG_ONLY_REPLY.matches(words) ->
+                    JSONObject().put("kind", "reply").put("choice", "log")
+                // Keep the id check on explicit check_habit calls. A task call cannot
+                // legitimately confirm a meal, even if the model supplied a real task id.
+                aboutLog && name != "check_habit" && CONFIRM_LOG.matches(words) ->
+                    JSONObject().put("kind", "reply")
+                else -> null
+            }
+            if (normalized != null) {
+                normalized.put("said", words)
+                evidence.fromUser("log", normalized, awaitingEventAnswer)?.let { return it }
+                return dispatch("log", normalized).also { if (name != "log") it.put("resolved_as", "log") }
+            }
+            // An answer to an open event question ("no reminder", "nine am") is not a cancellation of a meal question.
+            if (awaitingEventAnswer && name == "add_events" && words in setOf("cancel", "never mind")) {
+                awaitingEventAnswer = false
+                return JSONObject().put("ok", true).put("say", "Cancelled. Nothing added.").put("changed", false)
+            }
+            if (words in setOf("no", "nope", "no thanks", "cancel", "never mind") && !(awaitingEventAnswer && name == "add_events")) {
+                return dispatch("log", JSONObject().put("kind", "reply").put("choice", "cancel"))
+            }
+            if (name != "log" && Regex("""^no[,\s]+(?:just|only) (?:log|save|record)\b""").containsMatchIn(words)) {
+                return route("log", JSONObject().put("kind", "reply").put("choice", "log").put("said", words)).put("resolved_as", "log")
+            }
+            // Rejecting a mistaken add_habit here would leave Meru's original question open.
+            if (logQuestion == LogQuestion.CREATION && name == "add_habit" && HabitCreation.refused(words)) {
+                return dispatch("log", JSONObject().put("kind", "reply").put("choice", "cancel"))
+                    .put("resolved_as", "log")
+            }
+        }
+        // "Create a habit called Journaling" means a separate habit even if Journal is a step of another.
+        if (name == "add_habit" && !args.optBoolean("not_a_step", false) &&
+            Regex("""\b(new habit|habit called|habit named|create a habit|add a habit|make a habit)\b""")
+                .containsMatchIn(heard().lastOrNull().orEmpty().lowercase())) {
+            args.put("not_a_step", true)
+        }
+        // The model may forget to pass back the reminder choice the user just gave, or may retype
+        // looked-up rows alongside from_list (the list is authoritative; drop the typed copy).
+        if (name == "add_events") {
+            if (args.optString("from_list").trim().isNotEmpty()) args.remove("events")
+            if (args.optString("remind_at").trim().isEmpty() && NO_REMINDER.containsMatchIn(heard().lastOrNull().orEmpty().lowercase())) {
+                args.put("remind_at", "none")
+            }
+        }
+        // The model can be a day off on "tomorrow" near midnight (UTC vs the phone's date): fix the day it meant.
+        if (name in setOf("add_task", "update_task", "add_events")) {
+            relativeDay(heard().lastOrNull().orEmpty())?.let { day ->
+                when (name) {
+                    "add_task", "update_task" -> args.put("due_date", day.toString())
+                    "add_events" -> if (args.optString("from_list").isBlank()) {
+                        val events = args.optJSONArray("events")
+                        if (events != null) for (i in 0 until events.length()) {
+                            val e = events.optJSONObject(i) ?: continue
+                            val date = e.optString("date")
+                            if (events.length() == 1 || date.isBlank() || date == eventDesk.currentDate().toString()) {
+                                e.put("date", day.toString())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (name in Brain.WRITES) evidence.fromUser(name, args, awaitingEventAnswer)?.let { return it }
+        return dispatch(name, args)
+    }
+
+    /** The day the user last meant by "today", "tonight", "tomorrow" or "the day after tomorrow", if any. */
+    private fun relativeDay(words: String): LocalDate? {
+        val m = Regex("""\b(day after tomorrow|tomorrow|today|tonight)\b""").findAll(words.lowercase()).lastOrNull() ?: return null
+        val days = when (m.value) {
+            "day after tomorrow" -> 2L
+            "tomorrow" -> 1L
+            else -> 0L
+        }
+        return eventDesk.currentDate().plusDays(days)
+    }
+
+    /** Actions the model was given. Anything else is refused, never passed on to Meru. */
+    private val known = listOf(true, false).flatMap { r -> Brain.tools(real = false, report = r).let { t -> (0 until t.length()).map { t.getJSONObject(it).getString("name") } } }.toSet() + Brain.WRITES
+
+    private fun dispatch(name: String, args: JSONObject): JSONObject = when (name) {
+        // One action for the model, two in Meru: a note is kept apart from the day log.
+        "log" -> if (args.optString("kind").equals("note", true))
+            history.tracked("log", meru.call("add_note", JSONObject().put("text", args.optString("what")), heard()))
+            else history.tracked("log", meru.call("log_day", args, heard()))
+        "add_habit" -> evidence.userAskedForHabit(args) ?: history.tracked(name, meru.call(name, args, heard()))
+        "get_today" -> events.today(args)
+        "add_events", "update_event" -> events.save(name, args)
+        "undo" -> history.undo()
+        "web_search" -> lookups.search(args)
+        "read_page" -> lookups.read(args)
+        else -> if (name in known) history.tracked(name, meru.call(name, args, heard())) else JSONObject().put("error", "no action called $name")
+    }
+
+    /** A tap is its own request. Never interpret the previous utterance as the tap. */
+    internal fun undoFromReceipt(): JSONObject {
+        logQuestion = null
+        return history.undo()
+    }
+
+    companion object {
+        // Full utterances only. A named time, food, correction or negation needs normal parsing.
+        internal const val ECHO_MS = 15_000L
+        /** Said on purpose to add to what is there: never an echo of it. */
+        internal val MORE = Regex("\\b(more|another|again|extra)\\b")
+        internal val SPOKEN_PAUSE = Regex("""[\s,.!…—–]+""")
+        private val MEAL_REPORT = Regex("""(?:i(?:'ve| have)? )?(?:(?:just now|just|now|already) )?(?:had|ate|finished) (?:my )?(breakfast|lunch|dinner)(?: just now| now| today)?""")
+        private val CREATE_MEAL = Regex("""(?:please )?(?:add|create|make) (?:a )?(?:new )?(breakfast|lunch|dinner) habit(?: and (?:mark it (?:as )?done|check it off))?""")
+        private val NO_REMINDER = Regex("""\b(no|without|skip|don'?t|do not)\b(?:\s+\w+){0,4}\s+remind(?:er|ers|ing)?\b""")
+
+        internal fun requestedMealHabit(user: String) =
+            CREATE_MEAL.matchEntire(user.trim().trimEnd('.', '!').lowercase())?.groupValues?.get(1)
+
+        internal fun isMealReport(user: String) =
+            MEAL_REPORT.matches(user.trim().trimEnd('.', '!').lowercase())
+
+        /** Catch a spoken refusal or setup question that skipped Meru entirely. */
+        internal fun mealCorrection(user: String, reply: String, answered: Boolean): String? {
+            val words = user.trim().trimEnd('.', '!').lowercase()
+            return when {
+                !answered && MEAL_REPORT.matches(words) ->
+                    "Use log for the reported meal now. Relay its answer and wait."
+                CREATE_MEAL.matches(words) && reply.trimEnd().endsWith('?') ->
+                    "Check find for that habit first. If already done, say so and stop. A check-off has no daily target."
+                else -> null
+            }
+        }
+
+        private val CONFIRM_LOG = Regex("""(?:yes|yeah|yep|okay|ok|sure|please do|do it|go ahead)(?:,?\s*always(?:\s+do\s+that)?|,?\s*from now on|,?\s*every time)?(?:,?\s*please)?""")
+        private val LOG_ONLY_REPLY = Regex("""(?:no[,\s]+)?(?:always\s+)?(?:just\s+|only\s+)?(?:log|save|record)(?: it| that)?(?: only)?(?:,?\s*please)?""")
+        private val EXISTING_CHECK = Regex("""(?:no[,\s]+)?(?:just )?(?:mark|check|tick) (?:off )?(?:the )?(?:existing|current) (?:one|habit)(?: (?:as )?(?:done|off|complete))?""")
+        private val SMALL = listOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+            "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
+        private val TENS = mapOf("twenty" to 20, "thirty" to 30, "forty" to 40, "fifty" to 50, "sixty" to 60, "seventy" to 70, "eighty" to 80, "ninety" to 90)
+
+        /** Numbers in what someone said: "25", "twenty five", "a hundred", "half an hour". */
+        fun numbers(text: String): List<Double> {
+            val t = text.lowercase().replace('-', ' ').replace(Regex("(?<=\\d),(?=\\d)"), "")
+            val out = Regex("\\d+(\\.\\d+)?").findAll(t).map { it.value.toDouble() }.toMutableList()
+            val w = t.split(Regex("[^a-z]+"))
+            var total = 0.0
+            var current = 0.0
+            var open = false
+            fun flush() {
+                if (open) {
+                    out += total + current
+                    total = 0.0
+                    current = 0.0
+                    open = false
+                }
+            }
+            for (x in w) {
+                val small = SMALL.indexOf(x)
+                val tens = TENS[x]
+                when {
+                    small >= 0 -> { current += small.toDouble(); open = true }
+                    tens != null -> { current += tens.toDouble(); open = true }
+                    x == "hundred" -> { current = (if (current == 0.0) 1.0 else current) * 100.0; open = true }
+                    x == "thousand" -> { current = (if (current == 0.0) 1.0 else current) * 1000.0; total += current; current = 0.0; open = true }
+                    x == "lakh" -> { current = (if (current == 0.0) 1.0 else current) * 100_000.0; total += current; current = 0.0; open = true }
+                    x == "million" -> { current = (if (current == 0.0) 1.0 else current) * 1_000_000.0; total += current; current = 0.0; open = true }
+                    x == "dozen" -> { current = (if (current == 0.0) 1.0 else current) * 12.0; open = true }
+                    else -> flush()
+                }
+            }
+            flush()
+            if (Regex("half an hour").containsMatchIn(t)) out += 30.0
+            if (Regex("\\b(an|one) hour\\b").containsMatchIn(t)) out += 60.0
+            return out
+        }
+
+        /** Sites that show nothing without a login or a full browser; reading them only burns tokens. */
+        val NEEDS_LOGIN = listOf("instagram.com", "facebook.com", "youtube.com", "tiktok.com", "x.com/", "twitter.com", "linkedin.com", "threads.net")
+    }
+}

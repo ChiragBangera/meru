@@ -760,4 +760,104 @@ class DayLogTest {
     }
 
 
+
+    private fun offerYesterdayDinnerConversion(viaLog: Boolean = false) {
+        clock = at(today, 22, 10)
+        say(meal("Just log dinner", "dinner", "21:30", "soup"))
+        reopen()
+        clock = at(today.plusDays(1), 10, 0)
+        if (viaLog) ask(speak("Convert dinner to a habit and check it off", "log", "kind" to "meal", "choice" to "convert"))
+        else ask(speak("Make dinner a habit and check it off", "add_habit",
+            "title" to "Dinner", "kind" to "check", "done_today" to 1))
+        call("get_today")
+    }
+
+    @Test fun aRealOpenCreationQuestionCanBeConfirmedOnceAfterARead() {
+        offerYesterdayDinnerConversion()
+        say(speak("Yes", "add_habit", "title" to "Dinner"))
+        assertEquals("Dinner", runBlocking { repo.habits.first().single().title })
+        assertEquals(1, entries().size)
+        assertTrue(sessions().isEmpty())
+    }
+
+    @Test fun expiredConversionCannotCreateAnything() {
+        offerYesterdayDinnerConversion()
+        val original = entries()
+        clock += 60 * 60 * 1000L
+        speak("Yes", "add_habit", "title" to "Dinner")
+        assertTrue(runBlocking { repo.habits.first().isEmpty() })
+        assertEquals(original, entries())
+    }
+
+    @Test fun inventedWordsCannotAnswerAnOpenQuestion() {
+        offerYesterdayDinnerConversion()
+        val original = entries()
+        runBlocking { voice.call("add_habit", JSONObject().put("title", "Dinner").put("said", "Yes"), listOf("")) }
+        assertTrue(runBlocking { repo.habits.first().isEmpty() })
+        assertEquals(original, entries())
+    }
+
+    @Test fun refusalToConvertKeepsTheOriginalLog() {
+        offerYesterdayDinnerConversion()
+        val original = entries()
+        speak("No, please don’t create a new habit", "log", "kind" to "reply", "choice" to "convert")
+        assertTrue(runBlocking { repo.habits.first().isEmpty() })
+        assertEquals(original, entries())
+    }
+
+    private fun freshScenario(body: DayLogTest.() -> Boolean): Boolean {
+        val scenario = DayLogTest()
+        scenario.setUp()
+        return try { scenario.body() } finally { scenario.tearDown() }
+    }
+
+    @Test fun refusalMisroutedAsCreationClosesTheQuestionBeforeALaterYes() {
+        val refusals = listOf("No, don't add that", "I don't want a new habit")
+        val changed = refusals.map { refusal ->
+            (1..20).count { attempt ->
+                freshScenario {
+                    offerYesterdayDinnerConversion(viaLog = attempt > 10)
+                    val original = entries()
+                    speak(refusal, "add_habit", "title" to "Dinner")
+                    reply("Yes", "convert")
+                    entries() != original || sessions().isNotEmpty() || runBlocking { repo.habits.first().isNotEmpty() }
+                }
+            }
+        }
+        assertEquals(listOf(0, 0), changed)
+    }
+
+    @Test fun inventedLogReplyCannotConfirmConversion() {
+        offerYesterdayDinnerConversion()
+        val original = entries()
+        runBlocking { voice.call("log_day", JSONObject().put("kind", "reply").put("said", "Yes")) }
+        assertTrue(runBlocking { repo.habits.first().isEmpty() })
+        assertEquals(original, entries())
+    }
+
+    @Test fun refusalMisroutedToLogOrCheckIsNotAMeal() {
+        val changed = listOf("log", "check_habit").map { tool ->
+            (1..10).count {
+                freshScenario {
+                    val lunch = add("Lunch")
+                    val text = "No new Lunch habit"
+                    if (tool == "log") speak(text, tool, "kind" to "meal", "label" to "lunch")
+                    else speak(text, tool, "habit" to lunch)
+                    sessions().isNotEmpty() || entries().isNotEmpty()
+                }
+            }
+        }
+        assertEquals(listOf(0, 0), changed)
+    }
+
+    @Test fun conversionWithNoReminderStillLinksTheReportedMeal() {
+        clock = at(today, 22, 10)
+        say(meal("I had dinner", "dinner", "21:30", "soup"))
+        val original = entries().single()
+        say(speak("Make dinner a habit with no reminder", "add_habit", "title" to "Dinner", "remind_at" to "none"))
+        assertEquals("dinner", runBlocking { repo.habits.first().single().logActivity })
+        assertEquals(original.id, entries().single().id)
+        assertEquals(sessions().single().id, entries().single().sessionId)
+        assertEquals(original.at, sessions().single().startedAt)
+    }
 }

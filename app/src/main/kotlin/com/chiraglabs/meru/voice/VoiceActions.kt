@@ -1,6 +1,7 @@
 package com.chiraglabs.meru.voice
 
 import androidx.room.withTransaction
+import com.chiraglabs.meru.live.HabitCreation
 import com.chiraglabs.meru.data.AppDatabase
 import com.chiraglabs.meru.data.BEFORE_MOMENT_MINUTES
 import com.chiraglabs.meru.data.ChecklistItem
@@ -50,7 +51,7 @@ import java.util.Locale
  * (in a separate test app), now kept here so they hold for any caller:
  *
  * - the user's own words (`said`) must fit the habit, step or task acted on;
- * - a new habit needs the user's yes and the target they said (`heard`, their transcribed words);
+ * - a new habit needs the user's request and the target they said (`heard`, their transcribed words);
  * - a name that is really a step goes to the step; named checklist items are ticked, not the task;
  * - dates and times that have passed are refused, and ambiguous names get one question;
  * - every change can be undone.
@@ -74,7 +75,8 @@ class VoiceActions(
     suspend fun call(name: String, rawArgs: JSONObject, heard: List<String> = emptyList()): JSONObject = lock.withLock {
         // No text argument is longer than a long note; an error that echoes one stays small too.
         val args = JSONObject().apply { rawArgs.keys().forEach { k -> val v = rawArgs.opt(k); put(k, if (v is String && v.length > MAX_TEXT) v.take(MAX_TEXT) else v) } }
-        val spoken = heard.lastOrNull()?.takeIf { it.isNotBlank() } ?: args.optString("said")
+        val current = heard.lastOrNull().orEmpty()
+        val spoken = current.ifBlank { args.optString("said") }
         // A model may verify today's list between asking about a meal and routing the answer.
         if (name !in setOf(VoiceContract.LOG_DAY, VoiceContract.CHECK_HABIT, VoiceContract.ADD_HABIT,
                 VoiceContract.GET_TODAY, VoiceContract.FIND, VoiceContract.REPORT, VoiceContract.GET_STATS)) liveLog.clear()
@@ -85,12 +87,12 @@ class VoiceActions(
                 VoiceContract.GET_STATS -> stats(args.optString("span"), args.optString("habit"))
                 VoiceContract.REPORT -> Reports(reportData(), now(), zone).run(args)
                 VoiceContract.FIND -> find(args.optString("query"))
-                VoiceContract.CHECK_HABIT -> checkHabit(args, spoken)
+                VoiceContract.CHECK_HABIT -> checkHabit(args, spoken, current.isNotBlank())
                 VoiceContract.ADD_COUNT -> sameDrink(args.optString("habit"), args.optDouble("amount", 1.0), spoken, filed = true)
                     ?: addCount(args.optString("habit"), args.optDouble("amount", 1.0), args.optString("said"), args.optString("at"), spoken)
                 VoiceContract.LOG_MINUTES -> logMinutes(args.optString("habit"), args.optDouble("minutes", 0.0), args.optString("said"), args.optString("at"))
                 VoiceContract.TICK_STEP -> tickStep(args.optString("habit"), args.optString("step"), args.optBoolean("done", true), args.optString("said"))
-                VoiceContract.ADD_HABIT -> liveLog.answerCreate(args, spoken) ?: run {
+                VoiceContract.ADD_HABIT -> liveLog.answerCreate(args, current) ?: run {
                     liveLog.clear()
                     addHabit(args, heard)
                 }
@@ -108,7 +110,7 @@ class VoiceActions(
                 VoiceContract.TICK_CHECKLIST_ITEM -> tickItem(args.optString("task"), args.optString("item"), args.optBoolean("done", true), args.optString("said"))
                 VoiceContract.DELETE_TASK -> deleteTask(args.optString("task"))
                 VoiceContract.UNDO -> undoLast()
-                VoiceContract.LOG_DAY -> countedDrink(args, spoken) ?: liveLog.run(args, spoken)
+                VoiceContract.LOG_DAY -> countedDrink(args, spoken) ?: liveLog.run(args, spoken, hasTranscript = current.isNotBlank())
                 VoiceContract.ADD_NOTE -> addNote(args)
                 else -> err("unknown action $name")
             }
@@ -279,14 +281,14 @@ class VoiceActions(
 
     // ---------------------------------------------------------------- habits
 
-    private suspend fun checkHabit(args: JSONObject, spoken: String): JSONObject {
+    private suspend fun checkHabit(args: JSONObject, spoken: String, hasTranscript: Boolean): JSONObject {
         val done = args.optBoolean("done", true)
         if (!done && spoken.isNotBlank() &&
             !Regex("""\b(uncheck|untick|undo|reopen|clear|remove|reverse|not done|didn't|did not|mark .*open)\b""",
                 RegexOption.IGNORE_CASE).containsMatchIn(spoken)) return err("Ask before removing a check-off.")
-        if (done) liveLog.answerCheck(args, spoken)?.let { return it }
+        if (done) liveLog.answerCheck(args, spoken, hasTranscript)?.let { return it }
         val h = habit(args.optString("habit"), args.optString("said")) ?: return miss!!
-        if (done) liveLog.fromCheck(h, args, spoken)?.let { return it }
+        if (done) liveLog.fromCheck(h, args, spoken, hasTranscript)?.let { return it }
         liveLog.clear()
         val atGiven = args.optString("at")
         val d = day
@@ -446,7 +448,7 @@ class VoiceActions(
                 repo.addEffort(h, d, minutes, at = at)
                 remember("minutes ${h.title}") { repo.removeEffort(h, d, minutes) }
             }
-            TrackingMode.DONE.ordinal -> return checkHabit(JSONObject().put("habit", "h${h.id}").put("said", said).put("at", atRaw), said)
+            TrackingMode.DONE.ordinal -> return checkHabit(JSONObject().put("habit", "h${h.id}").put("said", said).put("at", atRaw), said, hasTranscript = false)
             else -> return wrongKind(h, "log_minutes")
         }
         return ok("${h.title}: ${progress(h)}.")
@@ -495,14 +497,12 @@ class VoiceActions(
             else -> return err("kind must be check, count, minutes or total (a running count with no goal)")
         }
         // Their own words, not the model's account of them: a yes, and the numbers they said.
-        if (heard.isNotEmpty()) {
-            if (!CONSENT.containsMatchIn(heard.last().lowercase())) return err("the user hasn't asked for a new habit. Ask them first, and for its daily target if it's counted or timed.")
-            val said = heard.flatMap { numbers(it) }
-            val target = a.optDouble("target", 0.0)
-            if (!total && kind != TrackingMode.DONE && target > 0 && target !in said) return err("the user didn't say a daily target of ${num(target)}. Ask them how many a day.")
-            val doneNow = a.optDouble("done_today", 0.0)
-            if (kind != TrackingMode.DONE && doneNow > 0 && doneNow !in said) return err("the user didn't say they did ${num(doneNow)}. Leave done_today out or ask.")
-        }
+        if (!HabitCreation.requested(heard.lastOrNull().orEmpty())) return err("the user hasn't asked for a new habit. Ask them first, and for its daily target if it's counted or timed.")
+        val said = heard.flatMap { numbers(it) }
+        val spokenTarget = a.optDouble("target", 0.0)
+        if (!total && kind != TrackingMode.DONE && spokenTarget > 0 && spokenTarget !in said) return err("the user didn't say a daily target of ${num(spokenTarget)}. Ask them how many a day.")
+        val proposedDone = a.optDouble("done_today", 0.0)
+        if (kind != TrackingMode.DONE && proposedDone > 0 && proposedDone !in said) return err("the user didn't say they did ${num(proposedDone)}. Leave done_today out or ask.")
         val all = db.habitDao().observeAllIncludingDeleted().first().filter { !it.deleted }
         all.firstOrNull { it.title.equals(title, true) || matches(title, it.title) }?.let {
             return err(if (it.pausedAt != null) "${it.title} is paused (h${it.id}); resume it with resume_habit instead."
@@ -1263,7 +1263,6 @@ class VoiceActions(
         )
         private val DAY_SAID = Regex("""\b(today|tonight|this (morning|afternoon|evening)|yesterday|mon|tues?|wed(nes)?|thu(rs)?|fri|sat(ur)?|sun)(day)?\b""", RegexOption.IGNORE_CASE)
         private val HALF_SAID = Regex("""\b([ap]\.?\s?m|morning|afternoon|evening|night|noon|midnight)\b|\d\s?[ap]\.?m\b""", RegexOption.IGNORE_CASE)
-        private val CONSENT = Regex("\\b(yes|yeah|yep|sure|ok|okay|please|create|make|add|new|start|track|set (it )?up|go ahead|do it|habit)\\b")
         private val DAY_SHORT = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
         private val DAY_MAP = mapOf(
             "monday" to 1, "mondays" to 1, "mon" to 1,

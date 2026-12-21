@@ -99,7 +99,7 @@ class VoiceActionsTest {
 
     @Test fun stepsAreTickedAndAStepIsNotANewHabit() {
         assertTrue(say(call("tick_step", "habit" to "h$routine", "step" to "stretch", "said" to "stretched")).contains("Left: Make bed, Journal"))
-        assertTrue(call("add_habit", "title" to "Stretches", "kind" to "check").getString("error").contains("tick_step"))
+        assertTrue(call("add_habit", "title" to "Stretches", "kind" to "check", heard = listOf("Add Stretches")).getString("error").contains("tick_step"))
     }
 
     @Test fun aNewHabitNeedsTheUsersYesAndTheirNumbers() {
@@ -109,11 +109,11 @@ class VoiceActionsTest {
         assertTrue(call("add_habit", *a, heard = heard).getString("error").contains("didn't say a daily target of 50"))
         val ok = say(call("add_habit", "title" to "Squats", "kind" to "count", "unit" to "squats", "target" to 25, "done_today" to 15, heard = heard))
         assertTrue(ok, ok.contains("25 squats, every day") && ok.contains("Today: 15 of 25 squats"))
-        assertTrue(call("add_habit", "title" to "squats", "kind" to "count", "target" to 5).getString("error").contains("already"))
+        assertTrue(call("add_habit", "title" to "squats", "kind" to "count", "target" to 5, heard = listOf("Add squats, 5 a day")).getString("error").contains("already"))
     }
 
     @Test fun howOftenIsReadIntoMerusSchedule() {
-        val s = say(call("add_habit", "title" to "Yoga", "kind" to "check", "how_often" to "3 times a week"))
+        val s = say(call("add_habit", "title" to "Yoga", "kind" to "check", "how_often" to "3 times a week", heard = listOf("Create a Yoga habit 3 times a week")))
         assertTrue(s, s.contains("3 times a week"))
     }
 
@@ -352,7 +352,7 @@ class VoiceActionsTest {
     @Test fun habitSchedulePlanReminderAndStepsMirrorTheEditor() {
         val monday = today.plusDays(1).toString()
         val added = say(call("add_habit", "title" to "Yoga", "kind" to "check", "how_often" to "Mon and Thu",
-            "when" to "after coffee", "remind_at" to "none", "steps" to JSONArray(listOf("Warm up", "Stretch"))))
+            "when" to "after coffee", "remind_at" to "none", "steps" to JSONArray(listOf("Warm up", "Stretch")), heard = listOf("Create a Yoga habit on Mon and Thu")))
         assertTrue(added, added.contains("on Mon, Thu") && added.contains("Planned after coffee") && !added.contains("Reminder"))
         val yoga = runBlocking { db.habitDao().observeAll().first().single { it.title == "Yoga" } }
         assertEquals(FrequencyMode.WEEKDAYS.ordinal, yoga.frequencyMode)
@@ -386,15 +386,15 @@ class VoiceActionsTest {
         assertTrue(say(call("update_habit", "habit" to "h${yoga.id}", "remove_steps" to JSONArray(listOf("warm up")))).contains("steps removed: Warm up"))
         assertEquals(listOf("Stretch", "Breathe"), runBlocking { decodeSteps(db.habitDao().getById(yoga.id)!!.stepsJson).map { it.title } })
         assertTrue(call("update_habit", "habit" to "h$read", "add_steps" to JSONArray(listOf("A"))).getString("error").contains("check habits"))
-        assertTrue(call("add_habit", "title" to "Plank", "kind" to "minutes", "target" to 5, "steps" to JSONArray(listOf("A"))).getString("error").contains("check habits"))
+        assertTrue(call("add_habit", "title" to "Plank", "kind" to "minutes", "target" to 5, "steps" to JSONArray(listOf("A")), heard = listOf("Create Plank for 5 minutes")).getString("error").contains("check habits"))
         // Unreadable plan names ask instead of saving something wrong.
         assertTrue(call("update_habit", "habit" to "h${yoga.id}", "when" to "after mars").getString("error").contains("no moment or habit"))
         assertTrue(call("update_habit", "habit" to "h${yoga.id}", "remind_at" to "soon").getString("error").contains("HH:MM or none"))
         // A new habit without a reminder gets the editor's default 9:00, and total is a running count.
-        val plain = say(call("add_habit", "title" to "Evening walk", "kind" to "check"))
+        val plain = say(call("add_habit", "title" to "Evening walk", "kind" to "check", heard = listOf("Create an Evening walk habit")))
         assertTrue(plain, plain.contains("Reminder at 09:00"))
         assertEquals(540, runBlocking { db.habitDao().observeAll().first().single { it.title == "Evening walk" }.reminderMinutes })
-        val planned = say(call("add_habit", "title" to "Plan tomorrow", "kind" to "check", "when" to "after coffee"))
+        val planned = say(call("add_habit", "title" to "Plan tomorrow", "kind" to "check", "when" to "after coffee", heard = listOf("Add a habit called Plan tomorrow")))
         assertTrue(planned, planned.contains("Planned after coffee") && planned.contains("Reminder at 06:40"))
         assertEquals(400, runBlocking { db.habitDao().observeAll().first().single { it.title == "Plan tomorrow" }.reminderMinutes })
         val total = say(call("add_habit", "title" to "Pages", "kind" to "total", "unit" to "pages", "done_today" to 5, heard = listOf("track pages, I did 5 today")))

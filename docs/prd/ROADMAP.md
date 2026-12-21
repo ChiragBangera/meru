@@ -1,0 +1,164 @@
+# Meru roadmap
+
+Last updated 22 Dec 2026
+
+This is the one place to see what is planned, in what order, and where each piece stands.
+Everything here comes from the planning conversation of 21 Dec 2026. [TRACE.md](TRACE.md)
+maps every point made that day to the requirement that covers it.
+
+## Status board
+
+| ID | What | Kind | Status | Needs first | Next step | Ships in |
+|---|---|---|---|---|---|---|
+| F-1 | Widgets stay light when Meru is set to Dark | Bug fix | Reported | none | Reproduce on the emulator, find the cause, fix with a test | Next small update |
+| F-2 | The 2×2 voice widget splits "1 pm" over two lines | Bug fix | Found | none | Fix alongside F-1 | Next small update |
+| [PRD-1](PRD-1-voice-brain.md) | Voice brain: structure and safety | Product | Checking, ready | none | Waits for the release after the whole roadmap | One small update (nothing visible changes) |
+| [PRD-2](PRD-2-one-calendar.md) | One calendar | Product | Draft | PRD-1, for its voice part only | Your approval, then the design canvas | Three updates (phases A, B, C) |
+| [PRD-3](PRD-3-calendar-feeds.md) | Calendar feeds | Product | Draft | PRD-2 | Your approval | After PRD-2 |
+| [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | Draft | PRD-1, PRD-2 | Your approval | After PRD-3 |
+| [PRD-5](PRD-5-notes.md) | Notes and other Google apps | Decision | Draft, needs your call | none | Your decision | Nothing to ship unless you choose to build notes |
+
+## Order
+
+Build order: **F-1 and F-2, then PRD-1, then PRD-2 (A, B, C), then PRD-3, then PRD-4.**
+
+- The two fixes come first because they are bugs people see today.
+- PRD-1 comes before the calendar's voice work, so the new voice actions land in the
+  cleaned-up structure and nothing is restructured twice. PRD-2's phases A and B don't
+  touch voice, so they can start while PRD-1 is being finished, as long as they don't
+  share files.
+- PRD-3 and PRD-4 both need Meru to see calendar events, which PRD-2 adds.
+- Only one PRD is in its final checks at a time. One marked "ready" has finished them and
+  doesn't hold up the next.
+
+## How a PRD moves
+
+Draft → Approved → Designed → Planned → Building → Checking → Released → Done
+
+| Stage | What it means | Who moves it |
+|---|---|---|
+| Draft | Written and waiting for your review | Claude |
+| Approved | You agreed to its requirements and decisions | You |
+| Designed | Its screens are on the design canvas and you approved them. Skipped when there are no screens | You |
+| Planned | A step-by-step build plan exists, with the tests written first | Claude |
+| Building | Code in progress on its own branch | Claude |
+| Checking | One full test run, then one phone check of what changed ([how](../TESTING.md)) | Claude |
+| Released | Out in the one Play release after the whole roadmap, with your go-ahead | You |
+| Done | Released, and nothing is left open in its tables | Claude, once you confirm |
+
+**On hold** means paused. The reason goes in the PRD's status log.
+
+## How status is tracked
+
+- Every requirement has an ID, like `CAL-R04`, and every edge case has one, like `CAL-E12`.
+- Each one carries a status: **Todo**, **Building**, **Built**, or **Tested**. Tested means a
+  passing automated test or a recorded device check proves it.
+- Each PRD ends with a dated status log. Whenever anything moves, the PRD's tables, its log
+  and the board above change in the same commit.
+- Each pull request lists the IDs it moves.
+
+## When a PRD is done
+
+A PRD is done only when all of these hold:
+
+1. Every P0 requirement is Tested.
+2. Every edge case is Tested, or you agreed in writing to move it to a later PRD.
+3. The full test suite and lint pass, run once when the code is finished. The number of tests
+   never goes down.
+4. What changed was checked once on a phone, following [How Meru is tested](../TESTING.md). New
+   or changed screens are looked at in light and dark, with large text on a narrow phone, with
+   both clocks where they show a time, and with TalkBack.
+5. Nothing that worked before works worse. Only a new failure is tried again, once.
+6. The privacy policy and Play's data-safety form are updated if the data Meru uses changed.
+7. Release notes are written and the pull request is merged.
+
+Nothing goes to Play production until the whole roadmap is complete (your decision, 22 Dec 2026).
+Until then a finished PRD waits at **Checking**, marked "ready", and the next one can start.
+
+## Rules every PRD follows
+
+These are the project's standing rules, saved before today:
+
+- Meru needs no account, no sign-in and no server.
+- Gemini is never trusted. The person's own words decide what Meru changes, and what Meru
+  actually saved decides what it says back.
+- English only. Prompts carry no hints: no named sites, no topic examples, no test sentences.
+- Screens are drawn on the design canvas first, and the canvas is the spec, in light and dark.
+- Colour rules: tasks have no hue, saffron marks only "now", red is only for overdue items
+  and badges.
+- Android 12 and up.
+- Settings stay short.
+- New code goes in small files with one job each. An existing big file is split when a
+  feature changes it, never all at once.
+
+## Decisions made on 21 Dec 2026
+
+1. Meru's calendar becomes the main calendar. It shows and edits Google Calendar directly on
+   the phone, and Google keeps storing and syncing the events. Meru keeps no copy and builds
+   no sync of its own. ([PRD-2](PRD-2-one-calendar.md))
+2. Habits and tasks stay in Meru only. Nothing is copied into Google Calendar. (PRD-2)
+3. A Meru item with a time stays a task with a start and an end. Meru gets no separate event
+   type of its own. (PRD-2)
+4. "Remind me before" becomes a default, with 30, 15, 10 and 5 minutes to choose from, and
+   it can be turned off. (PRD-2)
+5. Adding and editing happen in Meru, not inside the widget. A widget tap opens Meru exactly
+   where you tapped, and the widget gets a + button. (PRD-2)
+6. Google Calendar only. Apple is out.
+7. Google Keep can't be connected: its API works only for company (Workspace) accounts.
+   ([PRD-5](PRD-5-notes.md))
+8. The two voice gaps are tested first, and fixed only when the tests show them failing.
+   ([PRD-1](PRD-1-voice-brain.md))
+9. Every PRD lists its edge cases, and isn't done until each one is tested.
+
+## Waiting for your decision
+
+| # | Question | My pick | Where |
+|---|---|---|---|
+| 1 | Reminders "cycle": one reminder picked by tapping through 30, 15, 10 and 5, or several reminders in a row? | One, picked by tapping through | PRD-2 Q1 |
+| 2 | When should voice ask about a reminder before: only the first time (the answer becomes the default), or for every new item? | First time only, so saves stay silent | PRD-2 Q2 |
+| 3 | The yes-check already fails every time on "no, don't add that". Fix it now, or only if an eval shows Gemini actually trying to add after a no? | Fix now: the fix is small | PRD-1 Q1 |
+| 4 | Feeds: hand them to Google Calendar to subscribe, or have Meru read them itself? | Hand them to Google | PRD-3 Q1 |
+| 5 | Planning: Meru works out the free time and Gemini only fills it, or Gemini proposes times freely? | Meru works out the free time | PRD-4 Q1 |
+| 6 | Notes: no notes product for now, or build notes into Meru? | None for now | PRD-5 Q1 |
+
+## Not in these plans
+
+- Requests from before 21 Dec 2026. You asked for these plans to use only what was said on
+  21 Dec.
+- The smaller "niggling" improvements you plan to list later.
+
+## Status log
+
+- 21 Dec 2026: Roadmap and the drafts of PRD-1 to PRD-5 written. F-1 reported by you and
+  F-2 found while making the store pictures.
+
+## Review of the 21 December drafts
+
+The roadmap above is retained in full. At review, the roadmap was present and the five linked files and coverage table were absent from this checkout. The linked drafts now contain the requirements, module responsibilities, design needs, work sequence, edge cases and acceptance evidence. [TRACE](TRACE.md) maps the conversation to them. The original dated entry records the earlier handoff. All products remain **Draft**.
+
+### Review order and handoffs
+
+Read the calendar decision first because it determines what the widget, feeds, Live and planner can rely on. The original delivery order still applies. This table gives the review and completion boundaries for each product.
+
+| Product | Requirement and case counts | Decision before planning | Evidence needed for handoff |
+|---|---|---|---|
+| [2 · One calendar](PRD-2-one-calendar.md) | 17 requirements, 20 cases | Confirm reminder behaviour, default destination and edit scope. | A proves scoped reads without new Live disclosure. B proves editor, reminders, widget and Google round trip. C proves voice parity and verified results. |
+| [1 · Voice](PRD-1-voice-brain.md) | 12 requirements, 15 cases | Confirm the repeated-failure protocol and provider boundary. | Distinguish predicate, action and storage results. Verify both hosts, scripted adapter, real provider and no regressions before phase C. |
+| [3 · Feeds](PRD-3-calendar-feeds.md) | 10 requirements, 12 cases | Choose Google-managed or native refresh and the import scope. | Verify existing feeds, subscription return, changed seasons, cancellations and explicit snapshot handling. |
+| [4 · Planning](PRD-4-plan-day-week.md) | 12 requirements, 16 cases | Confirm local availability, sharing limits and what a plan may reserve. | Demonstrate exact day and week arithmetic, revised plans, explicit approval, actual saved changes and safe undo. |
+| [5 · Notes](PRD-5-notes.md) | 8 requirements, 9 cases including conditional options | Decide whether current capture is enough, sharing is useful or a library is needed. | Written decision first. Only selected feature work enters the design and release process. |
+
+### Clarifications that govern the drafts
+
+- **Roadmap question 3** retains the earlier immediate-fix recommendation for context. The owner's instruction to test repeatedly first governs both voice concerns. Matching a word in a habit-creation check does not establish that the whole app wrote a record after a refusal. See [PRD 1](PRD-1-voice-brain.md) for the proposed evidence threshold.
+- **Roadmap questions 1, 2, 4, 5 and 6** remain open. The recommendations in each draft give a reviewable default. Agreement on one calendar and local-only tasks and habits stands.
+- **Calendar access** means access to selected Google calendars available through Android. Provider permissions, calendar rights, visibility and account sync are separate. Seeing a Google subscription on the web does not prove the device has it. Calendar access for the app cannot silently authorize more sharing with Live.
+- **Shared permission risk** can affect phase A even before voice features ship. Establish the privacy boundary first. Coordinate with PRD 1 if this requires shared work. No phase may expose newly readable titles to an existing voice session by accident.
+- **Design and delivery** follow approval. The detailed PRDs describe work and expected outcomes. The design canvases and test-first build plans are later deliverables. A scheduled phase is neither a release date nor a completed feature.
+- **Status** starts at Todo for all 59 requirements and 72 cases. [TRACE](TRACE.md) gives the evidence format and the separate F-1 and F-2 checks. Record a passing result or a written owner decision for every applicable case. Keep the original P0 completion rules.
+
+### Review log
+
+- 21 Dec 2026 — Added the five linked drafts and coverage index. Preserved the earlier decisions, open questions and status history. No product approval, implementation, device check or release is implied.
+- 22 Dec 2026 — PRD 1 moved from Draft to Checking on `codex/prd-1-voice-brain`. The owner authorized implementation and a separate correction after repeated unauthorized saves. The original question 3 is resolved for these cases only. The [verification record](../voice-brain-verification.md) lists the remaining gates. Other products keep their previous status.
+- 22 Dec 2026 — Testing shortened on your request: a pass is never repeated, a new failure gets one more try, and only what a change can affect is checked on the phone. See [How Meru is tested](../TESTING.md). Nothing goes to Play production until the roadmap is complete.

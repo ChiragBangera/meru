@@ -1,0 +1,159 @@
+package com.chiraglabs.meru.live
+
+import com.chiraglabs.meru.live.VoiceNames.clock
+import com.chiraglabs.meru.live.VoiceNames.matches
+import com.chiraglabs.meru.live.VoiceNames.norm
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+data class Event(
+    val id: String, val title: String, val date: LocalDate, val time: LocalTime?, val yearly: Boolean, val note: String = "",
+    val endDate: LocalDate? = null, val allDay: Boolean = false, val remindAt: LocalTime? = null, val remindBefore: Int? = null,
+)
+
+internal class EventPreparation(
+    private val now: () -> LocalDateTime,
+    private val zone: ZoneId,
+    lock: Any,
+) {
+    val found = FoundLists(now, lock)
+    private val lists get() = found.lists
+    private var nextEvent = 1
+    fun currentDate(): LocalDate = now().toLocalDate()
+
+    /** Direct day-only requests keep the time open. Untimed rows from a search
+     * require the existing source check and an explicit reminder choice. */
+    fun add(a: JSONObject, events: List<Event>, save: (List<Event>) -> Unit): JSONObject {
+        val today = now().toLocalDate()
+        val problems = mutableListOf<String>()
+        val fresh = mutableListOf<Event>()
+        val listId = a.optString("from_list").trim()
+        val remindWords = a.optString("remind_at").trim().lowercase()
+        val remind: LocalTime? = when {
+            remindWords.isEmpty() || remindWords == "none" -> null
+            else -> clock(remindWords) ?: return err("remind_at must be HH:MM or none")
+        }
+        // Timed events remind 10 minutes before unless the user said otherwise (0 = at the start).
+        val before = if (a.has("remind_before")) a.optInt("remind_before", DEFAULT_BEFORE).coerceIn(0, 24 * 60) else DEFAULT_BEFORE
+        if (listId.isNotEmpty()) {
+            val list = lists[listId] ?: return err("no list $listId (lists: ${lists.keys.joinToString().ifBlank { "none yet" }})")
+            val rows = found.pickRows(list.rows, a.optString("pick").ifBlank { "all" }) ?: return err("pick must be 'all', 'first N', 'next N' or numbers like '1,3,5'")
+            // Start times are looked for once before anything is added without them.
+            val untimed = rows.count { r -> r.time == null }
+            if (untimed > 0 && !list.looked) {
+                return err("$untimed of these have no start time. Before adding them, read_page the one source most likely to have the times.")
+            }
+            // Still no time after looking: the user decides, and picks the reminder.
+            if (untimed > 0 && (!a.optBoolean("without_times_ok") || remindWords.isEmpty())) {
+                return JSONObject().put("needs_answer", true).put(
+                    "say",
+                    (if (!a.optBoolean("without_times_ok")) "$untimed of ${rows.size} have no start time even after looking: they must agree to adding them without one. " else "") +
+                        "A reminder on the day needs their choice: a time, or none (none is assumed only if they said so). " +
+                        "If they already answered, call again now with without_times_ok=true and remind_at: HH:MM or none. Otherwise ask, then call.",
+                )
+            }
+            rows.forEach { r -> fresh += toEvent(r, yearly = false, note = "", problems, remind, before) }
+        } else {
+            val arr = a.optJSONArray("events") ?: return err("give from_list (for looked-up results) or events")
+            if (arr.length() > 3) return err("more than 3 events: look them up and add them with from_list, don't type them")
+            for (i in 0 until arr.length()) {
+                val e = arr.optJSONObject(i) ?: continue
+                val title = e.optString("title").trim()
+                val date = runCatching { LocalDate.parse(e.optString("date").trim()) }.getOrNull()
+                if (title.isEmpty() || date == null) { problems += "event ${i + 1}: needs a title and a date YYYY-MM-DD"; continue }
+                // Something that came from a lookup must be added from its list, not retyped.
+                lists.values.firstNotNullOfOrNull { l -> l.rows.indexOfFirst { r -> r.date == date && (matches(title, r.title) || matches(r.title, title)) }.takeIf { it >= 0 }?.let { l.id to it + 1 } }
+                    ?.let { (id, n) -> return err("'$title' is row $n of list $id: add it with from_list=$id and pick, don't type it") }
+                val time = e.optString("start_time").trim().takeIf { s -> s.isNotEmpty() }?.let { s -> clock(s) }
+                fresh += toEvent(Row(date, title, time, e.optString("time_zone").trim()), e.optString("repeat") == "yearly", e.optString("note").trim(), problems, remind, before)
+            }
+        }
+        // Checks before saving: past dates, repeats inside the batch, things already in the calendar.
+        val seen = HashSet<String>()
+        val keep = fresh.filter { e ->
+            val key = norm(e.title) + "|" + e.date
+            when {
+                !e.yearly && (e.endDate ?: e.date) < today -> { problems += "${e.title} on ${e.date} is in the past, skipped"; false }
+                !seen.add(norm(e.title)) && listId.isNotEmpty() -> { problems += "${e.title} appeared twice in the list, kept the first"; false }
+                events.any { x -> norm(x.title) + "|" + x.date == key } -> { problems += "${e.title} on ${e.date} is already in the calendar (use update_event to change it)"; false }
+                else -> true
+            }
+        }
+        if (keep.isEmpty()) return err("nothing added").put("problems", JSONArray(problems))
+        val noTime = keep.count { e -> e.time == null && !e.allDay }
+        val first = keep.minWith(compareBy({ it.date }, { it.time ?: LocalTime.MIN }))
+        if (keep.size >= 6 && !a.optBoolean("confirmed")) {
+            return JSONObject().put("needs_confirmation", true)
+                .put("say", "${keep.size} events, from ${human(first.date, first.time)} (${first.title}) to ${keep.maxOf { e -> e.date }}" +
+                    (if (noTime > 0) "; $noTime without a start time yet" else "") + ". If the user already asked to add them, call again now with confirmed=true without asking; otherwise ask once.")
+                .apply { if (problems.isNotEmpty()) put("problems", JSONArray(problems)) }
+        }
+        save(keep)
+        return ok(
+            "Added ${keep.size} event${if (keep.size == 1) "" else "s"}. " +
+                (if (keep.size == 1) "${first.title}, ${whenOf(first)}" else "First: ${first.title}, ${whenOf(first)}") +
+                (if (noTime > 0) ". $noTime without a start time yet, marked time TBC" else "") + ".",
+        ).put("ids", JSONArray(keep.map { e -> e.id })).apply { if (problems.isNotEmpty()) put("problems", JSONArray(problems)) }
+    }
+    private fun toEvent(r: Row, yearly: Boolean, note: String, problems: MutableList<String>, remind: LocalTime?, before: Int?): Event {
+        var date = r.date
+        var time: LocalTime? = null
+        var n = note
+        if (r.time != null) {
+            // The app converts, DST-correct, from the source's zone to the phone's.
+            val src = when (r.zone.trim().uppercase()) {
+                "UTC", "GMT", "Z" -> ZoneOffset.UTC
+                "" -> zone
+                else -> runCatching { ZoneId.of(r.zone.trim()) }.getOrNull()
+            }
+            if (src == null) {
+                problems += "${r.title}: can't convert time zone '${r.zone}', added without a time"
+                n = "time TBC"
+            } else {
+                val at = ZonedDateTime.of(r.date, r.time, src).withZoneSameInstant(zone)
+                date = at.toLocalDate(); time = at.toLocalTime()
+            }
+        }
+        // Whole days: yearly occasions and things spanning several days. Otherwise a missing time is "time TBC".
+        val allDay = time == null && (yearly || r.endDate != null)
+        if (time == null && !allDay && n.isBlank()) n = "time TBC"
+        return Event(
+            "e${nextEvent++}", r.title, date, time, yearly, n, r.endDate, allDay,
+            remindAt = if (time == null) remind else null,
+            remindBefore = if (time != null) before else null,
+        )
+    }
+
+    fun whenOf(e: Event): String = human(e.date, e.time) + (e.endDate?.let { " to " + human(it, null) } ?: "") + (if (e.allDay) ", all day" else "") +
+        (e.remindAt?.let { ", reminder ${it.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))} on the day" } ?: "") +
+        (e.remindBefore?.let { m -> if (m == 0) ", reminder at the time" else ", reminder ${if (m % 60 == 0) "${m / 60} h" else "$m min"} before" } ?: "") +
+        (if (e.remindAt == null && e.remindBefore == null) ", no reminder" else "")
+
+    fun human(d: LocalDate?, t: LocalTime?): String {
+        if (d == null && t == null) return "no date"
+        val today = now().toLocalDate()
+        val day = when (d) {
+            null -> "today"
+            today -> "today"
+            today.plusDays(1) -> "tomorrow"
+            today.minusDays(1) -> "yesterday"
+            else -> d.format(DateTimeFormatter.ofPattern(if (d.year == today.year) "EEE d MMM" else "EEE d MMM yyyy", Locale.ENGLISH))
+        }
+        return day + (t?.let { " at " + it.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)) } ?: "")
+    }
+
+    private fun ok(say: String) = JSONObject().put("ok", true).put("say", say)
+    private fun err(msg: String) = JSONObject().put("error", msg)
+
+    companion object {
+        const val DEFAULT_BEFORE = 10
+    }
+}

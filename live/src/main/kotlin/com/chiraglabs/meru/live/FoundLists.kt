@@ -1,0 +1,74 @@
+package com.chiraglabs.meru.live
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+
+/** One dated result. No time means the source didn't give one; endDate when it spans several days. */
+data class Row(val date: LocalDate, val title: String, val time: LocalTime?, val zone: String, val endDate: LocalDate? = null)
+/** looked: a page was read after this list came back, so missing start times were looked for once. */
+data class FoundList(val id: String, val what: String, val rows: List<Row>, val looked: Boolean = false)
+
+internal class FoundLists(private val now: () -> LocalDateTime, private val lock: Any) {
+    val lists = linkedMapOf<String, FoundList>()
+    private var nextList = 1
+
+    /** Search and page results the extractor wrote as "date | title | time | zone" lines. */
+    fun keepList(what: String, answer: String, fromPage: Boolean = false): JSONObject {
+        val today = now().toLocalDate()
+        val rows = mutableListOf<Row>()
+        var past = 0
+        var missing = ""
+        answer.lines().map { it.trim() }.forEach { line ->
+            if (line.startsWith("MISSING", true)) { missing = line.substringAfter(":").trim(); return@forEach }
+            val parts = line.split("|").map { it.trim() }
+            val date = parts.getOrNull(0)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return@forEach
+            // "Bahrain Grand Prix Grand Prix" -> "Bahrain Grand Prix": sources and the extractor repeat words.
+            val title = parts.getOrNull(1).orEmpty().replace(Regex("\\b((?:\\w+\\s+)*\\w+)\\s+\\1\\b"), "$1")
+            if (title.isEmpty() || VoiceNames.clock(title) != null) return@forEach
+            val time = parts.getOrNull(2)?.let { VoiceNames.clock(it) }
+            val end = if (time == null) parts.getOrNull(3)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.takeIf { it > date } else null
+            if ((end ?: date) < today) { past++; return@forEach }
+            rows += Row(date, title, time, if (time != null) parts.getOrNull(3).orEmpty() else "", end)
+        }
+        val out = JSONObject()
+        if (rows.isEmpty()) {
+            out.put("answer", answer.take(1500))
+            if (past > 0) out.put("warning", "every dated result was in the past (today is $today): search again for upcoming ones, with the month and year in the query")
+            return out
+        }
+        val list = synchronized(lock) { FoundList("L${nextList++}", what, rows, looked = fromPage).also { lists[it.id] = it } }
+        val noTime = rows.count { it.time == null }
+        return out.put("list", list.id).put("rows", rows.size)
+            .put("first", JSONArray(rows.take(3).map { line(it) }))
+            .put("last", line(rows.last()))
+            .put("without_time", noTime)
+            .apply {
+                if (past > 0) put("dropped_past", past)
+                when {
+                    missing.isNotBlank() -> put("missing", missing)
+                    noTime > 0 -> put("missing", "start times for $noTime of ${rows.size}: read one of the sources that is most likely to have them")
+                }
+            }
+    }
+
+    private fun line(r: Row) = "${r.date} | ${r.title}" + when {
+        r.time != null -> " | ${r.time} ${r.zone}"
+        r.endDate != null -> " | no time, to ${r.endDate}"
+        else -> " | no time"
+    }
+
+    /** A page was read: lists that came back before it have had their one look for missing times. */
+    fun pageRead() = synchronized(lock) { lists.replaceAll { _, l -> l.copy(looked = true) } }
+
+    fun pickRows(rows: List<Row>, pick: String): List<Row>? {
+        val p = pick.trim().lowercase()
+        if (p == "all") return rows
+        Regex("(first|next)\\s+(\\d+)").matchEntire(p)?.let { return rows.take(it.groupValues[2].toInt()) }
+        val nums = p.split(Regex("[,\\s]+")).filter { it.isNotBlank() }.map { it.toIntOrNull() ?: return null }
+        return nums.mapNotNull { rows.getOrNull(it - 1) }.takeIf { it.isNotEmpty() }
+    }
+
+}
