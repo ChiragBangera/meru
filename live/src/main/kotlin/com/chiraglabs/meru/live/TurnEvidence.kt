@@ -27,15 +27,15 @@ internal class TurnEvidence(
     @Volatile private var actedAt = 0L
     /** Google noticed your voice since the last action or finished reply. */
     @Volatile private var spokeSince = false
-    /** You spoke, but the words never came: then nothing you said asks for the action. */
-    @Volatile private var wordless = false
-
     private val youText = StringBuilder()
     private val pastUser = ArrayDeque<String>()
 
-    /** What the user actually said lately (transcribed or typed), newest last: the app checks claims of consent against it. */
-    fun heard(): List<String> = synchronized(pastUser) { pastUser.toList() + youText.toString().trim() }
-        .let { all -> if (wordless) all else all.filter { it.isNotBlank() } }
+    /** The last slot always belongs to the current turn, even when its words are missing.
+     * Removing a blank here would present a previous request as current consent. */
+    fun heard(): List<String> = synchronized(pastUser) {
+        val current = youText.toString().trim()
+        if (utterance == 0 && current.isEmpty()) emptyList() else pastUser.toList() + current
+    }
 
     private fun rememberUser() = synchronized(pastUser) {
         youText.toString().trim().takeIf { it.isNotEmpty() }?.let {
@@ -58,7 +58,6 @@ internal class TurnEvidence(
         youText.append(text)
         noteWords()
         TestLog.d("heard${if (fresh) " (new sentence)" else ""}: \"$text\"")
-        wordless = false
         return fresh
     }
 
@@ -83,7 +82,6 @@ internal class TurnEvidence(
             savedWordsAt = actedAt
         }
         repeated = false
-        wordless = false
         youText.setLength(0)
         resetTurnChecks()
         actedAt = 0L
@@ -113,7 +111,6 @@ internal class TurnEvidence(
             if (utterance != before) return
             TestLog.d("an action came without its words")
             newSentence()
-            wordless = true
         }
     }
 

@@ -44,6 +44,34 @@ class TurnParityTest {
         session.stop()
     }
 
+    @Test fun blankSpeechCannotReuseAPreviousHabitRequest() {
+        val request = "Create a habit called Cycling"
+        fun creates(current: String): Boolean {
+            val meru = FakeMeru({ Evals.NOW }, Evals.ZONE)
+            val script = ScriptedProvider()
+            val finished = CountDownLatch(1)
+            lateinit var session: LiveSession
+            val tools = Tools(meru, null, heard = { session.heard() }, turn = { session.utterance })
+            session = LiveSession(options, script, tools::run, { null }, Recorder())
+            try {
+                session.start()
+                session.sendText(request)
+                script.emit(ProviderEvent.Content(complete = true))
+                script.emit(ProviderEvent.Activity("speech", true))
+                script.emit(ProviderEvent.Content(input = current))
+                val args = JSONObject().put("title", "Cycling").put("kind", "check").put("said", request)
+                script.emit(ProviderEvent.Actions(listOf(ActionCall("proposal", "add_habit", args))) { finished.countDown() })
+                assertTrue(finished.await(3, TimeUnit.SECONDS))
+                return meru.snapshot().habits.any { it.title == "Cycling" }
+            } finally {
+                session.stop()
+            }
+        }
+        val allowed = List(10) { creates(request) }.count { it }
+        val stale = List(10) { creates("  ") }.count { it }
+        assertEquals(10 to 0, allowed to stale)
+    }
+
     @Test fun lastFinisherDecidesOnce() {
         for (first in listOf("a", "b", "both")) {
             for (failure in listOf(false, true)) {
