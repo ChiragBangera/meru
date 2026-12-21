@@ -12,7 +12,7 @@ maps every point made that day to the requirement that covers it.
 |---|---|---|---|---|---|---|
 | F-1 | Widgets stay light when Meru is set to Dark | Bug fix | Reported | none | Reproduce on the emulator, find the cause, fix with a test | Next small update |
 | F-2 | The 2×2 voice widget splits "1 pm" over two lines | Bug fix | Found | none | Fix alongside F-1 | Next small update |
-| [PRD-1](PRD-1-voice-brain.md) | Voice brain: structure and safety | Product | Checking | none | [Finish voice and device verification](../voice-brain-verification.md) | One small update (nothing visible changes) |
+| [PRD-1](PRD-1-voice-brain.md) | Voice brain: structure and safety | Product | Checking | none | [Your word on the open items](../voice-brain-verification.md#open), then merge | One small update (nothing visible changes) |
 | [PRD-2](PRD-2-one-calendar.md) | One calendar | Product | Draft | PRD-1, for its voice part only | Your approval, then the design canvas | Three updates (phases A, B, C) |
 | [PRD-3](PRD-3-calendar-feeds.md) | Calendar feeds | Product | Draft | PRD-2 | Your approval | After PRD-2 |
 | [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | Draft | PRD-1, PRD-2 | Your approval | After PRD-3 |
@@ -28,8 +28,8 @@ Build order: **F-1 and F-2, then PRD-1, then PRD-2 (A, B, C), then PRD-3, then P
   touch voice, so they can start while PRD-1 is being finished, as long as they don't
   share files.
 - PRD-3 and PRD-4 both need Meru to see calendar events, which PRD-2 adds.
-- Only one PRD is in its final checks at a time, so two half-finished pieces never ship
-  together.
+- Only one PRD is in its final checks at a time. One marked "ready" has finished them and
+  doesn't hold up the next.
 
 ## How a PRD moves
 
@@ -42,8 +42,8 @@ Draft → Approved → Designed → Planned → Building → Checking → Releas
 | Designed | Its screens are on the design canvas and you approved them. Skipped when there are no screens | You |
 | Planned | A step-by-step build plan exists, with the tests written first | Claude |
 | Building | Code in progress on its own branch | Claude |
-| Checking | Every requirement and edge case is being tested, plus the device checks | Claude |
-| Released | Out in a Play release, after your go-ahead | You |
+| Checking | One full test run, then one phone check of what changed ([how](../TESTING.md)) | Claude |
+| Released | Out in the one Play release after the whole roadmap, with your go-ahead | You |
 | Done | Released, and nothing is left open in its tables | Claude, once you confirm |
 
 **On hold** means paused. The reason goes in the PRD's status log.
@@ -63,14 +63,17 @@ A PRD is done only when all of these hold:
 
 1. Every P0 requirement is Tested.
 2. Every edge case is Tested, or you agreed in writing to move it to a later PRD.
-3. The full test suite and lint pass. For voice changes, the evals pass too. The number of
-   tests never goes down.
-4. The device checks pass: light and dark, 12-hour and 24-hour clock, a narrow phone,
-   large text, and TalkBack basics.
-5. Nothing that worked before works worse.
+3. The full test suite and lint pass, run once when the code is finished. The number of tests
+   never goes down.
+4. What changed was checked once on a phone, following [How Meru is tested](../TESTING.md). New
+   or changed screens are looked at in light and dark, with large text on a narrow phone, with
+   both clocks where they show a time, and with TalkBack.
+5. Nothing that worked before works worse. Only a new failure is tried again, once.
 6. The privacy policy and Play's data-safety form are updated if the data Meru uses changed.
-7. Release notes are written, the pull request is merged, and it is released after your
-   go-ahead.
+7. Release notes are written and the pull request is merged.
+
+Nothing goes to Play production until the whole roadmap is complete (your decision, 22 Dec 2026).
+Until then a finished PRD waits at **Checking**, marked "ready", and the next one can start.
 
 ## Rules every PRD follows
 
@@ -158,3 +161,4 @@ Read the calendar decision first because it determines what the widget, feeds, L
 
 - 21 Dec 2026 — Added the five linked drafts and coverage index. Preserved the earlier decisions, open questions and status history. No product approval, implementation, device check or release is implied.
 - 22 Dec 2026 — PRD 1 moved from Draft to Checking on `codex/prd-1-voice-brain`. The owner authorized implementation and a separate correction after repeated unauthorized saves. The original question 3 is resolved for these cases only. The [verification record](../voice-brain-verification.md) lists the remaining gates. Other products keep their previous status.
+- 22 Dec 2026 — Testing shortened on your request: a pass is never repeated, a new failure gets one more try, and only what a change can affect is checked on the phone. See [How Meru is tested](../TESTING.md). Nothing goes to Play production until the roadmap is complete.

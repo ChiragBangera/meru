@@ -10,7 +10,7 @@
 
 **Spec** — [PRD 1](../../prd/PRD-1-voice-brain.md) · [Roadmap](../../prd/ROADMAP.md) · [Coverage](../../prd/TRACE.md) · [Existing architecture](../../ARCHITECTURE.md)
 
-**Status** — Checking, 22 Dec 2026. Steps 2–9 have local implementations. Device and timing evidence in steps 1 and 10 remains incomplete. [Verification record](../../voice-brain-verification.md).
+**Status** — 22 Dec 2026. Built, and the checks are finished. What stays open is listed at the end of the record. [Verification record](../../voice-brain-verification.md).
 
 **Owner decisions** — The repeated habit-creation failures warranted a separate correction. Run focused checks per change from step 7 and one complete offline round at the end. Retain the final phone comparisons. This supersedes instructions for full A–F runs after every change. Keep one build worker, monitor both devices and pause on thermal pressure. A checked implementation item does not close a device gate.
 
@@ -53,6 +53,8 @@ Pin two comparisons for each change. **Release reference** means Meru 0.9.0 buil
 Keep both historical and newly measured results. Label any change in device, build type, provider model, test input path or fixture. If an exact historical environment is unavailable, run the original and candidate in matched conditions and report that limitation explicitly.
 
 ## Before and after every change
+
+> **Testing changed on 22 Dec 2026.** Follow [How Meru is tested](../../TESTING.md). It replaces the repeats, the old-build comparisons and the full rounds described below, which stay here as the record of how the first checks were done.
 
 A **checkpoint** is one independently reviewable extraction in tasks 3–9. A task that lists multiple checkpoints must complete this whole cycle separately for each one. Do not combine extractions so only their final state is tested. Test-only work in tasks 1–2 establishes the comparison first. A documentation-only edit needs document verification and no paid voice round.
 

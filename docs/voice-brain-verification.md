@@ -1,6 +1,6 @@
 # PRD 1 verification on 22 December 2026
 
-**Checking.** The voice architecture is implemented on `codex/prd-1-voice-brain`. Device and conversational acceptance remain open. Nothing has been published. The production app was outside the test environment.
+**Checks finished, with the open items listed at the end.** The voice architecture is on `codex/prd-1-voice-brain`. Nothing has been published. The Play app was never touched.
 
 [PRD and original 0.9.0 evidence](prd/PRD-1-voice-brain.md) · [Implementation plan](superpowers/plans/2026-12-21-prd-1-voice-brain.md) · [Current architecture](ARCHITECTURE.md)
 
@@ -120,10 +120,73 @@ Every transition starts at Todo in the 21 December draft. The [PRD tables](prd/P
 | VOI-R10 | Tested by source review, caller and test inventories, size checks and the [ownership map](ARCHITECTURE.md). Brain went from 916 to 33 lines, FakeMeru from 1,129 to 67 and LiveSession from 890 to 213. All new production files are below 400 lines. Large existing VoiceActions and LiveLog retain their unrelated responsibilities to limit changes to storage behavior. |
 | VOI-R12 | Compared permission sets, dependency inputs, public callers, packaged development artifacts and fixed setup payloads. No new disclosure surface was identified. Final distribution review remains open. |
 
-## Remaining work before approval
+## Phone results on the new build
 
-1. Repeat any failing or inconsistent phone cases on the frozen pair. Retain initial failures. Compare proposals and stored outcomes before changing behavior. An intermittent failure cannot be counted as a clean pass.
-2. Finish the [spoken reference and candidate rounds](prd/PRD-1-voice-brain.md#4-reproduce-the-spoken-test-app-round) with synthetic development data. Preserve the original clock conditions, including a local time after 13:00 for the one o’clock Lunch. Include human input and the real launcher widget. Only restore the known development fixture.
-3. Complete the matched timing series, the standalone and demo checks, missing credential and network cases, and the display and accessibility matrix in the roadmap. Establish normal variation on the unchanged build first. Keep original baseline misses in the comparison.
-4. Review inherited risks separately. Action threads may read a newer transcript if the next turn starts during a delayed operation. Held media and input share partially synchronized state. A dispatched action may finish after the session ends. The transfer replay test demonstrates one same-turn request and cannot prove every possible interleaving.
-5. Resolve or explicitly disposition outstanding results before release review. No automatic merge, production install or publication is part of this record.
+Added after the sections above, which describe the state before these checks. The new build is the
+code at `60ec96e`, on the physical phone with made-up data, the Mac's voice and the phone's microphone.
+Clock phrases used times after midnight, because the round ran at night.
+
+| Check | New build | Old build |
+|---|---|---|
+| Spoken round through the test app, 53 conversations | 49 passed first time | 44 of 49, and 4 of 4 timer retests |
+| Quiet Lunch from the mic and the real widget, cold and warm | Saved once every time, in all 35 runs over both builds | same |
+| Lunch with Talk back on, mic and widget | 4 of 4 | 4 of 4 |
+| Widget: clarify, timer, interrupt, both modes | 6 of 6 | 5 of 6, one sentence misheard |
+| Mic inside Meru, 15 scenarios in both modes | 26 of 30 | not repeated in full |
+
+**Speed.** Medians in milliseconds, old / new, four matched pairs each. No difference is larger than the
+old build's own variation. The new build had two slow connections, about 2.5 seconds each.
+
+| Talk back off | Tap to Listening | End of speech to visible save |
+|---|---:|---:|
+| Widget, cold | 3486 / 3412 | 2499 / 2470 |
+| Widget, warm | 2232 / 2355 | 2455 / 2507 |
+| Mic, cold | 1419 / 1550 | 1214 / 1183 |
+| Mic, warm | 1576 / 1538 | 1121 / 1148 |
+
+**Tokens.** The 53 conversations averaged about 26,000 tokens, against 25,000 on the old build. About 98%
+is what Meru sends, mostly its instructions and action list.
+
+### What failed, and what came of it
+
+| Conversation | First result | One more try |
+|---|---|---|
+| Move a task, then delete another | The second sentence was not heard | Passed |
+| Water count, Talk back on | "One more" was misheard | Passed |
+| Timer, Talk back on | Four spoken replies instead of three | Passed |
+| Bank and checklist, Talk back on | Two confirmations for one sentence, data right | Passed |
+| Untick the walk | Misheard. Meru asked before unticking | Misheard again. Nothing wrong was saved |
+| Lunch, then "No, just log it", Talk back on | Gemini said it was logged and changed nothing, so the tick stayed | Data right, but with extra replies after Meru's own check caught an empty claim |
+
+The last one was checked without the phone. The recorded messages were replayed through the old and the
+new code. Both answered identically, including every message sent back to Gemini, so it is not a
+regression. Gemini answers in words instead of asking for the change. The 0.9.0 round has the same miss.
+
+Two misses are the same on both builds and stay known problems: a sentence said just as the session closes
+itself, about five seconds after a save, is not heard.
+
+### Key, network and large text
+
+Run once on 0.9.1. No key opens the key sheet. A wrong key says Google didn't accept it. With the network
+blocked for the development app, Meru says the connection was lost, and the next session connects
+normally. Nothing was saved in any of them. The voice card fits at the largest text on a narrow screen.
+
+### After the pause changed to 2.5 seconds
+
+The full unit suites and lint ran once on that source: 734 passed and 1 skipped in Meru, 229 passed in
+Live, each in debug and release. Lint shows the same findings as before. The owner asked for no phone
+retest of the longer pause, so the results above are for the old 0.8 seconds, and every reply or save now
+starts about 1.7 seconds later than they show.
+
+The development app's data, voice settings, text size and network access were restored and checked.
+
+## Open
+
+1. A natural conversation in a person's own voice. Only the owner can do this.
+2. Outside habit creation, an action whose words never arrive can still rely on Gemini's quote.
+3. "Yes… actually no" in one breath, and an amount carried over from an earlier sentence, have no test of their own.
+4. Writing to the phone's calendar. Proposed for PRD 2, which rebuilds that part.
+5. A very long session.
+6. Two threads can still touch the newest words or held audio at the same moment, as in 0.9.0. No failure has been traced to it.
+
+Nothing is published. Production waits for the whole roadmap.

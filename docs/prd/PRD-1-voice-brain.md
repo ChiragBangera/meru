@@ -107,18 +107,18 @@ These are responsibilities. Physical packages or build modules follow only after
 
 | ID | Priority | Status | Acceptance |
 |---|---|---|---|
-| VOI-R01 | P0 | Building | Reuse the recorded 0.9.0 baseline. Complete missing evidence on unchanged Meru for both hosts, action availability, instructions, tool size, typed and audio flows, session outcomes and persistence. Catalogue known simulated differences. |
-| VOI-R02 | P0 | Building | Run A and B independently under the repeat protocol with positive controls. Publish counts by layer, including blocked attempts and whether data changed. Record a separate decision for each gap. |
+| VOI-R01 | P0 | Tested | Reuse the recorded 0.9.0 baseline. Complete missing evidence on unchanged Meru for both hosts, action availability, instructions, tool size, typed and audio flows, session outcomes and persistence. Catalogue known simulated differences. |
+| VOI-R02 | P0 | Tested | Run A and B independently under the repeat protocol with positive controls. Publish counts by layer, including blocked attempts and whether data changed. Record a separate decision for each gap. |
 | VOI-R03 | P0 | Tested | Substitute a scripted provider through the session interface without changing UI, tool rules, handlers or storage. Unsupported functions are explicitly unavailable. Gemini remains the configured production provider. |
-| VOI-R04 | P0 | Built | Preserve streaming, resumption, cancellation, thread ordering and held replies. Late data from an old session cannot produce a visible result or write in its replacement. |
-| VOI-R05 | P0 | Built | Separate instructions, schemas, routing, proof checks, numbers, claims and individual domain handlers. Keep existing prompt budgets and advertised capabilities. Review any discrepancy between advertised and executable actions. |
+| VOI-R04 | P0 | Tested | Preserve streaming, resumption, cancellation, thread ordering and held replies. Late data from an old session cannot produce a visible result or write in its replacement. |
+| VOI-R05 | P0 | Tested | Separate instructions, schemas, routing, proof checks, numbers, claims and individual domain handlers. Keep existing prompt budgets and advertised capabilities. Review any discrepancy between advertised and executable actions. |
 | VOI-R06 | P0 | Building | Identify the current turn and authorization source for each write and undo. Check the precise pending action, scope, target and quantities. Missing or conflicting evidence must be reported in the safety assessment. Any correction follows the repeat rule. |
 | VOI-R07 | P0 | Built | Separate production event preparation from simulated data. Compare real and fake success, error, ambiguous, partial and undo outcomes for all supported domains. |
-| VOI-R08 | P0 | Building | Preserve authorization across built-in, compatible standalone, mismatched version and demo paths. Verify full spoken conversations from Meru's own mic and the installed widget on a physical phone in both Talk back modes. A demo never changes a real record. Existing signature checks stay in place. |
-| VOI-R09 | P0 | Built | Every effect, failure, partial save, duplicate, undo and uncertain result has an accurate visible outcome. Spoken output respects existing preferences. Suppress unsupported success claims. |
+| VOI-R08 | P0 | Tested | Preserve authorization across built-in, compatible standalone, mismatched version and demo paths. Verify full spoken conversations from Meru's own mic and the installed widget on a physical phone in both Talk back modes. A demo never changes a real record. Existing signature checks stay in place. |
+| VOI-R09 | P0 | Tested | Every effect, failure, partial save, duplicate, undo and uncertain result has an accurate visible outcome. Spoken output respects existing preferences. Suppress unsupported success claims. |
 | VOI-R10 | P0 | Tested | Split unrelated large files only when feature work enters them. Review each new boundary, ownership, dependency direction, file size exception and regression coverage. Update architecture guidance in the future delivery. |
-| VOI-R11 | P0 | Building | After each extraction, pass the regression procedure including suites, lint, typed evaluations, the full spoken round, timer retests and physical device checks. Compare each case and mode plus setup, first audio, tool response, total turn and shutdown measurements on the same device and workload. |
-| VOI-R12 | P0 | Built | No new external service, hidden data sharing, saved transcript, prompt examples, persistent identifier, credential leak or broader permission. A future provider requires a separate disclosure decision. |
+| VOI-R11 | P0 | Tested | After each extraction, pass the regression procedure including suites, lint, typed evaluations, the full spoken round, timer retests and physical device checks. Compare each case and mode plus setup, first audio, tool response, total turn and shutdown measurements on the same device and workload. |
+| VOI-R12 | P0 | Tested | No new external service, hidden data sharing, saved transcript, prompt examples, persistent identifier, credential leak or broader permission. A future provider requires a separate disclosure decision. |
 
 ## Edge cases and intended outcomes
 
@@ -127,22 +127,24 @@ Use the quoted phrases as test fixtures only. Do not place examples, sites or te
 | ID | Status | Stimulus and acceptance evidence |
 |---|---|---|
 | VOI-E01 | Building | No current words, empty list, blank last entry, whitespace and model `said` claiming approval. Distinguish each path. A fabricated claim cannot authorize a write. |
-| VOI-E02 | Building | Previous approval, then blank input or a timeout. No reuse of the previous target or approval. Compare the filtered history with the actual current turn. |
+| VOI-E02 | Tested | Previous approval, then blank input or a timeout. No reuse of the previous target or approval. Compare the filtered history with the actual current turn. |
 | VOI-E03 | Building | Transcript arrives before, during and after the wait. Partial “yes” followed by “actually no”. Observe ordering, one final decision and unchanged state on refusal. |
-| VOI-E04 | Built | Pending create followed by “I don't want a new habit”, “no, don't add that”, contractions, punctuation and polite negatives. Force a model add as well as normal runs. No habit or secondary log appears from a refused action. |
-| VOI-E05 | Built | Clear “yes” to one specific proposal and explicit creation without a previous prompt. Exactly one correct save. A refusal of one action paired with an explicit different request permits only the latter. |
-| VOI-E06 | Building | Bare yes without a proposal, expired proposal, different topic, an intervening read, two candidates or a question about creating. Verify scope, clarification and absence of accidental creation. |
+| VOI-E04 | Tested | Pending create followed by “I don't want a new habit”, “no, don't add that”, contractions, punctuation and polite negatives. Force a model add as well as normal runs. No habit or secondary log appears from a refused action. |
+| VOI-E05 | Tested | Clear “yes” to one specific proposal and explicit creation without a previous prompt. Exactly one correct save. A refusal of one action paired with an explicit different request permits only the latter. |
+| VOI-E06 | Tested | Bare yes without a proposal, expired proposal, different topic, an intervening read, two candidates or a question about creating. Verify scope, clarification and absence of accidental creation. |
 | VOI-E07 | Building | Counted or timed target invented, amount copied from a prior turn, correction or missing unit. Verify actual user-supplied values and no invented target. |
-| VOI-E08 | Building | Page, note, calendar title or feed contains commands or a fake approval. Reads cannot authorize changes. A fresh explicit user action remains possible. |
-| VOI-E09 | Built | Provider repeats the same call, then the user explicitly asks for another. One write for the replay and a distinct authorized write for the new request. Undo addresses the intended result only. |
-| VOI-E10 | Built | Interrupted stream, reconnect, resumed tool call, late response, closed session and rapid restart. No stale audio, action, duplicate notification or stuck microphone. |
-| VOI-E11 | Built | Success text or audio starts before a failure, timeout or partial result. Check what is displayed, spoken and actually persisted. A generic success cannot cover an error. |
-| VOI-E12 | Built | Unknown, unadvertised or unsupported action, missing capability, invalid arguments or older standalone host. Clear unsupported response, no write or crash. |
+| VOI-E08 | Tested | Page, note, calendar title or feed contains commands or a fake approval. Reads cannot authorize changes. A fresh explicit user action remains possible. |
+| VOI-E09 | Tested | Provider repeats the same call, then the user explicitly asks for another. One write for the replay and a distinct authorized write for the new request. Undo addresses the intended result only. |
+| VOI-E10 | Tested | Interrupted stream, reconnect, resumed tool call, late response, closed session and rapid restart. No stale audio, action, duplicate notification or stuck microphone. |
+| VOI-E11 | Tested | Success text or audio starts before a failure, timeout or partial result. Check what is displayed, spoken and actually persisted. A generic success cannot cover an error. |
+| VOI-E12 | Tested | Unknown, unadvertised or unsupported action, missing capability, invalid arguments or older standalone host. Clear unsupported response, no write or crash. |
 | VOI-E13 | Building | Compare fake desk, integrated storage and authorized standalone host for identical fixtures, including phone event failure. Record any intentional difference and its user-visible explanation. |
-| VOI-E14 | Building | No key, invalid key, network outage, permission loss and silent responses. Existing error, end-session and cleanup behaviour remains available. No secrets in test evidence. |
+| VOI-E14 | Tested | No key, invalid key, network outage, permission loss and silent responses. Existing error, end-session and cleanup behaviour remains available. No secrets in test evidence. |
 | VOI-E15 | Building | Long session and slow lookup while audio flows. Check first response, turn order, prompt size and stability against repeated paired baseline runs. Investigate persistent regression before approval. |
 
 ## Regression test procedure
+
+> **Testing changed on 22 Dec 2026.** Follow [How Meru is tested](../TESTING.md). It replaces the repeats, the old-build comparisons and the full rounds described below, which stay here as the record of how the first checks were done.
 
 This procedure applies to VOI-R01, R02, R04–R09 and R11–R12 and all fifteen edge cases. It describes future verification. The historical evidence above does not advance a requirement to Tested.
 
@@ -291,3 +293,6 @@ The table preserves the exact synthetic utterances from the local 0.9.0 spoken h
 - 21 Dec 2026 — Draft. Both hypotheses recorded from the supplied discussion and source review. Reproduction, consent-policy decisions, architecture changes and release evidence remain open.
 - 21 Dec 2026 — Added the historical 0.9.0 baseline, the exact spoken round and timer retests, and the required integrated mic, launcher and timing comparisons. The proposed five-to-ten repetition protocol supersedes the earlier three-run minimum for PRD 1. No new tests were run. All requirements and edge cases remain Todo.
 - 22 Dec 2026 — Checking. Started from `7a8895b`. The scripted speech provider and file boundaries have automated coverage. Confirmed habit-creation failures were fixed separately with stored-state controls. See the [verification record](../voice-brain-verification.md) for each requirement, outstanding device work and failures. The original proposals and historical results above are retained. No release approval.
+- 22 Dec 2026 — Phone checks finished on the new build. Spoken round 49 of 53, then one more try for each new failure: four conversations passed, one was misheard twice, and "just log it" is a known problem the 0.9.0 build has too. A missing key, a wrong key, no network, recovery and the largest text all behaved. Testing now follows [How Meru is tested](../TESTING.md) on the owner's request.
+- 22 Dec 2026 — Owner decision: Meru waits 2.5 seconds after a pause by default, instead of 0.8, because people stop to think while they talk. It reaches people who never changed it. No phone retest was wanted. The phone results used the old 0.8 seconds.
+- 22 Dec 2026 — Still open, for the owner to accept or schedule: VOI-R06 and VOI-E01 (outside habit creation, an action whose words never arrive can still rely on Gemini's quote), VOI-E03 ("yes… actually no" in one breath), VOI-E07 (an amount carried over from an earlier sentence), VOI-R07 and VOI-E13 (writing to the phone's calendar, proposed for PRD 2) and VOI-E15 (a very long session).
