@@ -119,8 +119,10 @@ class LiveSession internal constructor(
     private val unavailable = provider.capabilities.missing(options)
     @Volatile private var stopped = false
 
-    /** What backs a number: the instructions (brief, date), every action result, the user's words. */
-    private val evidence = StringBuilder(options.systemText)
+    private val words = TurnEvidence(options.systemText, audio, this, { stopped }, ::newSentence)
+    val utterance: Int get() = words.utterance
+    fun heard(): List<String> = words.heard()
+
     @Volatile private var numbersSent = false
     @Volatile private var languageSent = false
     // Since the user last spoke: did any action change Meru, and was a correction already sent?
@@ -135,11 +137,7 @@ class LiveSession internal constructor(
     @Volatile private var asked = false
     /** It has answered you at least once, so "thanks" is for that. */
     @Volatile private var answered = false
-    /** The last sentence that was saved and when: the same words again at once ask for nothing new. */
-    private var savedWords = ""
-    private var savedWordsAt = 0L
     @Volatile private var undid = false
-    @Volatile private var repeated = false
     /** The turn was closed locally after a silent save; a later empty model turn must not close it again. */
     @Volatile private var silentFinished = false
     /** A command's reply waiting to see whether a tool settles it; dropped if it was only chatter. */
@@ -155,35 +153,14 @@ class LiveSession internal constructor(
     @Volatile private var awaitingFirstAudio = true
     @Volatile private var turnEndedAt = 0L
     @Volatile private var serverEndAt = 0L
-    @Volatile private var youNewTurn = true
     @Volatile private var geminiNewTurn = true
 
     @Volatile private var lastUsage = ""
     /** Each reply re-reads the whole conversation; this adds up what Google counted, turn by turn. */
     @Volatile private var lastTotal = 0
     @Volatile private var processed = 0L
-    private val youText = StringBuilder()
-    private val pastUser = ArrayDeque<String>()
-
-    /** What the user actually said lately (transcribed or typed), newest last: the app checks claims of consent against it. */
-    fun heard(): List<String> = synchronized(pastUser) { pastUser.toList() + youText.toString().trim() }
-        .let { all -> if (wordless) all else all.filter { it.isNotBlank() } }
-
-    private fun rememberUser() = synchronized(pastUser) {
-        youText.toString().trim().takeIf { it.isNotEmpty() }?.let {
-            synchronized(evidence) { evidence.append('\n').append(it) }
-            pastUser.addLast(it); while (pastUser.size > 3) pastUser.removeFirst()
-        }
-    }
     private val geminiText = StringBuilder()
 
-    /** Counts the things you said: every action one sentence led to carries the same number. */
-    @Volatile var utterance = 0
-        private set
-    /** When the last action of this sentence was asked for (0: none yet). */
-    @Volatile private var actedAt = 0L
-    /** Google noticed your voice since the last action or finished reply. */
-    @Volatile private var spokeSince = false
     /** The last thing it did was look something up for this request: the action it's for comes next. */
     @Volatile private var lookingUp = false
     /** Everything asked for so far is saved: nothing left to do or say. */
@@ -206,64 +183,22 @@ class LiveSession internal constructor(
         }
     }
 
-    /** You spoke, but the words never came: then nothing you said asks for the action. */
-    @Volatile private var wordless = false
-
-    private fun newSentence() {
-        rememberUser()
-        if (wroteSinceUser) {
-            savedWords = if (undid) "" else plain(youText.toString())
-            savedWordsAt = actedAt
-        }
-        repeated = false
-        wordless = false
-        youText.setLength(0)
-        resetTurnChecks()
-        actedAt = 0L
-        utterance++
-    }
-
-    /**
-     * Google promises no order between your words and what they lead to. Words that come after an
-     * action, with nothing said since, are the rest of the sentence that asked for it.
-     */
-    private fun stillThatSentence(): Boolean {
-        val t = actedAt
-        return t > 0 && !spokeSince && (audio()?.lastVoiceAt ?: 0L) <= t && SystemClock.elapsedRealtime() - t < LATE_WORDS_MS
-    }
-
-    private fun noteWords() {
-        val now = plain(youText.toString())
-        repeated = now.isNotEmpty() && now == savedWords && !Tools.MORE.containsMatchIn(now) &&
-            SystemClock.elapsedRealtime() - savedWordsAt < Tools.ECHO_MS
-    }
+    private fun newSentence(): Unit = words.begin(wroteSinceUser, undid, ::resetTurnChecks)
 
     /** What you're saying asks for nothing: "okay, thanks" after a save or an answer, or what was just saved, said again. */
-    fun needsNothing(): Boolean = !asked && (repeated || (standing != null || answered) && TalkBackRules.isNod(youText.toString()))
+    fun needsNothing(): Boolean = !asked && (words.repeated || (standing != null || answered) && TalkBackRules.isNod(words.current))
 
     /** "It was lunch", with lunch just saved: every word of it is already in what Meru answered. A new time or a "not" isn't. */
     private fun confirms(): Boolean {
         val (has, kept) = clocks(standing ?: return false)
-        val (said, times) = clocks(youText.toString())
+        val (said, times) = clocks(words.current)
         val mine = plain(said).split(" ").filter { it.isNotEmpty() && it !in TalkBackRules.FILLER }
         return !asked && mine.isNotEmpty() && plain(has).split(" ").containsAll(mine) &&
             times.all { t -> kept.any { it.intersect(t).isNotEmpty() } }
     }
 
     /** The last change was taken back with a tap: saying it again asks for it again. */
-    fun undone() = synchronized(this) { savedWords = ""; repeated = false; standing = null; undid = true }
-
-    /** An action can overtake the words that asked for it. Never judge it by the sentence before. */
-    private fun awaitWords(before: Int) {
-        var waited = 0
-        while (utterance == before && !stopped && waited < WORDS_WAIT_MS) { Thread.sleep(20); waited += 20 }
-        synchronized(this) {
-            if (utterance != before) return
-            TestLog.d("an action came without its words")
-            newSentence()
-            wordless = true
-        }
-    }
+    fun undone() = synchronized(this) { words.undone(); standing = null; undid = true }
 
     fun start() {
         if (unavailable != null) events.ended("Provider does not support $unavailable")
@@ -317,9 +252,7 @@ class LiveSession internal constructor(
     /** Typed input (the evals): the same as speaking it, without the audio. */
     fun sendText(text: String) {
         newSentence()
-        youText.append(text)
-        noteWords()
-        youNewTurn = false
+        words.typed(text)
         TestLog.d("typed: $text")
         note(text, turnComplete = true, fromApp = false)
     }
@@ -357,7 +290,7 @@ class LiveSession internal constructor(
             }
             is ProviderEvent.Activity -> {
                 TestLog.d("voice ${event.description}")
-                spokeSince = true
+                words.activity()
                 if (event.ended) serverEndAt = SystemClock.elapsedRealtime()
             }
             is ProviderEvent.Cancelled -> TestLog.d("tool cancelled ${JSONArray(event.ids)}")
@@ -374,16 +307,12 @@ class LiveSession internal constructor(
         toolInModelTurn = true
         val alone = synchronized(this) { ++pendingTools == 1 }
         // Decided here, in the order Google sent it: the end of this turn can overtake the thread below.
-        val wordsDueAfter = synchronized(this) {
-            if (youNewTurn && spokeSince) utterance
-            else { actedAt = SystemClock.elapsedRealtime(); spokeSince = false; null }
-        }
+        val wordsDueAfter = synchronized(this) { words.actionRequested() }
         // Off the socket thread: a web search can take seconds, and audio must keep flowing.
         Thread {
             if (wordsDueAfter != null) {
-                awaitWords(wordsDueAfter)
-                actedAt = SystemClock.elapsedRealtime()
-                spokeSince = false
+                words.awaitWords(wordsDueAfter)
+                words.acted()
             }
             val responses = mutableListOf<ActionReply>()
             val failedBefore = synchronized(failed) { failed.toList() }
@@ -396,7 +325,7 @@ class LiveSession internal constructor(
                 if (name in QUERY_TOOLS) queryAnswered = true
                 // What you asked for is so, whether this call did it, an earlier one did, or you said no.
                 val settled = isWrite(name, result) || Brain.alreadyDone(name, result) ||
-                    name in Brain.WRITES && result.optBoolean("ok") && TalkBackRules.isRefusal(youText.toString())
+                    name in Brain.WRITES && result.optBoolean("ok") && TalkBackRules.isRefusal(words.current)
                 if (settled) synchronized(failed) {
                     // Only what the answer before this one refused can have been tried again.
                     if (failed.removeAll { it in failedBefore && it.retriedBy(name, args) } && failed.isEmpty()) needsSpeech = false
@@ -416,7 +345,7 @@ class LiveSession internal constructor(
                 if (name !in Brain.WRITES && name !in QUERY_TOOLS) looked = true
                 if (result.optString("resolved_as", name) == "log" &&
                     (result.optBoolean("needs_answer") || result.optBoolean("ok"))) mealAnswered = true
-                synchronized(evidence) { evidence.append('\n').append(result.toString()) }
+                words.result(result)
                 if (!stopped) events.tool(name, args, result)
                 logLong("tool $name $args -> $result")
                 responses += ActionReply(call, Brain.forModel(result))
@@ -446,23 +375,18 @@ class LiveSession internal constructor(
     private fun content(sc: ProviderEvent.Content) {
         sc.input?.let {
             synchronized(this) {
-                val fresh = youNewTurn && !stillThatSentence()
-                if (fresh) { newSentence(); youNewTurn = false }
-                youText.append(it)
-                noteWords()
-                TestLog.d("heard${if (fresh) " (new sentence)" else ""}: \"$it\"")
-                wordless = false
+                val fresh = words.input(it)
                 events.you(it, fresh)
             }
         }
         // A plain meal report must reach the log tool first: don't play chatter or guesses before it does.
-        val mealReportWaiting = !mealAnswered && !mealPrompted && Tools.isMealReport(youText.toString())
+        val mealReportWaiting = !mealAnswered && !mealPrompted && Tools.isMealReport(words.current)
         val withheld = sc.hasOutput &&
-            (mealGuard.hold(youText.toString()) || mealReportWaiting)
+            (mealGuard.hold(words.current) || mealReportWaiting)
         // Talk back off (default): a saved change is not spoken; only answers, questions and clarifications are.
         val silentNow = TalkBackRules.isSilent(talkBack, allSaved, queryAnswered, needsSpeech)
-        val dayGiven = !claimSent && !allSaved && !queryAnswered && !needsSpeech && TalkBackRules.namesADay(youText.toString())
-        val holdNow = dayGiven || TalkBackRules.holds(talkBack, allSaved, queryAnswered, needsSpeech, TalkBackRules.isCommand(youText.toString()))
+        val dayGiven = !claimSent && !allSaved && !queryAnswered && !needsSpeech && TalkBackRules.namesADay(words.current)
+        val holdNow = dayGiven || TalkBackRules.holds(talkBack, allSaved, queryAnswered, needsSpeech, TalkBackRules.isCommand(words.current))
         if (silentNow) {
             heldText.setLength(0)
             heldAudio.clear()
@@ -522,7 +446,7 @@ class LiveSession internal constructor(
             var droppedReply = ""
             // "Yes" or "thanks" after a save, the same thing again, or "never mind": there is nothing to do and nothing to say.
             val nod = !talkBack && (needsNothing() || confirms())
-            val over = !talkBack && !wroteSinceUser && !needsSpeech && (nod || TalkBackRules.isRefusal(youText.toString()))
+            val over = !talkBack && !wroteSinceUser && !needsSpeech && (nod || TalkBackRules.isRefusal(words.current))
             val finalReply = !toolInModelTurn && synchronized(this) { pendingTools == 0 }
             // You said what and which day: a question first is one too many. Asked again, it is asked out loud.
             val needless = dayGiven && finalReply && heldText.contains('?')
@@ -542,7 +466,7 @@ class LiveSession internal constructor(
                 }
             }
             val reply = if (geminiSpoke) geminiText.toString().trim() else ""
-            TestLog.d("turn done | you: ${youText.toString().trim()} | gemini: ${reply.ifEmpty { if (droppedReply.isNotEmpty()) "(held, not spoken)" else "(no words, tool call)" }}")
+            TestLog.d("turn done | you: ${words.current.trim()} | gemini: ${reply.ifEmpty { if (droppedReply.isNotEmpty()) "(held, not spoken)" else "(no words, tool call)" }}")
             geminiSpoke = false
             processed += lastTotal
             TestLog.d("tokens: $lastUsage | session so far $processed")
@@ -575,7 +499,7 @@ class LiveSession internal constructor(
                 note(
                     "[Note from the app, not spoken by the user: that reply was not played because ${if (wroteSinceUser) "what you looked up hasn't been used" else "nothing was saved in Meru"} " +
                         "for this request. ${standing?.let { "Meru still has this from before: \"$it\" If they want that different, change it with its tool. " } ?: ""}" +
-                        "If the user asked for it, do it now with the right tool${TalkBackRules.rightTool(youText.toString())}. If no tool can do it, tell them plainly it wasn't done.]",
+                        "If the user asked for it, do it now with the right tool${TalkBackRules.rightTool(words.current)}. If no tool can do it, tell them plainly it wasn't done.]",
                     turnComplete = true,
                 )
             } else if (finalReply && mealGuard.retry()) {
@@ -584,7 +508,7 @@ class LiveSession internal constructor(
                 note("[App: Your reply was not played. Verify the requested habit with find. If checked, say only that it is already done today. Do not create or change anything.]", turnComplete = true)
             } else if (finalReply) {
                 val correction = if (claimCheck && !wroteSinceUser && !mealPrompted && !sc.interrupted)
-                    Tools.mealCorrection(youText.toString(), reply, mealAnswered) else null
+                    Tools.mealCorrection(words.current, reply, mealAnswered) else null
                 if (correction != null) {
                     // At most one correction per utterance, even if the model repeats its question.
                     mealPrompted = true
@@ -605,10 +529,10 @@ class LiveSession internal constructor(
                         turnComplete = true,
                     )
                 } else if (numberCheck && !numbersSent && reply.isNotEmpty() && !reply.endsWith("?") &&
-                    Numbers.unbacked(reply, synchronized(evidence) { evidence.toString() } + "\n" + youText).isNotEmpty()) {
+                    Numbers.unbacked(reply, words.forNumbers()).isNotEmpty()) {
                     // A number with no source: an estimate, a sum it did itself, or a slip. Make it say only Meru's.
                     numbersSent = true
-                    val bad = Numbers.unbacked(reply, synchronized(evidence) { evidence.toString() } + "\n" + youText)
+                    val bad = Numbers.unbacked(reply, words.forNumbers())
                     TestLog.d("number check: ${bad.joinToString()} in \"$reply\" has no source; asking it to correct")
                     note(
                         "[Note from the app, not spoken by the user: you said ${bad.joinToString(", ")}, which isn't in anything Meru gave you " +
@@ -625,8 +549,8 @@ class LiveSession internal constructor(
             muteTurn = false
             // A tool call is part of the user's turn. Keep its last-word timestamp
             // until the audible response so latency includes the lookup and write.
-            if (finalReply) { turnEndedAt = SystemClock.elapsedRealtime(); spokeSince = false }
-            youNewTurn = true
+            if (finalReply) { turnEndedAt = SystemClock.elapsedRealtime(); words.finished() }
+            words.nextInput()
             geminiNewTurn = true
             events.status("Listening")
         }
@@ -666,10 +590,6 @@ class LiveSession internal constructor(
     }
 
     private companion object {
-        /** How long after an action the rest of its sentence may still arrive. */
-        const val LATE_WORDS_MS = 3000L
-        /** How long an action waits for the words it came from. */
-        const val WORDS_WAIT_MS = 1000
         /** Scripts other than Latin letters: CJK, Japanese, Korean, Indian, Cyrillic, Arabic, Thai. */
         val OTHER_SCRIPT = Regex("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}\\p{IsDevanagari}\\p{IsBengali}\\p{IsTamil}\\p{IsTelugu}\\p{IsKannada}\\p{IsCyrillic}\\p{IsArabic}\\p{IsThai}]")
     }
@@ -697,7 +617,7 @@ private fun clocks(text: String): Pair<String, List<Set<Int>>> {
 }
 
 /** Only the words: "Lunch, at 1:00." and "lunch at 1:00" are the same sentence. */
-private fun plain(text: String) = text.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }.joinToString(" ")
+
 
 /** When talk back is off (the default), decide what is heard and what is saved quietly. */
 internal object TalkBackRules {
