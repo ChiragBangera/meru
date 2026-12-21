@@ -1,7 +1,6 @@
 package com.chiraglabs.meru.live
 
 import android.os.SystemClock
-import android.util.Base64
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -278,57 +277,18 @@ class LiveSession(
         ws = client.newWebSocket(req, Listener(resume))
     }
 
-    private fun setupJson(resume: String?): String {
-        val setup = JSONObject()
-            .put("model", "models/$model")
-            .put(
-                "generationConfig", JSONObject()
-                    .put("responseModalities", JSONArray().put("AUDIO"))
-                    .put(
-                        "speechConfig", JSONObject().put(
-                            "voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", voice)),
-                        ),
-                    ),
-            )
-            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemText))))
-            // Google Search for facts it can't know (next season's races), plus Meru's own actions.
-            .put("tools", JSONArray().apply {
-                if (search) put(JSONObject().put("googleSearch", JSONObject()))
-                put(JSONObject().put("functionDeclarations", toolDecls))
-            })
-            // Notice you starting to talk sooner, so cutting in works over the speaker.
-            .put(
-                "realtimeInputConfig", JSONObject().put(
-                    "automaticActivityDetection", JSONObject().put("startOfSpeechSensitivity", "START_SENSITIVITY_HIGH")
-                        // Don't take a thinking pause as the end of the turn.
-                        .put("endOfSpeechSensitivity", "END_SENSITIVITY_LOW")
-                        .put("silenceDurationMs", waitMs),
-                ),
-            )
-            .put("inputAudioTranscription", JSONObject())
-            .put("outputAudioTranscription", JSONObject())
-            // Past the 15-minute audio limit: drop the oldest turns instead of ending.
-            .put("contextWindowCompression", JSONObject().put("slidingWindow", JSONObject()))
-            .put("sessionResumption", if (resume != null) JSONObject().put("handle", resume) else JSONObject())
-        return JSONObject().put("setup", setup).toString()
-    }
-
-    /** Tokens split by what they were, e.g. "TEXT 96 AUDIO 0": shows whether a voice reply was written at all. */
-    private fun byKind(details: JSONArray?): String = details?.let { d ->
-        (0 until d.length()).joinToString(" ") { i -> d.getJSONObject(i).let { "${it.optString("modality")} ${it.optInt("tokenCount")}" } }
-    } ?: "?"
+    private val protocol = GeminiProtocol(SessionOptions(model, voice, systemText, toolDecls, search, waitMs))
 
     /** 40 ms of mic audio. Dropped until Google says setup is complete. */
     fun sendMic(pcm16k: ByteArray) {
         if (!ready || stopped) return
-        val b64 = Base64.encodeToString(pcm16k, Base64.NO_WRAP)
-        ws?.send("{\"realtimeInput\":{\"audio\":{\"data\":\"$b64\",\"mimeType\":\"audio/pcm;rate=16000\"}}}")
+        ws?.send(protocol.audio(pcm16k))
     }
 
     /** The mic was let go (hold to talk): Google answers now instead of waiting for silence. */
     fun endAudio() {
         if (!ready || stopped) return
-        ws?.send("{\"realtimeInput\":{\"audioStreamEnd\":true}}")
+        ws?.send(protocol.endAudio())
     }
 
     /** The phone heard you over Gemini: go quiet now and drop the rest of this reply. */
@@ -351,13 +311,7 @@ class LiveSession(
         // Tells Gemini where you really were, and (per the docs) stops the rest of this reply.
         val note = if (heard.isEmpty()) "[Note from the app, not spoken by the user: the user cut you off before hearing any of that reply. Treat it as unsaid.]"
             else "[Note from the app, not spoken by the user: the user cut you off. They only heard: \"$heard\". Everything after that was not heard. If they ask you to go on, continue right after that point.]"
-        ws?.send(
-            JSONObject().put(
-                "clientContent", JSONObject()
-                    .put("turns", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", note)))))
-                    .put("turnComplete", false),
-            ).toString(),
-        )
+        ws?.send(protocol.text(note, false))
     }
 
     private fun resetTurnChecks() {
@@ -389,13 +343,7 @@ class LiveSession(
     }
 
     private fun note(text: String, turnComplete: Boolean, fromApp: Boolean = true) {
-        ws?.send(
-            JSONObject().put(
-                "clientContent", JSONObject()
-                    .put("turns", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", text)))))
-                    .put("turnComplete", turnComplete),
-            ).toString(),
-        )
+        ws?.send(protocol.text(text, turnComplete))
     }
 
     fun stop() {
@@ -406,7 +354,7 @@ class LiveSession(
 
     private inner class Listener(private val resume: String?) : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            webSocket.send(setupJson(resume))
+            webSocket.send(protocol.setup(resume))
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) = handle(webSocket, text)
@@ -451,67 +399,65 @@ class LiveSession(
     }
 
     private fun handle(socket: WebSocket, text: String) {
-        val msg = runCatching { JSONObject(text) }.getOrNull() ?: return
-        msg.optJSONObject("usageMetadata")?.let { u ->
-            u.optInt("totalTokenCount", -1).takeIf { it >= 0 }?.let {
-                events.tokens(it)
-                lastTotal = u.optInt("totalTokenCount")
-                lastUsage = "total ${u.optInt("totalTokenCount")} prompt ${u.optInt("promptTokenCount")} response ${u.optInt("responseTokenCount")} tool ${u.optInt("toolUsePromptTokenCount")}" +
-                    " | in ${byKind(u.optJSONArray("promptTokensDetails"))} out ${byKind(u.optJSONArray("responseTokensDetails"))}"
-            }
-        }
-
-        if (msg.has("setupComplete")) {
-            ready = true
-            reconnects = 0
-            TestLog.d("setup complete in ${SystemClock.elapsedRealtime() - connectAt} ms")
-            events.status("Listening")
-            events.ready()
-            return
-        }
-        msg.optJSONObject("goAway")?.let {
-            // The ~10-minute connection limit is close: move to a fresh connection now.
-            TestLog.d("goAway ${it.optString("timeLeft")}")
+        protocol.receive(text, ::receive, { socket.send(it) }, transfer = {
+            TestLog.d("goAway $it")
             val h = handle
             if (h != null && !stopped) {
-                val old = socket
                 connect(h)
-                old.close(1000, "moving")
+                socket.close(1000, "moving")
             }
-            return
-        }
-        msg.optJSONObject("sessionResumptionUpdate")?.let {
-            if (it.optBoolean("resumable") && it.optString("newHandle").isNotEmpty()) handle = it.optString("newHandle")
-            return
-        }
-        msg.optJSONObject("voiceActivity")?.let {
-            TestLog.d("voice ${it.optString("type").ifEmpty { it.toString() }}")
-            spokeSince = true
-            if (it.optString("type") == "ACTIVITY_END") serverEndAt = SystemClock.elapsedRealtime()
-        }
-        msg.optJSONObject("toolCall")?.let { tc ->
-            toolInModelTurn = true
-            val alone = synchronized(this) { ++pendingTools == 1 }
-            // Decided here, in the order Google sent it: the end of this turn can overtake the thread below.
-            val wordsDueAfter = synchronized(this) {
-                if (youNewTurn && spokeSince) utterance
-                else { actedAt = SystemClock.elapsedRealtime(); spokeSince = false; null }
+        }, resume = { handle = it })
+    }
+
+    private fun receive(event: ProviderEvent) {
+        when (event) {
+            is ProviderEvent.Usage -> {
+                events.tokens(event.total)
+                lastTotal = event.total
+                lastUsage = event.detail
             }
-            // Off the socket thread: a web search can take seconds, and audio must keep flowing.
-            Thread {
+            ProviderEvent.Ready -> {
+                ready = true
+                reconnects = 0
+                TestLog.d("setup complete in ${SystemClock.elapsedRealtime() - connectAt} ms")
+                events.status("Listening")
+                events.ready()
+            }
+            is ProviderEvent.Activity -> {
+                TestLog.d("voice ${event.description}")
+                spokeSince = true
+                if (event.ended) serverEndAt = SystemClock.elapsedRealtime()
+            }
+            is ProviderEvent.Cancelled -> TestLog.d("tool cancelled ${JSONArray(event.ids)}")
+            is ProviderEvent.Grounding -> {
+                TestLog.d("searched: ${JSONArray(event.queries)} sources ${event.sources}")
+                events.searched(event.queries.joinToString(" · "))
+            }
+            is ProviderEvent.Actions -> actions(event)
+            is ProviderEvent.Content -> content(event)
+        }
+    }
+
+    private fun actions(event: ProviderEvent.Actions) {
+        toolInModelTurn = true
+        val alone = synchronized(this) { ++pendingTools == 1 }
+        // Decided here, in the order Google sent it: the end of this turn can overtake the thread below.
+        val wordsDueAfter = synchronized(this) {
+            if (youNewTurn && spokeSince) utterance
+            else { actedAt = SystemClock.elapsedRealtime(); spokeSince = false; null }
+        }
+        // Off the socket thread: a web search can take seconds, and audio must keep flowing.
+        Thread {
             if (wordsDueAfter != null) {
                 awaitWords(wordsDueAfter)
                 actedAt = SystemClock.elapsedRealtime()
                 spokeSince = false
             }
-            val calls = tc.optJSONArray("functionCalls") ?: JSONArray()
-            val responses = JSONArray()
+            val responses = mutableListOf<ActionReply>()
             val failedBefore = synchronized(failed) { failed.toList() }
             var looked = false
-            for (i in 0 until calls.length()) {
-                val c = calls.getJSONObject(i)
-                val tool = c.optString("name")
-                val (name, args) = Brain.resolve(tool, c.optJSONObject("args") ?: JSONObject())
+            for (call in event.calls) {
+                val (name, args) = Brain.resolve(call.name, call.args)
                 val result = runCatching { runTool(name, args) }
                     .getOrElse { JSONObject().put("error", it.message ?: "failed") }
                 mealGuard.result(name, result)
@@ -541,7 +487,7 @@ class LiveSession(
                 synchronized(evidence) { evidence.append('\n').append(result.toString()) }
                 events.tool(name, args, result)
                 logLong("tool $name $args -> $result")
-                responses.put(JSONObject().put("id", c.optString("id")).put("name", tool).put("response", Brain.forModel(result)))
+                responses += ActionReply(call, Brain.forModel(result))
             }
             // Looked up here or in an answer still on its way back: what it was for comes next.
             if (looked) lookingUp = true else if (alone) lookingUp = false
@@ -556,25 +502,17 @@ class LiveSession(
                 val last = --pendingTools == 0
                 closeSilently = last && TalkBackRules.isSilent(talkBack, allSaved, queryAnswered, needsSpeech)
                 if (closeSilently) silentFinished = true
-                for (i in 0 until responses.length()) responses.getJSONObject(i).put("scheduling",
-                    if (last && !closeSilently && i == responses.length() - 1) "WHEN_IDLE" else "SILENT")
-                socket.send(JSONObject().put("toolResponse", JSONObject().put("functionResponses", responses)).toString())
+                if (last && !closeSilently && responses.isNotEmpty()) {
+                    responses[responses.lastIndex] = responses.last().copy(whenIdle = true)
+                }
+                event.respond(responses)
             }
             if (closeSilently) events.silentSaved()
-            }.start()
-            return
-        }
-        msg.optJSONObject("toolCallCancellation")?.let {
-            TestLog.d("tool cancelled ${it.optJSONArray("ids")}")
-            return
-        }
-        val sc = msg.optJSONObject("serverContent") ?: return
-        sc.optJSONObject("groundingMetadata")?.let { g ->
-            TestLog.d("searched: ${g.optJSONArray("webSearchQueries")} sources ${g.optJSONArray("groundingChunks")?.length() ?: 0}")
-            events.searched(g.optJSONArray("webSearchQueries")?.let { a -> (0 until a.length()).joinToString(" · ") { a.optString(it) } } ?: "")
-        }
+        }.start()
+    }
 
-        sc.optJSONObject("inputTranscription")?.optString("text")?.takeIf { it.isNotEmpty() }?.let {
+    private fun content(sc: ProviderEvent.Content) {
+        sc.input?.let {
             synchronized(this) {
                 val fresh = youNewTurn && !stillThatSentence()
                 if (fresh) { newSentence(); youNewTurn = false }
@@ -587,7 +525,7 @@ class LiveSession(
         }
         // A plain meal report must reach the log tool first: don't play chatter or guesses before it does.
         val mealReportWaiting = !mealAnswered && !mealPrompted && Tools.isMealReport(youText.toString())
-        val withheld = (sc.has("outputTranscription") || sc.has("modelTurn")) &&
+        val withheld = sc.hasOutput &&
             (mealGuard.hold(youText.toString()) || mealReportWaiting)
         // Talk back off (default): a saved change is not spoken; only answers, questions and clarifications are.
         val silentNow = TalkBackRules.isSilent(talkBack, allSaved, queryAnswered, needsSpeech)
@@ -599,7 +537,7 @@ class LiveSession(
         } else if (!holdNow && (heldText.isNotEmpty() || heldAudio.isNotEmpty())) {
             flushHeld()
         }
-        if (!withheld) sc.optJSONObject("outputTranscription")?.optString("text")?.takeIf { it.isNotEmpty() }?.let {
+        if (!withheld) sc.output?.let {
             when {
                 silentNow -> Unit
                 holdNow -> {
@@ -616,12 +554,10 @@ class LiveSession(
                 }
             }
         }
-        if (!withheld) sc.optJSONObject("modelTurn")?.optJSONArray("parts")?.let { parts ->
-            for (i in 0 until parts.length()) {
-                val data = parts.getJSONObject(i).optJSONObject("inlineData")?.optString("data") ?: continue
+        if (!withheld) {
+            for (pcm in sc.audio) {
                 if (silentNow) continue
                 if (holdNow) {
-                    val pcm = Base64.decode(data, Base64.DEFAULT)
                     if (heldText.isEmpty() && heldAudio.isEmpty()) heldNewTurn = geminiNewTurn
                     heldAudio.add(pcm)
                     continue
@@ -639,19 +575,18 @@ class LiveSession(
                     events.latency(fromWord, fromServer)
                     events.status("Speaking")
                 }
-                val pcm = Base64.decode(data, Base64.DEFAULT)
                 replyReceived += pcm.size
                 synchronized(marks) { marks.add(replyReceived to geminiText.length) }
                 if (!muteTurn) audio()?.play(pcm)
             }
         }
-        if (sc.optBoolean("interrupted")) {
+        if (sc.interrupted) {
             TestLog.d("interrupted (you cut in) after gemini said: ${geminiText.toString().takeLast(60)}")
             audio()?.flush()
             muteTurn = false
             events.status("Listening (you cut in)")
         }
-        if (sc.optBoolean("turnComplete")) {
+        if (sc.complete) {
             var droppedReply = ""
             // "Yes" or "thanks" after a save, the same thing again, or "never mind": there is nothing to do and nothing to say.
             val nod = !talkBack && (needsNothing() || confirms())
@@ -683,7 +618,7 @@ class LiveSession(
             toolInModelTurn = false
             // A single spoken answer can span a tool boundary. Its second half may
             // replay the unverified setup question even after a successful lookup.
-            if (sc.optBoolean("interrupted")) mealGuard.interrupted()
+            if (sc.interrupted) mealGuard.interrupted()
             if (finalReply && reply.isNotEmpty()) { answered = true; if (reply.contains('?')) asked = true }
             if (finalReply && over && reply.isEmpty()) {
                 events.silentSaved()
@@ -716,7 +651,7 @@ class LiveSession(
                 TestLog.d("meal check: withheld unverified setup reply")
                 note("[App: Your reply was not played. Verify the requested habit with find. If checked, say only that it is already done today. Do not create or change anything.]", turnComplete = true)
             } else if (finalReply) {
-                val correction = if (claimCheck && !wroteSinceUser && !mealPrompted && !sc.optBoolean("interrupted"))
+                val correction = if (claimCheck && !wroteSinceUser && !mealPrompted && !sc.interrupted)
                     Tools.mealCorrection(youText.toString(), reply, mealAnswered) else null
                 if (correction != null) {
                     // At most one correction per utterance, even if the model repeats its question.

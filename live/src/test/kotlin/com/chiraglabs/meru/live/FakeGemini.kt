@@ -2,6 +2,7 @@ package com.chiraglabs.meru.live
 
 import android.util.Base64
 import okhttp3.Response
+import okio.ByteString.Companion.encodeUtf8
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.MockResponse
@@ -57,6 +58,7 @@ internal class FakeGemini {
     val url: String get() = server.url("/").toString().replaceFirst("http", "ws")
 
     fun send(json: String) = requireNotNull(ws).send(json)
+    fun sendBinary(json: String) = requireNotNull(ws).send(json.encodeUtf8())
     fun send(obj: JSONObject) = send(obj.toString())
 
     fun awaitClient(needle: String, timeoutMs: Long = 4000): String {
