@@ -31,6 +31,9 @@ class MeruApp : Application(), Configuration.Provider {
     val settings: SettingsStore by lazy { SettingsStore(this) }
     val dailyGoalStore: DailyGoalStore by lazy { DailyGoalStore(this) }
     val notifications: NotificationScheduler by lazy { NotificationScheduler(this) }
+    val googleCalendar: com.chiraglabs.meru.calendar.GoogleCalendar by lazy {
+        com.chiraglabs.meru.calendar.GoogleCalendar(this, com.chiraglabs.meru.calendar.CalendarChoices(noBackupFilesDir.resolve("google_calendars.json")))
+    }
     val appUpdateHelper: com.chiraglabs.meru.update.InAppUpdateHelper by lazy {
         com.chiraglabs.meru.update.InAppUpdateHelper(this)
     }
