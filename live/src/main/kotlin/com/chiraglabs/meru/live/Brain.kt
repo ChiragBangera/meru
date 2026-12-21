@@ -707,8 +707,7 @@ class Tools(
      */
     private fun userAskedForHabit(a: JSONObject): JSONObject? {
         val words = heard()
-        if (words.isEmpty()) return null
-        if (!CONSENT.containsMatchIn(words.last().lowercase())) {
+        if (!HabitCreation.requested(words.lastOrNull().orEmpty())) {
             return JSONObject().put("error", "the user hasn't asked for a new habit. Ask them first, and for its daily target if it's counted or timed.")
         }
         val kind = a.optString("kind").lowercase()
@@ -780,7 +779,6 @@ class Tools(
             "update_event" to Regex("\\b(move|change|delete|remove|reschedule|remind\\w*|earlier|later)\\b"),
         )
         private val STOP_WORDS = setOf("the", "and", "for", "with", "that", "this", "just", "did", "done", "have", "had", "today", "now", "please", "meru")
-        private val CONSENT = Regex("\\b(yes|yeah|yep|sure|ok|okay|please|create|make|add|new|start|track|set (it )?up|go ahead|do it|habit)\\b")
         private val SMALL = listOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
             "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
         private val TENS = mapOf("twenty" to 20, "thirty" to 30, "forty" to 40, "fifty" to 50, "sixty" to 60, "seventy" to 70, "eighty" to 80, "ninety" to 90)

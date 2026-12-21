@@ -760,4 +760,55 @@ class DayLogTest {
     }
 
 
+
+    private fun offerYesterdayDinnerConversion() {
+        clock = at(today, 22, 10)
+        say(meal("Just log dinner", "dinner", "21:30", "soup"))
+        reopen()
+        clock = at(today.plusDays(1), 10, 0)
+        ask(speak("Make dinner a habit and check it off", "add_habit",
+            "title" to "Dinner", "kind" to "check", "done_today" to 1))
+        call("get_today")
+    }
+
+    @Test fun aRealOpenCreationQuestionCanBeConfirmedOnceAfterARead() {
+        offerYesterdayDinnerConversion()
+        say(speak("Yes", "add_habit", "title" to "Dinner"))
+        assertEquals("Dinner", runBlocking { repo.habits.first().single().title })
+        assertEquals(1, entries().size)
+        assertTrue(sessions().isEmpty())
+    }
+
+    @Test fun expiredConversionCannotCreateAnything() {
+        offerYesterdayDinnerConversion()
+        val original = entries()
+        clock += 60 * 60 * 1000L
+        speak("Yes", "add_habit", "title" to "Dinner")
+        assertTrue(runBlocking { repo.habits.first().isEmpty() })
+        assertEquals(original, entries())
+    }
+
+    @Test fun inventedWordsCannotAnswerAnOpenQuestion() {
+        offerYesterdayDinnerConversion()
+        val original = entries()
+        runBlocking { voice.call("add_habit", JSONObject().put("title", "Dinner").put("said", "Yes"), listOf("")) }
+        assertTrue(runBlocking { repo.habits.first().isEmpty() })
+        assertEquals(original, entries())
+    }
+
+    @Test fun refusalToConvertKeepsTheOriginalLog() {
+        offerYesterdayDinnerConversion()
+        val original = entries()
+        speak("No, please don’t create a new habit", "log", "kind" to "reply", "choice" to "convert")
+        assertTrue(runBlocking { repo.habits.first().isEmpty() })
+        assertEquals(original, entries())
+    }
+
+    @Test fun inventedLogReplyCannotConfirmConversion() {
+        offerYesterdayDinnerConversion()
+        val original = entries()
+        runBlocking { voice.call("log_day", JSONObject().put("kind", "reply").put("said", "Yes")) }
+        assertTrue(runBlocking { repo.habits.first().isEmpty() })
+        assertEquals(original, entries())
+    }
 }

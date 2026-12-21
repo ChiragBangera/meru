@@ -1,5 +1,6 @@
 package com.chiraglabs.meru.voice
 
+import com.chiraglabs.meru.live.HabitCreation
 import androidx.room.withTransaction
 import com.chiraglabs.meru.data.*
 import kotlinx.coroutines.flow.first
@@ -58,16 +59,17 @@ internal class LiveLog(
     }
 
     /** A reply to "which habit?" may come back through check_habit, naming the one they chose. */
-    suspend fun answerCheck(a: JSONObject, words: String): JSONObject? {
+    suspend fun answerCheck(a: JSONObject, words: String, hasTranscript: Boolean): JSONObject? {
         val q = pending?.takeIf { recent(it.entry) && it.options.isNotEmpty() } ?: return null
         val text = tidy(words)
         val i = q.options.indexOfFirst { a.optString("habit") == "h${it.id}" || a.optString("habit").equals(it.title, true) }
         if (i < 0 || text == q.words || mealName(text)?.let { it != q.entry.label } == true) return null
-        return run(JSONObject(a.toString()).put("kind", "reply").apply { if (!AFFIRMATION.matches(text)) put("which", i + 1) }, words)
+        return run(JSONObject(a.toString()).put("kind", "reply").apply { if (!AFFIRMATION.matches(text)) put("which", i + 1) }, words, hasTranscript)
     }
 
     suspend fun answerCreate(a: JSONObject, words: String): JSONObject? {
         val text = tidy(words)
+        if (text.isBlank()) return null
         val target = LogTopic.fromTitle(a.optString("title"))
         if (target != null && (NEGATIVE.containsMatchIn(text) || LOG_ONLY.containsMatchIn(text))) {
             return run(JSONObject().put("kind", "reply"), words)
@@ -94,7 +96,7 @@ internal class LiveLog(
     }
 
     private fun converting(text: String) = CREATE.containsMatchIn(text) && HABIT.containsMatchIn(text) &&
-        !NEGATIVE.containsMatchIn(text) && !QUESTION.containsMatchIn(text)
+        !NEGATIVE.containsMatchIn(text) && !HabitCreation.refused(text) && !QUESTION.containsMatchIn(text)
 
     private fun conversionTopic(text: String): LogTopic? {
         val names = TOPIC.findAll(text).mapNotNull { LogTopic.fromTitle(it.value.removeSuffix("s")) }.distinct().toList()
@@ -157,7 +159,7 @@ internal class LiveLog(
     }.replaceFirstChar { it.uppercase() }
 
     /** The model may choose either tool for "I had lunch". Apply exactly the same rules. */
-    suspend fun fromCheck(h: HabitEntity, args: JSONObject, words: String): JSONObject? {
+    suspend fun fromCheck(h: HabitEntity, args: JSONObject, words: String, hasTranscript: Boolean): JSONObject? {
         val text = tidy(words)
         val label = activity(h)
         val named = meals(text)
@@ -168,7 +170,7 @@ internal class LiveLog(
         // "Lunch done" for a Lunch with steps means the whole routine, which the habit code ticks.
         if (decodeSteps(h.stepsJson).isNotEmpty() && DONE.containsMatchIn(text)) return null
         return run(JSONObject(args.toString()).put("kind", if (label == "wake" || label == "snack") label else "meal")
-            .put("label", label).put("habit_named", true), words)
+            .put("label", label).put("habit_named", true), words, hasTranscript)
     }
 
     /** The receipt for what these same words, or a "yes" after them, already saved. Null: nothing yet. */
@@ -205,7 +207,7 @@ internal class LiveLog(
         return if (other.hour in usual && millis(day, other) <= now()) other else t
     }
 
-    suspend fun run(a: JSONObject, words: String): JSONObject {
+    suspend fun run(a: JSONObject, words: String, hasTranscript: Boolean = true): JSONObject {
         val text = tidy(words)
         this.words = text
         val choice = a.optString("choice").lowercase()
@@ -227,6 +229,10 @@ internal class LiveLog(
 
         val q = pending?.takeIf { recent(it.entry) }
         val selecting = selection?.takeIf { recent(it.change) }
+        if (q?.createOpen == true || selecting?.conversion != null || converting(text)) {
+            if (!hasTranscript) return error("Confirm the habit name first.")
+            if (HabitCreation.refused(text)) return cancel()
+        }
         val missing = partial?.takeIf(::recent)
         val correcting = choice == "correct" || CORRECT.containsMatchIn(text)
         if (q == null && selecting == null && missing == null && !correcting && !reset) {
