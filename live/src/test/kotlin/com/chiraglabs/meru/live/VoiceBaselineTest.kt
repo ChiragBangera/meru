@@ -41,6 +41,9 @@ class VoiceBaselineTest {
         assertEquals("tick_step", Brain.resolve("tick", JSONObject().put("in", "h5")).first)
         assertEquals("tick_checklist_item", Brain.resolve("tick", JSONObject().put("in", "t3")).first)
         assertEquals("use timer (start)", Brain.forModel(JSONObject().put("say", "use start_timer")).getString("say"))
+        assertFalse(Brain.tools(real = true).toString().contains("update_event"))
+        assertEquals(true, Brain.tools().toString().contains("update_event"))
+        assertEquals(true, Brain.days(Evals.NOW.withHour(23).withMinute(59)).contains("Wed 2026-12-16"))
     }
 
     private companion object {
