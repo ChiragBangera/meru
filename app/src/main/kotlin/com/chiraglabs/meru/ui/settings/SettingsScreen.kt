@@ -252,6 +252,21 @@ fun SettingsScreen(
             )
         }
 
+        // ── CALENDAR ── (board SettingsRow)
+        val google = remember { (context.applicationContext as com.chiraglabs.meru.MeruApp).googleCalendar }
+        val chosen by google.choices.state.collectAsStateWithLifecycle()
+        val connect = com.chiraglabs.meru.ui.calendar.rememberCalendarConnect(google)
+        SectionLabel("Calendar")
+        AppPanel {
+            AppRow(
+                title = "Google Calendar",
+                value = if (chosen.calendars.isEmpty()) "Off" else "${chosen.calendars.size} shown",
+                divider = false,
+                chevron = true,
+                onClick = connect,
+            )
+        }
+
         // ── REMINDERS ── (16 Nov, "Settings, simpler": Notifications is always listed again.)
         SectionLabel("Reminders")
         AppPanel {

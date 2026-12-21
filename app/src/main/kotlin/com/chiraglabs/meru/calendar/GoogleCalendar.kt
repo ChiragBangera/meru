@@ -31,9 +31,11 @@ data class CalendarRead(
     val events: List<CalEvent> = emptyList(),
     val missing: List<String> = emptyList(),
     val gone: Boolean = false,
+    /** These days are still being read, or are left over from the days shown before. */
+    val loading: Boolean = false,
 ) {
     /** Nothing chosen is missing, so an empty stretch really is free. */
-    val complete get() = access != Access.OFF && missing.isEmpty()
+    val complete get() = access != Access.OFF && missing.isEmpty() && !loading
 }
 
 /**

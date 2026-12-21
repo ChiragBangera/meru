@@ -1,6 +1,8 @@
 package com.chiraglabs.meru.ui.calendar
 
+import androidx.core.graphics.ColorUtils
 import com.chiraglabs.meru.calendar.CalEvent
+import com.chiraglabs.meru.calendar.CalendarSource
 import com.chiraglabs.meru.data.clockRange
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -73,3 +75,61 @@ fun nextWords(ui: CalendarDayUi, is24: Boolean): String {
     val next = ui.blocks.firstOrNull { it.from >= now && it.look in open } ?: return ui.kicker
     return "NEXT · ${next.title.uppercase(Locale.getDefault())} AT ${CalendarModel.shortClock(next.from, is24).uppercase(Locale.getDefault())}"
 }
+
+/** "Today", "Tomorrow" or "Thu 24 Dec". */
+private fun dayWords(date: LocalDate, today: LocalDate): String = when (date) {
+    today -> "Today"
+    today.plusDays(1) -> "Tomorrow"
+    else -> date.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
+}
+
+/** "Today, 2–2:45 pm" for an event's details. */
+fun CalEvent.whenWords(today: LocalDate, is24: Boolean, zone: ZoneId): String {
+    val first = firstDate(zone)
+    val last = lastDate(zone)
+    return when {
+        allDay && first == last -> dayWords(first, today) + ", all day"
+        allDay -> dayWords(first, today) + " to " + dayWords(last, today).replaceFirstChar { if (last == today || last == today.plusDays(1)) it.lowercaseChar() else it }
+        first == last -> dayWords(first, today) + ", " + timeWords(is24, zone)
+        else -> {
+            fun clock(at: Long) = com.chiraglabs.meru.data.clockWords(CalendarModel.minuteOf(at, at, zone), is24)
+            val until = dayWords(last, today).let { if (last <= today.plusDays(1) && last >= today) it.lowercase(Locale.getDefault()) else it }
+            dayWords(first, today) + ", " + clock(begin) + " to " + until + ", " + clock(end)
+        }
+    }
+}
+
+/** What Meru shows from a calendar in the chooser. Off, it shows nothing, so it says only what's in the way. */
+fun sourceWords(source: CalendarSource, on: Boolean, busyOnly: Boolean): String? = when {
+    !source.syncOn -> "Sync is off on this phone"
+    !on -> null
+    busyOnly || source.sharedAsBusy -> "Only “Busy”"
+    !source.canEdit -> "Can’t be changed here, only seen"
+    else -> "Titles shown"
+}
+
+/** The chooser's button. */
+fun showWords(count: Int, before: Int): String = when {
+    count == 1 -> "Show 1 calendar"
+    count > 1 -> "Show $count calendars"
+    before > 0 -> "Stop showing calendars"
+    else -> "Show calendars"
+}
+
+fun missingWords(names: List<String>): String = (if (names.size > 2) "${names.size} calendars" else names.joinToString(" and ")) + " couldn’t be read"
+
+/** What else is on while [event] is: its name and start, and what it is. */
+fun overlapWords(event: CalEvent, blocks: List<DayBlock>, is24: Boolean): List<Pair<String, String>> {
+    val me = blocks.firstOrNull { it.event?.key == event.key } ?: return emptyList()
+    return blocks.filter { it.key != me.key && it.from < me.to && it.to > me.from }.map { b ->
+        "${b.title}, ${com.chiraglabs.meru.data.clockWords(b.from, is24)}" to when { b.event != null -> b.event.source.name; b.task != null || b.look in taskLooks -> "A task in Meru"; else -> "A habit in Meru" }
+    }
+}
+
+private val taskLooks = setOf(BlockLook.TASK, BlockLook.TASK_DONE, BlockLook.OVERDUE)
+
+fun contrast(color: Int, on: Int): Double = ColorUtils.calculateContrast(color or (0xFF shl 24), on or (0xFF shl 24))
+
+/** A calendar's own colour, taken towards [ink] only as far as it needs to be seen on [on] (3 to 1). */
+fun readable(color: Int, on: Int, ink: Int): Int =
+    (0..10).map { if (it == 0) color else ColorUtils.blendARGB(color, ink, it / 10f) }.firstOrNull { contrast(it, on) >= 3.0 } ?: ink
