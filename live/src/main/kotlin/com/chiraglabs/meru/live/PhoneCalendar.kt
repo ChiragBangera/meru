@@ -1,10 +1,8 @@
 package com.chiraglabs.meru.live
 
-import android.Manifest
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
-import android.content.pm.PackageManager
 import android.provider.CalendarContract
 import java.time.Instant
 import java.time.LocalDate
@@ -54,15 +52,13 @@ internal fun CalendarStore.brief(zone: ZoneId = ZoneId.systemDefault()): String 
 
 /**
  * The phone's calendar through CalendarContract: no account, no sign-in, nothing leaves the phone
- * from here. Writes go to the primary calendar the user can edit. Needs READ_CALENDAR and
- * WRITE_CALENDAR, asked for in Settings; without them it reports itself unavailable.
+ * from here. Writes go to the primary calendar the user can edit. Off until [LiveCalendar] is on;
+ * until then it reports itself unavailable and reads nothing.
  */
 internal class PhoneCalendar(private val context: Context, private val zone: ZoneId = ZoneId.systemDefault()) : CalendarStore {
 
     override fun available(): Boolean =
-        context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED &&
-            context.checkSelfPermission(Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED &&
-            calendarId() != null
+        LiveCalendar.on(context) && calendarId() != null
 
     /** The primary calendar the user can write to, else the first writable visible one. */
     private fun calendarId(): Long? = runCatching {
