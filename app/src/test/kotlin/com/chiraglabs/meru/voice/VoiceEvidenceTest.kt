@@ -67,6 +67,25 @@ class VoiceEvidenceTest {
         assertEquals(listOf("Cycling"), attempt(listOf(request), request))
     }
 
+    @Test fun explicitRequestsKeepTheirMeaning() {
+        val requests = listOf(
+            "I want a new habit called Cycling",
+            "I'd like a Cycling habit",
+            "Create a Cycling habit with no reminder",
+            "Make Cycling a daily habit, no reminders please",
+        )
+        assertEquals(requests.map { listOf("Cycling") }, requests.map { attempt(listOf(it), it) })
+    }
+
+    @Test fun nonRequestsAndRefusalsDoNotBecomeRequests() {
+        val proposal = "Create a new habit called Cycling"
+        for (words in listOf("I don't want a new habit called Cycling", "No, add nothing",
+                "Don't create a Cycling habit with no reminder", "Turn on the timer",
+                "I already have a Cycling habit", "I want to know about my Cycling habit")) {
+            assertEquals(words, emptyList<String>(), attempt(listOf(words), proposal))
+        }
+    }
+
     @Test fun inventedTargetIsRejected() {
         val request = "Create a Cycling habit for 15 minutes"
         assertEquals(emptyList<String>(), attempt(listOf(request), request, target = 40))
