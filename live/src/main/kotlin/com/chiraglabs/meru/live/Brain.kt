@@ -20,20 +20,9 @@ interface Web {
  * each reply), so it stays short: behaviour only, no examples, no topics, no named sites.
  */
 object Brain {
-    /** Actions that change Meru. A reply that claims a change with none of these is caught. */
-    val WRITES = setOf(
-        "check_habit", "add_count", "log_minutes", "tick_step", "add_habit", "update_habit",
-        "start_timer", "stop_timer", "pause_timer", "resume_timer", "pause_habit", "resume_habit", "delete_habit",
-        "add_task", "update_task", "complete_task", "tick_checklist_item", "delete_task",
-        "add_events", "update_event", "undo", "log",
-    )
-
-    fun changed(name: String, result: JSONObject) = name in WRITES && result.optBoolean("ok") &&
-        result.optBoolean("changed", true) && !result.optString("say").contains("nothing changed", true)
-
-    /** Nothing to change because it was so already, or a timer too short to log: what they asked for is so. */
-    fun alreadyDone(name: String, result: JSONObject) = name in WRITES && result.optBoolean("ok") && !changed(name, result) &&
-        (name == "stop_timer" || Regex("""\balready\b""").containsMatchIn(result.optString("say").lowercase()))
+    val WRITES = ActionResults.WRITES
+    fun changed(name: String, result: JSONObject) = ActionResults.changed(name, result)
+    fun alreadyDone(name: String, result: JSONObject) = ActionResults.alreadyDone(name, result)
 
     fun instructions(language: String, now: LocalDateTime, zone: ZoneId, meru: MeruPort, talkBack: Boolean = false) =
         VoiceInstructions.instructions(language, now, zone, meru, talkBack)
@@ -613,95 +602,5 @@ class Tools(
         }
 
         val NEEDS_LOGIN = listOf("instagram.com", "facebook.com", "youtube.com", "tiktok.com", "x.com/", "twitter.com", "linkedin.com", "threads.net")
-    }
-}
-
-/**
- * "I've added…", "I'll set a reminder…": a statement (not a question) that something was or will
- * be changed. Checked only when nothing was saved since the user spoke. English wording only.
- */
-/**
- * Strict: every number and time in a reply must come from what Meru gave this session (its
- * answers, the brief, the date) or from the user's own words. "1:27 PM" is 13:27; "155 minutes"
- * is "2 h 35 min"; "thirty-five" is 35. A number Meru Live worked out itself (an average, a
- * guess) has no source, so it's caught. 0 and 1 are left alone: "one of your habits".
- */
-object Numbers {
-    private val CLOCK = Regex("""\b(\d{1,2})[:.](\d{2})\s*(a\.?m\.?|p\.?m\.?)?(?![\d])""", RegexOption.IGNORE_CASE)
-    // Gemini's speech transcription writes "10:00 AM" as "10 00 AM"; read it before HOUR turns "00 AM" into midnight.
-    private val SPOKEN_CLOCK = Regex("""\b(\d{1,2})\s+(\d{2})\s*(a\.?m\.?|p\.?m\.?)(?![a-z])""", RegexOption.IGNORE_CASE)
-    private val HOUR = Regex("""\b(\d{1,2})\s*(a\.?m\.?|p\.?m\.?)(?![a-z])""", RegexOption.IGNORE_CASE)
-    private val NUMBER = Regex("""(?<![\d.:])\d+(?:\.\d+)?""")
-    private val HM = Regex("""\b(\d+)\s*h(?:ours?|rs?)?\s*(?:and\s*)?(\d+)\s*min""", RegexOption.IGNORE_CASE)
-    private val UNITS = mapOf("two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9,
-        "ten" to 10, "eleven" to 11, "twelve" to 12, "thirteen" to 13, "fourteen" to 14, "fifteen" to 15, "sixteen" to 16,
-        "seventeen" to 17, "eighteen" to 18, "nineteen" to 19)
-    private val TENS = mapOf("twenty" to 20, "thirty" to 30, "forty" to 40, "fifty" to 50, "sixty" to 60, "seventy" to 70, "eighty" to 80, "ninety" to 90)
-    private val SMALL = listOf("one" to 1) + UNITS.toList()
-    private val WORDS = Regex("""\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](one|two|three|four|five|six|seven|eight|nine))?\b|\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\b""", RegexOption.IGNORE_CASE)
-
-    private fun ampm(h: Int, m: Int, suffix: String?): Int? {
-        if (h > 23 || m > 59) return null
-        val s = suffix?.lowercase()?.replace(".", "")
-        val hour = when { s == "pm" && h < 12 -> h + 12; s == "am" && h == 12 -> 0; else -> h }
-        return hour * 60 + m
-    }
-
-    /** Clock times (minutes of the day) and plain numbers found in [text]. */
-    private fun read(text: String): Pair<Set<Int>, Set<Double>> {
-        val times = mutableSetOf<Int>()
-        var rest = text
-        CLOCK.findAll(text).forEach { m -> ampm(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].ifEmpty { null })?.let { times += it } }
-        rest = CLOCK.replace(rest, " ")
-        SPOKEN_CLOCK.findAll(rest).forEach { m -> ampm(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3])?.let { times += it } }
-        rest = SPOKEN_CLOCK.replace(rest, " ")
-        HOUR.findAll(rest).forEach { m -> ampm(m.groupValues[1].toInt(), 0, m.groupValues[2])?.let { times += it } }
-        rest = HOUR.replace(rest, " ")
-        val nums = mutableSetOf<Double>()
-        NUMBER.findAll(rest).forEach { nums += it.value.toDouble() }
-        WORDS.findAll(rest).forEach { m ->
-            val v = if (m.groupValues[1].isNotEmpty()) TENS.getValue(m.groupValues[1].lowercase()) +
-                (m.groupValues[2].takeIf { it.isNotEmpty() }?.let { w -> SMALL.first { it.first == w.lowercase() }.second } ?: 0)
-            else UNITS.getValue(m.groupValues[3].lowercase())
-            nums += v.toDouble()
-        }
-        return times to nums
-    }
-
-    /** The numbers and times in [reply] that nothing in [evidence] backs. Empty: all fine. */
-    fun unbacked(reply: String, evidence: String): List<String> {
-        val (eTimes, eNums) = read(evidence)
-        val backedNums = eNums.toMutableSet()
-        // A time backs its parts ("13:27" backs "1", "13" and "27"); a duration backs its minutes.
-        eTimes.forEach { t -> backedNums += (t / 60).toDouble(); backedNums += (t % 60).toDouble(); backedNums += ((t / 60 + 11) % 12 + 1).toDouble() }
-        HM.findAll(evidence).forEach { m -> backedNums += m.groupValues[1].toDouble() * 60 + m.groupValues[2].toDouble() }
-        eNums.toList().forEach { n -> if (n >= 60 && n % 60 == 0.0) backedNums += n / 60 }
-        Regex("""\b(\d+)\s*h\b""").findAll(evidence).forEach { backedNums += it.groupValues[1].toDouble() * 60 }
-        val (rTimes, rNums) = read(reply)
-        val badTimes = rTimes.filter { it !in eTimes }.map { "%02d:%02d".format(it / 60, it % 60) }
-        val badNums = rNums.filter { it > 1 && it !in backedNums }.map { if (it % 1 == 0.0) it.toLong().toString() else it.toString() }
-        return (badTimes + badNums).distinct()
-    }
-}
-
-object Claims {
-    private val CLAIM = Regex(
-        "\\b(i've|i have|i just|i'll|i will|i'm going to|i am going to|has been|have been|is now|are now)\\s+(\\w+\\s+){0,2}?" +
-            "(add|log|set|creat|updat|mark|remov|chang|fix|schedul|sav|mov|tick|start|stop|put|delet|made|make|turn|record|book|noted|check|complet)",
-    )
-    /** "I've got Sam's birthday down": counts as a claim too. */
-    private val DOWN = Regex("\\b(i've|i have) got .{1,40} down\\b")
-
-    private val NOT = Regex("\\b(not|never|no)\\b")
-    private val SAVED = Regex("\\b(logged|saved|added|checked|ticked|marked|recorded|updated|changed|moved|removed|deleted|created|scheduled|booked|noted|done|set)\\b")
-
-    /** "It's logged now": sounds like a save in any form. */
-    fun soundsSaved(reply: String): Boolean = found(reply) || SAVED.containsMatchIn(reply.lowercase())
-
-    fun found(reply: String): Boolean = reply.replace('\u2019', '\'').split(Regex("(?<=[.!?])\\s+")).any { sentence ->
-        // "I have not added…" is the opposite of a claim.
-        !sentence.trim().endsWith("?") && sentence.lowercase().let { s ->
-            CLAIM.findAll(s).any { m -> !NOT.containsMatchIn(m.value) } || DOWN.containsMatchIn(s)
-        }
     }
 }
