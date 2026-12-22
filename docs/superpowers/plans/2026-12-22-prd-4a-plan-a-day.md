@@ -59,8 +59,8 @@
 
 **Produces:** `Hours(days: Set<DayOfWeek>, start: Int, end: Int, after: Int, until: Int, before: Int)`; `Planning(hours: Hours?, off: Set<LocalDate>, remind: Boolean = true, kept: Set<String>)`; `class PlanHours(file) { state; save(hours); work(day, on); remind(on); keep(day, key) }`; `Taken(key, title, from, to, kind: What, thing: Thing?)` with `What { WORK, KEPT, EVENT, TASK, HABIT, TIMER }`; `DayRoom(date, from, until, taken, free: List<Gap>, whole: String?)` with `minutes`, `longest`; `DayRoom.of(date, now: LocalDateTime, wake, planning, taken, whole, zone)`.
 
-- [ ] Tests: the evening example gives 150 minutes in gaps of 60 and 90; overlapping and touching things are taken once; the next quarter hour today; only after work on a work day, the whole day on others; a day off; work past midnight on both days; bedtime after midnight; an hour that doesn't exist and one that comes twice; an all-day event; no hours set; the file opens after being cut short, forgets old days, and isn't in a backup.
-- [ ] See them fail, build, see them pass, commit.
+- [x] Tests: the evening example gives 150 minutes in gaps of 60 and 90; overlapping and touching things are taken once; the next quarter hour today; only after work on a work day, the whole day on others; a day off; work past midnight on both days; bedtime after midnight; an hour that doesn't exist and one that comes twice; an all-day event; no hours set; the file opens after being cut short, forgets old days, and isn't in a backup.
+- [x] See them fail, build, see them pass, commit.
 
 ### Task 4: The draft
 
