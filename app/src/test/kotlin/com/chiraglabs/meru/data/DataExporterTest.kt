@@ -178,6 +178,40 @@ class DataExporterTest {
     }
 
     @Test
+    fun `a planned time survives a backup by its day and clock time, and half of one is dropped`() {
+        val day = java.time.LocalDate.of(2026, 12, 22).toEpochDay()
+        val planned = TaskEntity(id = 3L, title = "Pack", plannedDay = day, plannedMinute = 1335, plannedMinutes = 30, plannedRemind = true)
+        val walk = PlanOverrideEntity(id = 1L, habitId = 7L, day = Schedule.startOfDayMillis(1_800_000_000_000L), minute = 1290, durationMinutes = 30, remind = true)
+        val json = DataExporter.toJson(ExportPayload(habits = emptyList(), sessions = emptyList(), tasks = listOf(planned), planOverrides = listOf(walk)))
+        assertTrue(json.contains("2026-12-22"))
+        val back = DataExporter.parseJson(json)
+        assertEquals(planned.copy(updatedAt = 0, createdAt = 0), back.tasks.single().copy(updatedAt = 0, createdAt = 0))
+        assertEquals(listOf(walk), back.planOverrides)
+
+        fun read(change: (org.json.JSONObject) -> Unit): TaskEntity {
+            val root = org.json.JSONObject(json)
+            change(root.getJSONArray("tasks").getJSONObject(0))
+            return DataExporter.parseJson(root.toString()).tasks.single()
+        }
+        val broken = listOf<(org.json.JSONObject) -> Unit>({ it.remove("plannedMinute") }, { it.remove("plannedDay") }, { it.put("plannedDay", "soon") }, { it.put("plannedMinute", 1440) })
+        broken.forEach { change ->
+            val t = read(change)
+            assertEquals(listOf(null, null, null, false), listOf(t.plannedDay, t.plannedMinute, t.plannedMinutes, t.plannedRemind))
+            assertEquals("Pack", t.title)
+        }
+    }
+
+    @Test
+    fun `a backup from before planned times opens without any`() {
+        val root = org.json.JSONObject(DataExporter.toJson(ExportPayload(habits = emptyList(), sessions = emptyList(), tasks = listOf(TaskEntity(id = 3L, title = "Pack", dueAt = 1_800_000_000_000L)))))
+        root.put("version", 13)
+        root.getJSONArray("tasks").getJSONObject(0).apply { listOf("plannedDay", "plannedMinute", "plannedMinutes", "plannedRemind").forEach { remove(it) } }
+        val t = DataExporter.parseJson(root.toString()).tasks.single()
+        assertEquals(1_800_000_000_000L, t.dueAt)
+        assertEquals(null, t.plannedDay)
+    }
+
+    @Test
     fun `the day log and notes survive a backup, and an older file leaves them alone`() {
         val log = listOf(DayLogEntity(id = 1, kind = DayLogKind.SLEEP.ordinal, at = 1_800_000_000_000L, timeGiven = true, createdAt = 1_800_000_100_000L),
             DayLogEntity(id = 2, kind = DayLogKind.MEAL.ordinal, at = 1_800_000_500_000L, label = "lunch", what = "dal, rice", createdAt = 1_800_000_500_000L))

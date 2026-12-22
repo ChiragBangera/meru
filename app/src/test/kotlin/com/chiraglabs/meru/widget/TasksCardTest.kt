@@ -98,4 +98,18 @@ class TasksCardTest {
         assertEquals("Sat", TasksCard.past(mon.minusDays(2), mon))
         assertEquals("Nov 2", TasksCard.past(mon.minusDays(14), mon))
     }
+
+    @Test
+    fun `a planned task is under its planned day, at its planned time`() {
+        fun t(id: Long, title: String, due: LocalDate?, on: LocalDate, minute: Int) = TaskEntity(id = id, title = title, dueAt = due?.let(::day), allDay = due != null, plannedDay = on.toEpochDay(), plannedMinute = minute, plannedMinutes = 30)
+        val c = TasksCard.of(
+            listOf(t(1, "Pack", mon.plusDays(1), mon, 1335), t(2, "Wrap gifts", mon.plusDays(3), mon.plusDays(1), 1140), t(3, "Pass", mon.minusDays(2), mon, 1140), t(4, "Bike", null, mon.plusDays(3), 600), t(5, "Old", null, mon.minusDays(1), 600)),
+            mon, is24 = false, dark = false, zone = zone,
+        )
+        assertEquals(
+            listOf("overdue" to listOf("Pass" to "Sat"), "today" to listOf("Pack" to "10:15 pm"), "tomorrow" to listOf("Wrap gifts" to "7:00 pm"), "upcoming" to listOf("Bike" to "Thu, 10:00 am"), "someday" to listOf("Old" to "")),
+            c.sections.map { s -> s.key to s.rows.map { it.name to it.sub } },
+        )
+        assertEquals("1 task today", c.title)
+    }
 }

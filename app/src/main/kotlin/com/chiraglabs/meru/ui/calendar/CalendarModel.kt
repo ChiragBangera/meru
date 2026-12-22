@@ -11,6 +11,7 @@ import com.chiraglabs.meru.data.HabitScore
 import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.PlanKind
+import com.chiraglabs.meru.data.PlanOverrideEntity
 import com.chiraglabs.meru.data.PlanScore
 import com.chiraglabs.meru.data.PlanWindow
 import com.chiraglabs.meru.data.Schedule
@@ -18,6 +19,7 @@ import com.chiraglabs.meru.data.TaskEntity
 import com.chiraglabs.meru.data.TrackingMode
 import com.chiraglabs.meru.data.clockRange
 import com.chiraglabs.meru.data.clockWords
+import com.chiraglabs.meru.data.timeOn
 import com.chiraglabs.meru.data.pacedDoses
 import java.time.DayOfWeek
 import java.time.Instant
@@ -321,7 +323,8 @@ object CalendarModel {
                 continue
             }
             val from = w.startMinute
-            val to = minOf(from + displayMinutes(h), 24 * 60)
+            val put = book.overrideFor(h.id, day)
+            val to = minOf(from + blockMinutes(h, put), 24 * 60)
             val look = when (hd.mark) {
                 Mark.KEPT -> BlockLook.KEPT
                 Mark.NOW -> BlockLook.NOW
@@ -360,14 +363,18 @@ object CalendarModel {
 
         val tomorrow = nextDay(day, zone)
         val date = localDate(day, zone)
+        val thisDay = localDate(today, zone)
         for (t in tasks) {
-            val due = t.dueAt ?: continue
-            val preview = due !in day until tomorrow
+            val due = t.dueAt
+            val time = t.timeOn(date, thisDay, zone)
+            val preview = time == null
             // A repeating task's later days show as previews of the task itself.
-            if (preview && (t.done || due >= day || day < today || !repeatsOn(t, date, zone))) continue
+            if (preview && (due == null || t.done || due >= day || day < today || !repeatsOn(t, date, zone))) continue
             val key = if (preview) "r:${t.id}:$day" else "t:${t.id}"
             val overdue = !preview && !t.done && day < today
-            if (t.allDay) {
+            // A preview comes at the time it's due.
+            val m = if (time != null) time.minute else if (t.allDay || due == null) null else Instant.ofEpochMilli(due).atZone(zone).let { it.hour * 60 + it.minute }
+            if (m == null) {
                 allDay += AllDayRow(
                     key = key,
                     title = t.title,
@@ -388,9 +395,7 @@ object CalendarModel {
                 )
                 continue
             }
-            val at = Instant.ofEpochMilli(due).atZone(zone)
-            val m = if (preview) at.hour * 60 + at.minute else minuteOf(due, day, zone)
-            val len = t.durationMinutes ?: DEFAULT_TASK_MINUTES
+            val len = time?.minutes ?: t.durationMinutes ?: DEFAULT_TASK_MINUTES
             blocks += DayBlock(
                 key = key,
                 title = t.title,
@@ -444,7 +449,7 @@ object CalendarModel {
             dayEnd = 24 * 60,
         )
 
-        val kicker = dayKicker(list, day, today, tasks.count { t -> t.dueAt?.let { it in day until tomorrow } == true }, events.size)
+        val kicker = dayKicker(list, day, today, tasks.count { it.timeOn(date, thisDay, zone) != null }, events.size)
 
         // Free time is said only when nothing is missing, so it's never a guess.
         val awayAllDay = events.any { it.long && !it.free }
@@ -568,7 +573,7 @@ object CalendarModel {
         late: Boolean,
         is24: Boolean,
     ): String {
-        val len = displayMinutes(h)
+        val len = blockMinutes(h, book.overrideFor(h.id, hd.day))
         val span = clockRange(w.startMinute, w.startMinute + len, is24)
         return when (hd.mark) {
             Mark.KEPT -> listOfNotNull(span, hd.startedMinute?.let { "started " + shortClock(it, is24) }, if (hd.onPlan) "on plan" else "off plan").joinToString(" · ")
@@ -652,18 +657,19 @@ object CalendarModel {
             val h = byId[x.habitId]?.takeIf { !it.deleted } ?: continue
             out += CalItem("x:${h.id}", h.title, x.minute, ItemLook.PLANNED, habit = h)
         }
-        val tomorrow = nextDay(day, zone)
         val date = localDate(day, zone)
+        val thisDay = localDate(today, zone)
         for (t in tasks) {
-            val due = t.dueAt ?: continue
-            if (due in day until tomorrow) {
+            val time = t.timeOn(date, thisDay, zone)
+            val due = t.dueAt
+            if (time != null) {
                 val look = when {
                     t.done -> ItemLook.TASK_DONE
                     day < today -> ItemLook.OVERDUE
                     else -> ItemLook.TASK
                 }
-                out += CalItem("t:${t.id}", t.title, if (t.allDay) null else minuteOf(due, day, zone), look, task = t)
-            } else if (!t.done && due < day && day >= today && repeatsOn(t, date, zone)) {
+                out += CalItem("t:${t.id}", t.title, time.minute, look, task = t)
+            } else if (due != null && !t.done && due < day && day >= today && repeatsOn(t, date, zone)) {
                 // A repeating task's later days: the next copy only exists once this one is ticked,
                 // so they show as previews that open the task itself.
                 val at = Instant.ofEpochMilli(due).atZone(zone)
@@ -869,6 +875,13 @@ object CalendarModel {
      */
     fun displayMinutes(h: HabitEntity): Int =
         if (h.trackingMode == TrackingMode.MINUTES.ordinal) PlanScore.dayGoal(h).toInt().coerceAtLeast(5) else DEFAULT_TASK_MINUTES
+
+    /** [displayMinutes], or the length [put] has for this one day. */
+    fun blockMinutes(h: HabitEntity, put: PlanOverrideEntity?): Int =
+        put?.durationMinutes?.takeIf { it >= 5 && (h.trackingMode == TrackingMode.MINUTES.ordinal || it != MOVED_BY_HAND) } ?: displayMinutes(h)
+
+    /** What a check-off or count gets when it's dragged (PlanBook.lengthMinutes): no length anyone chose. */
+    private const val MOVED_BY_HAND = 10
     const val DEFAULT_TASK_MINUTES = 20
 
     /** "6:42" on a 12-hour phone, "06:42" on a 24-hour one (meta lines drop am/pm, as the boards do). */

@@ -91,6 +91,31 @@ class RepositoryTaskRepeatTest {
     }
 
     @Test
+    fun `the next one starts without a planned time, and undo still finds it`() = runTest(testDispatcher) {
+        val today = LocalDate.now(zone)
+        tasks.upsert(
+            TaskEntity(id = 1L, title = "Water plants", dueAt = at(today, 18), recurrence = "FREQ=DAILY", plannedDay = today.toEpochDay(), plannedMinute = 1290, plannedMinutes = 30, plannedRemind = true),
+        )
+        repo.toggleTask(1L)
+        val next = tasks.observeAll().first().single { it.id != 1L }
+        assertEquals(listOf(null, null, null, false), listOf(next.plannedDay, next.plannedMinute, next.plannedMinutes, next.plannedRemind))
+        repo.toggleTask(1L) // Undo
+        val back = tasks.observeAll().first().single()
+        assertEquals(1290, back.plannedMinute)
+    }
+
+    @Test
+    fun `another due date leaves the planned time alone`() = runTest(testDispatcher) {
+        val today = LocalDate.now(zone)
+        tasks.upsert(TaskEntity(id = 1L, title = "Pack", dueAt = at(today.minusDays(2), 18), plannedDay = today.toEpochDay(), plannedMinute = 1335, plannedMinutes = 30))
+        repo.moveTasksToToday(setOf(1L))
+        repo.placeTask(1L, day = today.plusDays(3))
+        val t = tasks.getById(1L)!!
+        assertEquals(at(today.plusDays(3), 18), t.dueAt)
+        assertEquals(listOf<Any?>(today.toEpochDay(), 1335, 30), listOf(t.plannedDay, t.plannedMinute, t.plannedMinutes))
+    }
+
+    @Test
     fun `a counted repeat stops at its last one`() = runTest(testDispatcher) {
         val today = LocalDate.now(zone)
         tasks.upsert(TaskEntity(id = 1L, title = "Physio", dueAt = at(today, 9), recurrence = "FREQ=DAILY;COUNT=2"))

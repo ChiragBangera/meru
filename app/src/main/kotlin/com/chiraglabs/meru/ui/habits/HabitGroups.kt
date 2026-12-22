@@ -61,6 +61,8 @@ data class HabitPlanInfo(
     val calendarWeekAmount: Double = 0.0,
     /** Minutes of today when the dial reads NOW (the window, nothing logged yet); null when it can't. */
     val nowWindow: IntRange? = null,
+    /** [start] was chosen for today only: a weekly habit has a time today just then. */
+    val put: Boolean = false,
 ) {
     /** Strength in whole points, 0–100. */
     val strength: Int get() = Math.round(score.strength * 100).toInt()
@@ -172,6 +174,7 @@ object HabitGroups {
                     cs.filter { it.day >= calendarWeekStart }.sumOf { it.value }
                 },
                 nowWindow = nowWindow,
+                put = book.overrideFor(habit.id, today) != null,
             )
         }
     }

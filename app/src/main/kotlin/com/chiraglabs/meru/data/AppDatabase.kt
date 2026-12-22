@@ -28,7 +28,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DayLogEntity::class,
         NoteEntity::class,
     ],
-    version = 26,
+    version = 27,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -703,6 +703,17 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // A task's planned time, beside its due date, and whether a one-day time rings.
+        val MIGRATION_26_27 = object : Migration(26, 27) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN plannedDay INTEGER")
+                db.execSQL("ALTER TABLE tasks ADD COLUMN plannedMinute INTEGER")
+                db.execSQL("ALTER TABLE tasks ADD COLUMN plannedMinutes INTEGER")
+                db.execSQL("ALTER TABLE tasks ADD COLUMN plannedRemind INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE plan_overrides ADD COLUMN remind INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         private fun seedStages(db: SupportSQLiteDatabase) {
             DEFAULT_STAGES.forEach { s ->
                 db.execSQL(
@@ -740,6 +751,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_23_24,
                 MIGRATION_24_25,
                 MIGRATION_25_26,
+                MIGRATION_26_27,
             )
         }
 

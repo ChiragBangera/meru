@@ -65,7 +65,7 @@ object TaskBoard {
         zone: ZoneId = ZoneId.systemDefault(),
     ): List<BoardColumn> {
         val shown = rows.filter { filter.matches(it, today, zone) }
-        val cmp = TaskList.comparator(sort)
+        val cmp = TaskList.comparator(sort, today, zone)
         fun ordered(list: List<TaskUi>): List<TaskUi> {
             val (done, open) = list.partition { it.task.done }
             return open.sortedWith(cmp) + done.sortedByDescending { it.task.completedAt ?: it.task.updatedAt }
@@ -110,7 +110,7 @@ object TaskBoard {
 
     /** By date: a task finished today sits in Today, whatever its date was. */
     private fun dateColumn(row: TaskUi, today: LocalDate, zone: ZoneId): DueBucket =
-        if (row.task.done) DueBucket.TODAY else TaskList.bucket(row.task, today, zone)
+        if (row.task.done) DueBucket.TODAY else TaskList.dueBucket(row.task, today, zone)
 
     /** True when dropping [row] on [column] would change nothing. */
     fun sameColumn(row: TaskUi, column: BoardColumn, stages: List<StageEntity>, today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Boolean =
@@ -191,7 +191,7 @@ object TaskMatrix {
         today: LocalDate,
         zone: ZoneId = ZoneId.systemDefault(),
     ): Map<Quadrant, List<TaskUi>> {
-        val open = rows.filter { !it.task.done && filter.matches(it, today, zone) }.sortedWith(TaskList.comparator(sort))
+        val open = rows.filter { !it.task.done && filter.matches(it, today, zone) }.sortedWith(TaskList.comparator(sort, today, zone))
         val by = open.groupBy { quadrantOf(it, today, zone) }
         return Quadrant.entries.associateWith { by[it].orEmpty() }
     }

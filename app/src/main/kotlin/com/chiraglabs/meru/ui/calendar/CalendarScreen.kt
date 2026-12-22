@@ -36,6 +36,7 @@ import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.Schedule
 import com.chiraglabs.meru.data.TaskEntity
 import com.chiraglabs.meru.data.clockWords
+import com.chiraglabs.meru.data.plannedFor
 import com.chiraglabs.meru.ui.components.MeruFab
 import com.chiraglabs.meru.ui.components.MeruSegmented
 import com.chiraglabs.meru.ui.components.MeruSnackbarHost
@@ -293,7 +294,8 @@ fun CalendarScreen(
             b.habit != null -> asking = MoveAsk(b, selected, minute)
             // Tasks move at once: they're only the person's own.
             t != null -> scope.launch {
-                val old = repo.moveTask(t.id, clockMoment(selected, minute), System.currentTimeMillis()) ?: return@launch
+                val planned = t.plannedFor(CalendarModel.localDate(today)) == CalendarModel.localDate(selected)
+                val old = (if (planned) repo.movePlannedTask(t.id, minute) else repo.moveTask(t.id, clockMoment(selected, minute), System.currentTimeMillis())) ?: return@launch
                 undoable("${t.title} moved to ${clockWords(minute, is24)}") { repo.restoreTaskPlacement(old) }
             }
             e != null -> {

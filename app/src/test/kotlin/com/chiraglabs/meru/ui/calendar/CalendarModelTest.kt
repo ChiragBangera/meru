@@ -257,4 +257,52 @@ class CalendarModelTest {
         assertEquals(21 * 60 + 30, s.usualStart)
         assertNull(CalendarModel.suggestion(read, PlanScore.score(read, b, onTime, emptyList(), today), b, day(1), zone))
     }
+
+    // ── Planned times (PRD 4 phase A) ────────────────────────────────────
+
+    private val pack = TaskEntity(id = 31, title = "Pack", dueAt = day(1), allDay = true, durationMinutes = 30, plannedDay = tuesday.toEpochDay(), plannedMinute = 1335, plannedMinutes = 30)
+
+    @Test
+    fun `a planned task is a block at its planned time, and still due on its own day`() {
+        val b = book()
+        fun on(d: Long, now: Long = today) = CalendarModel.day(emptyList(), emptyMap(), b, moments, listOf(pack), d, now, at(now, 1110), is24 = false, zone = zone)
+        val block = on(today).blocks.single()
+        assertEquals(listOf<Any>("t:31", 1335, 1365, true), listOf(block.key, block.from, block.to, block.movable))
+        assertEquals("10:15–10:45 pm · task", block.meta)
+        assertTrue(on(today).kicker, on(today).kicker.contains("1 TASK"))
+        assertTrue(on(day(1)).blocks.isEmpty())
+        assertEquals(listOf("Pack"), on(day(1)).allDay.map { it.title })
+        // The next morning it has no time again, and yesterday doesn't call it overdue.
+        assertTrue(on(today, now = day(1)).blocks.isEmpty())
+        assertTrue(on(today, now = day(1)).allDay.isEmpty())
+    }
+
+    @Test
+    fun `week, month and the widget show the planned time too`() {
+        val items = { d: Long -> CalendarModel.items(emptyList(), emptyMap(), book(), listOf(pack), d, today, 1110, zone) }
+        assertEquals(listOf(1335 to ItemLook.TASK), items(today).map { it.minute to it.look })
+        assertEquals(listOf(null to ItemLook.TASK), items(day(1)).map { it.minute to it.look })
+    }
+
+    @Test
+    fun `a repeating task planned for tomorrow is there once`() {
+        val t = pack.copy(dueAt = at(today, 9 * 60), allDay = false, recurrence = "FREQ=DAILY", plannedDay = tuesday.plusDays(1).toEpochDay())
+        val tomorrow = CalendarModel.day(emptyList(), emptyMap(), book(), moments, listOf(t), day(1), today, at(today, 480), is24 = false, zone = zone)
+        assertEquals(listOf("t:31" to 1335), tomorrow.blocks.map { it.key to it.from })
+        assertEquals(listOf("t:31"), CalendarModel.items(emptyList(), emptyMap(), book(), listOf(t), day(1), today, 480, zone).map { it.key })
+    }
+
+    @Test
+    fun `a one-day time brings its own length`() {
+        fun block(minutes: Int, h: HabitEntity = deep): DayBlock {
+            val b = book(listOf(PlanOverrideEntity(habitId = h.id, day = today, minute = 1185, durationMinutes = minutes)))
+            return CalendarModel.day(habits, scores(b, emptyList()), b, moments, emptyList(), today, today, at(today, 1110), is24 = false, zone = zone).blocks.first { it.key == "h:${h.id}" }
+        }
+        assertEquals(1185 to 1215, block(30).let { it.from to it.to })
+        assertTrue(block(30).meta, block(30).meta.startsWith("7:45–8:15 pm"))
+        assertEquals(1185 to 1235, block(50).let { it.from to it.to })
+        // Meru writes 10 minutes for a check-off moved by hand: it keeps the size it always had.
+        assertEquals(1185 to 1205, block(10, sunset).let { it.from to it.to })
+        assertEquals(1185 to 1215, block(30, water).let { it.from to it.to })
+    }
 }

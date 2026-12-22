@@ -4,11 +4,14 @@ import com.chiraglabs.meru.data.TagEntity
 import com.chiraglabs.meru.data.TaskEntity
 import com.chiraglabs.meru.data.TaskRepeat
 import com.chiraglabs.meru.data.clockWords
+import com.chiraglabs.meru.data.plannedFor
+import com.chiraglabs.meru.data.timeOn
 import com.chiraglabs.meru.settings.TaskGroupBy
 import com.chiraglabs.meru.settings.TaskPinPlacement
 import com.chiraglabs.meru.settings.TaskSortMode
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -54,7 +57,7 @@ data class TaskListFilter(
     val active: Int get() = due.size + priorities.size + tagIds.size
 
     fun matches(row: TaskUi, today: LocalDate, zone: ZoneId): Boolean =
-        (due.isEmpty() || TaskList.bucket(row.task, today, zone) in due) &&
+        (due.isEmpty() || TaskList.dueBucket(row.task, today, zone) in due) &&
             (priorities.isEmpty() || row.task.priority in priorities) &&
             (tagIds.isEmpty() || row.tags.any { it.id in tagIds })
 }
@@ -92,19 +95,30 @@ object TaskList {
 
     fun localDate(millis: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
 
-    /** By date only; a done task keeps the bucket of its date. */
-    fun bucket(t: TaskEntity, today: LocalDate, zone: ZoneId): DueBucket {
-        val due = t.dueAt ?: return DueBucket.NO_DATE
-        val d = localDate(due, zone)
-        return when {
-            d.isBefore(today) -> DueBucket.OVERDUE
-            d == today -> DueBucket.TODAY
-            else -> DueBucket.UPCOMING
-        }
+    /**
+     * By date only; a done task keeps the bucket of its date. One with a planned day goes there,
+     * unless its due date is over: planning it doesn't stop it being late.
+     */
+    fun bucket(t: TaskEntity, today: LocalDate, zone: ZoneId): DueBucket = bucketOf(dayOf(t, today, zone), today)
+
+    /** By its due date alone: for what is late, for the Due filter, and for the Board, where a drop changes that date. */
+    fun dueBucket(t: TaskEntity, today: LocalDate, zone: ZoneId): DueBucket = bucketOf(t.dueAt?.let { localDate(it, zone) }, today)
+
+    private fun bucketOf(day: LocalDate?, today: LocalDate): DueBucket = when {
+        day == null -> DueBucket.NO_DATE
+        day.isBefore(today) -> DueBucket.OVERDUE
+        day == today -> DueBucket.TODAY
+        else -> DueBucket.UPCOMING
+    }
+
+    /** The day it's listed under. */
+    fun dayOf(t: TaskEntity, today: LocalDate, zone: ZoneId): LocalDate? {
+        val due = t.dueAt?.let { localDate(it, zone) }
+        return if (due != null && due.isBefore(today)) due else t.plannedFor(today) ?: due
     }
 
     fun isOverdue(t: TaskEntity, today: LocalDate, zone: ZoneId): Boolean =
-        !t.done && bucket(t, today, zone) == DueBucket.OVERDUE
+        !t.done && dueBucket(t, today, zone) == DueBucket.OVERDUE
 
     /** The dock's red count: open tasks due before today. */
     fun overdueCount(tasks: List<TaskEntity>, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): Int {
@@ -115,9 +129,14 @@ object TaskList {
     fun doneOn(t: TaskEntity, day: LocalDate, zone: ZoneId): Boolean =
         t.done && localDate(t.completedAt ?: t.updatedAt, zone) == day
 
-    internal fun comparator(sort: TaskSortMode): Comparator<TaskUi> {
+    internal fun comparator(sort: TaskSortMode, today: LocalDate, zone: ZoneId): Comparator<TaskUi> {
         // An all-day task sorts after the timed ones on its day (Tasks board: 6 pm, 7:30 pm, then Today).
-        val byDue = compareBy<TaskUi> { r -> r.task.dueAt?.let { if (r.task.allDay) it + DAY_MS - 1 else it } ?: Long.MAX_VALUE }
+        val byDue = compareBy<TaskUi> { r ->
+            val day = dayOf(r.task, today, zone)
+            val planned = day?.let { r.task.timeOn(it, today, zone) }?.takeIf { it.planned }?.minute
+            if (planned != null) day.atStartOfDay(zone).toInstant().toEpochMilli() + planned * 60_000L
+            else r.task.dueAt?.let { if (r.task.allDay) it + DAY_MS - 1 else it } ?: Long.MAX_VALUE
+        }
         return when (sort) {
             TaskSortMode.DUE_DATE -> byDue.thenByDescending { it.task.priority }.thenBy { it.task.title.lowercase() }
             TaskSortMode.PRIORITY -> compareByDescending<TaskUi> { it.task.priority }.then(byDue).thenBy { it.task.title.lowercase() }
@@ -147,7 +166,7 @@ object TaskList {
             }
         }
         val pinsOnTop = options.pins == TaskPinPlacement.TOP_OF_SCREEN
-        val cmp = comparator(options.sort)
+        val cmp = comparator(options.sort, today, zone)
         val inGroup: Comparator<TaskUi> = if (pinsOnTop) cmp else compareByDescending<TaskUi> { it.task.isPinned }.then(cmp)
         fun sorted(list: List<TaskUi>) = list.sortedWith(inGroup)
         fun open(list: List<TaskUi>) = list.count { !it.task.done }
@@ -223,6 +242,27 @@ object TaskList {
             days < 0 && days >= -6 -> d.format(WEEKDAY) + (time?.let { " $it" } ?: "")
             else -> d.format(SHORT_DATE) + (time?.let { " $it" } ?: "")
         }
+    }
+
+    /** "Planned 10:15 pm" · "Planned Wed 7 pm", and until midnight "Was planned for 10:15 pm". Null when it isn't planned. */
+    fun plannedWords(t: TaskEntity, now: LocalDateTime, is24: Boolean): String? {
+        val today = now.toLocalDate()
+        val day = t.plannedFor(today) ?: return null
+        val minute = t.plannedMinute ?: return null
+        val at = clockWords(minute, is24)
+        val over = day == today && now.hour * 60 + now.minute >= minute + (t.plannedMinutes ?: 0)
+        return when {
+            over -> "Was planned for $at"
+            day == today -> "Planned $at"
+            else -> "Planned " + day.format(if (ChronoUnit.DAYS.between(today, day) <= 6) WEEKDAY else SHORT_DATE) + " $at"
+        }
+    }
+
+    /** When it's due, beside its planned time: "Due Wed", "Due 6 pm", "Fri, Oct 2 · 4 days late". Null without a date. */
+    fun dueBesidePlan(t: TaskEntity, today: LocalDate, is24: Boolean, zone: ZoneId = ZoneId.systemDefault()): String? {
+        if (t.dueAt == null) return null
+        val words = dueWords(t, today, is24, zone)
+        return if (isOverdue(t, today, zone)) words else "Due " + if (words == "Today") "today" else words
     }
 
     /** The kicker: "TUE, OCT 6 · 10 OPEN". */

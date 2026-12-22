@@ -135,4 +135,39 @@ class TodayModelTest {
         assertEquals("1:20", railClock(13 * 60 + 20, is24 = false, short = true))
         assertEquals("12:05", railClock(5, is24 = false, short = true))
     }
+
+    // ── Planned times (PRD 4 phase A) ────────────────────────────────────
+
+    private val pack = TaskEntity(id = 31, title = "Pack", dueAt = day(1), allDay = true, durationMinutes = 30, plannedDay = monday.toEpochDay(), plannedMinute = 1335, plannedMinutes = 30)
+
+    @Test
+    fun `a planned task is on the rail at its planned time, with when it's due`() {
+        val ui = build(emptyList(), emptyList(), 1110, listOf(pack))
+        val item = ui.sections.flatMap { it.entries }.filterIsInstance<RailEntry.Item>().single().item
+        assertEquals(listOf<Any?>("t:31", 1335, "Task · 30 min · due tomorrow"), listOf(item.key, item.minute, item.line))
+        assertTrue(ui.dayBar.marks.any { it.minute == 1335 && it.square })
+        assertEquals("Task · 30 min", build(emptyList(), emptyList(), 1110, listOf(pack.copy(dueAt = null))).let { u -> (u.sections.flatMap { it.entries }.single() as RailEntry.Item).item.line })
+    }
+
+    @Test
+    fun `when the planned time has passed it is still open, until midnight`() {
+        assertEquals(listOf("t:31"), build(emptyList(), emptyList(), 1380, listOf(pack)).stillOpen.map { it.key })
+        val gone = build(emptyList(), emptyList(), 1380, listOf(pack.copy(plannedDay = monday.minusDays(1).toEpochDay())))
+        assertTrue(gone.stillOpen.isEmpty() && gone.allDay.isEmpty() && gone.sections.isEmpty())
+    }
+
+    @Test
+    fun `a weekly habit planned for today is on the rail, and without a plan it isn't on Today`() {
+        val guitar = habit(9, "Guitar", PlanKind.ANYTIME, tracking = TrackingMode.MINUTES, target = 45.0, unit = "min").copy(frequencyMode = FrequencyMode.WEEKLY.ordinal, timesPerWeek = 4)
+        fun ui(overrides: List<com.chiraglabs.meru.data.PlanOverrideEntity>): TodayUi {
+            val now = today + 1110 * 60_000L
+            val plans = HabitGroups.build(listOf(guitar), PlanBook(moments, listOf(planVersionOf(guitar, day(-10))), overrides, emptyList(), listOf(guitar), zone), moments, emptyList(), emptyList(), emptyList(), today, now, zone)
+            return TodayModel.build(listOf(row(guitar)), plans, moments, emptyList(), today, now, is24 = false, zone = zone)
+        }
+        assertTrue(ui(emptyList()).let { it.sections.isEmpty() && it.allDay.isEmpty() })
+        val put = ui(listOf(com.chiraglabs.meru.data.PlanOverrideEntity(habitId = 9, day = today, minute = 1185, durationMinutes = 45)))
+        val item = put.sections.flatMap { it.entries }.filterIsInstance<RailEntry.Item>().single().item
+        assertEquals("h:9" to 1185, item.key to item.minute)
+        assertTrue(put.dayBar.marks.any { it.minute == 1185 && !it.square })
+    }
 }

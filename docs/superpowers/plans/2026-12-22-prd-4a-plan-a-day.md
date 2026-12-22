@@ -1,6 +1,6 @@
 # PRD 4 phase A: plan a day · build plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Meru fills the free time of today or any other day with a draft, you change it, and “Set the plan” saves exactly that, with one Undo.
 
@@ -38,8 +38,8 @@
 
 **Produces:** `TaskEntity.plannedDay: Long?` (epoch day), `plannedMinute: Int?`, `plannedMinutes: Int?`, `plannedRemind: Boolean = false`; `PlanOverrideEntity.remind: Boolean = false`; `MIGRATION_26_27`; `BACKUP_FORMAT_VERSION = 14`.
 
-- [ ] Tests: a version 26 database opens with everything kept and no planned times; a backup goes out and comes back with them, a version 13 one opens without, and a planned time with a missing or impossible half is dropped; the next copy of a repeating task has none; Undo of its tick still finds that copy; “Move to today” and a new due date leave it alone.
-- [ ] See them fail, build, see them pass, commit.
+- [x] Tests: a version 26 database opens with everything kept and no planned times; a backup goes out and comes back with them, a version 13 one opens without, and a planned time with a missing or impossible half is dropped; the next copy of a repeating task has none; Undo of its tick still finds that copy; “Move to today” and a new due date leave it alone.
+- [x] See them fail, build, see them pass, commit.
 
 ### Task 2: One answer to “when is this task on this day?”
 
@@ -47,9 +47,11 @@
 
 **Produces:** `data class TaskTime(minute: Int?, minutes: Int?, planned: Boolean)`; `TaskEntity.timeOn(day: LocalDate, zone): TaskTime?` (null: not on that day; planned time first, then due); `TaskEntity.plannedFor(today: LocalDate): LocalDate?` (null once its day is over); `Repository.moveTask` moves the planned time when the block shown is the planned one, and `restoreTaskPlacement` puts it back; `CalendarModel.blockMinutes(habit, override)`.
 
-- [ ] Tests: planned today and due tomorrow is on both days, each with its own time; planned yesterday counts for nothing; a time zone change keeps 10:15 pm; Today, Calendar, its widget, Tasks and the Tasks widget all show the planned time; Tasks puts it under Today, and a late one stays under Late; the words “Planned 10:15 pm”, “Planned Wed 7 pm”, “Was planned for 10:15 pm”; a habit without a usual time shows at its one-day time with that day's length, a weekly one too; moving the block changes only the planned time.
-- [ ] A test over every reader of a due date: late, due, repeats, reminders for the due date, the digest and voice's words are the same with and without a planned time.
-- [ ] See them fail, build, see them pass, commit.
+- [x] Tests: planned today and due tomorrow is on both days, each with its own time; planned yesterday counts for nothing; a time zone change keeps 10:15 pm; Today, Calendar, its widget, Tasks and the Tasks widget all show the planned time; Tasks puts it under Today, and a late one stays under Late; the words “Planned 10:15 pm”, “Planned Wed 7 pm”, “Was planned for 10:15 pm”; a habit without a usual time shows at its one-day time with that day's length, a weekly one too; moving the block changes only the planned time.
+- [x] A test over every reader of a due date: late, due, repeats, reminders for the due date, the digest and voice's words are the same with and without a planned time.
+- [x] See them fail, build, see them pass, commit.
+
+*Decided while building:* the Board and the Due filter keep to the due date, because dropping a card there changes that date. A habit put at another time by hand keeps the length and the reminder its plan gave it.
 
 ### Task 3: Your hours, and the free time
 

@@ -148,6 +148,8 @@ data class PlanOverrideEntity(
     val minute: Int,
     val durationMinutes: Int,
     val extra: Boolean = false,
+    /** Set in a plan with "Remind me at these times": rings then, also without a reminder of its own. */
+    val remind: Boolean = false,
 )
 
 /** A skipped day that holds streaks. [habitId] null rests the whole day. */
