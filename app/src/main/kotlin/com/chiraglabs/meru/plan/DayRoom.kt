@@ -9,8 +9,8 @@ import java.time.ZoneId
 /** Why a stretch isn't free. [GONE] is the hour a clock change skips. */
 enum class What { WORK, KEPT, EVENT, TASK, HABIT, TIMER, GONE }
 
-/** Something already there, in minutes of the day. */
-data class Taken(val key: String, val title: String, val from: Int, val to: Int, val what: What)
+/** Something already there, in minutes of the day. [set]: put there by a plan for this day, so it counts as planned. */
+data class Taken(val key: String, val title: String, val from: Int, val to: Int, val what: What, val set: Boolean = false)
 
 const val DAY = 24 * 60
 const val QUARTER = 15
@@ -31,12 +31,25 @@ fun between(busy: List<Pair<Int, Int>>, from: Int, until: Int, atLeast: Int = QU
 }
 
 /**
- * One day, as far as Meru may fill it: [from] and [until] are where it may put something, [free] what's
- * open in there. [whole] names an event that takes up all of it. [minutes] is real time, so a day the
- * clocks change is as long as it really is.
+ * One day, as far as Meru may fill it: [from] and [until] are where it may put something. [whole] names an
+ * event that takes up all of it. [now] is the minute it is on that day: before 0 for a later day, [DAY] once it's over.
  */
-data class DayRoom(val date: LocalDate, val from: Int, val until: Int, val taken: List<Taken>, val free: List<Gap>, val whole: String?, val minutes: Int) {
+data class DayRoom(val date: LocalDate, val now: Int, val from: Int, val until: Int, val taken: List<Taken>, val whole: String?, val zone: ZoneId) {
+    /** Where something can still start. */
+    val earliest: Int get() = nextQuarter(maxOf(now, 0))
+    val today: Boolean get() = now in 0 until DAY
+
+    /** What's open. A thing already set counts as planned, so its time is in here. */
+    val free: List<Gap> = gaps { !it.set }
+    val minutes: Int = real(free)
     val longest: Int get() = free.maxOfOrNull { it.to - it.from } ?: 0
+
+    /** What's open when only [counts] of what's there is in the way, and [more] as well. */
+    fun gaps(more: List<Pair<Int, Int>> = emptyList(), counts: (Taken) -> Boolean): List<Gap> =
+        if (whole != null) emptyList() else between(taken.filter(counts).map { it.from to it.to } + more, from, until)
+
+    /** In real time, so a day the clocks change is as long as it really is. */
+    fun real(gaps: List<Gap>): Int = gaps.sumOf { Duration.between(moment(date, it.from, zone), moment(date, it.to, zone)).toMinutes().toInt() }
 
     companion object {
         /**
@@ -64,15 +77,12 @@ data class DayRoom(val date: LocalDate, val from: Int, val until: Int, val taken
                 if (hours.before > 0) own += Taken("before", "Kept free before bed", maxOf(end - hours.before, 0), end, What.KEPT)
             }
             skipped(date, zone)?.let { (a, b) -> own += Taken("gone", "", a, b, What.GONE) }
-            if (date == now.toLocalDate()) from = maxOf(from, nextQuarter(now.hour * 60 + now.minute))
+            val minute = date.compareTo(now.toLocalDate()).let { if (it == 0) now.hour * 60 + now.minute else if (it > 0) -1 else DAY }
             val all = (own + taken).sortedWith(compareBy({ it.from }, { it.to }, { it.key }))
-            val free = if (whole != null) emptyList() else between(all.map { it.from to it.to }, from, until)
-            return DayRoom(date, from, until, all, free, whole, free.sumOf { real(date, it, zone) })
+            return DayRoom(date, minute, maxOf(from, nextQuarter(maxOf(minute, 0))), until, all, whole, zone)
         }
 
         private fun moment(date: LocalDate, minute: Int, zone: ZoneId) = date.atStartOfDay().plusMinutes(minute.toLong()).atZone(zone).toInstant()
-
-        private fun real(date: LocalDate, gap: Gap, zone: ZoneId) = Duration.between(moment(date, gap.from, zone), moment(date, gap.to, zone)).toMinutes().toInt()
 
         /** The minutes of [date] that don't exist, when the clock goes forward. */
         private fun skipped(date: LocalDate, zone: ZoneId): Pair<Int, Int>? =

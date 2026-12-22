@@ -68,9 +68,11 @@
 
 **Produces:** `Thing(key, title, minutes: Int?, rank: Rank, usual: Int?, due: LocalDate?, …)`; `Placed(thing, from, minutes, why: Why, byHand, keep, was, knows)`; `PlanDraft.make(room, things)`, then `move(key, at)`, `length(key, minutes)`, `keep(key, on)`, `leave(key)`, `add(key)`, `size(key, minutes)`, `part(key, minutes)`, `again()`, `with(room, things)`, each a new draft; `overlaps`, `unsized`, `noRoom`, `planned`, `open`; `check(room, things, now): Checked(fits, held)`; `PlanThings.of(…): Facts(taken, things)` from habits, scores, tasks, events and the running timer; `PlanWords` for every line on the drawings.
 
-- [ ] Tests for the draft: the evening example, to the minute; two hours refused with the longest gap; three quarters is the limit; an added thing goes first and the picks make room; near the usual start; longest first; the same twice; a move locks, and “again” moves only the rest; what a hand put on an event stays, what an event landed on is held back; a time that has passed is held back only after its quarter hour; gone, ticked or changed things leave; twenty-four late tasks.
-- [ ] Tests for the things: the four groups in order; done, paused, resting, off, at its weekly amount and running aren't offered; a missed one is; weekly minutes count what is planned before that day; due that day at a time stays; declined, free and cancelled events don't count, one from yesterday does; a calendar that couldn't be read gives no draft; a set thing hit by a meeting comes back with its old time, unless it was kept.
-- [ ] See them fail, build, see them pass, commit.
+- [x] Tests for the draft: the evening example, to the minute; two hours refused with the longest gap; three quarters is the limit; an added thing goes first and the picks make room; near the usual start; longest first; the same twice; a move locks, and “again” moves only the rest; what a hand put on an event stays, what an event landed on is held back; a time that has passed is held back only after its quarter hour; gone, ticked or changed things leave; twenty-four late tasks.
+- [x] Tests for the things: the four groups in order; done, paused, resting, off, at its weekly amount and running aren't offered; a missed one is; weekly minutes count what is planned before that day; due that day at a time stays; declined, free and cancelled events don't count, one from yesterday does; a calendar that couldn't be read gives no draft; a set thing hit by a meeting comes back with its old time, unless it was kept.
+- [x] See them fail, build, see them pass, commit.
+
+*Decided while building:* what is already set for the day counts as planned, not as taken, so planning a day twice never fills more than three quarters. What you add yourself may use the last quarter. “Around when you usually go” on the drawing became “Around when you usually start”, because it has to be true for any habit.
 
 ### Task 5: Set it, undo it, ring
 
