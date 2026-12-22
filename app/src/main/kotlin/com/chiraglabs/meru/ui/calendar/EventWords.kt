@@ -161,7 +161,7 @@ private fun someWords(names: List<String>) = when {
     else -> names.dropLast(1).joinToString(", ") + " and " + names.last()
 }
 
-enum class NoticeAct { CONNECT, RETRY, STOP_ALL, STOP_THESE, SYNC, ANDROID, GOOGLE, CLOSE_OFFER, CLOSE_REFUSED, CLOSE_WAIT, SHOW_NEW, CLOSE_NEW }
+enum class NoticeAct { CONNECT, RETRY, STOP_ALL, STOP_THESE, SYNC, ANDROID, GOOGLE, CLOSE_OFFER, CLOSE_REFUSED, CLOSE_WAIT, SHOW_NEW, CLOSE_NEW, WITHOUT }
 
 /** The one notice under the buttons: its words, its buttons, and what its cross does. */
 data class NoticeWords(
@@ -226,6 +226,14 @@ fun noticeOf(read: CalendarRead, chosen: Chosen, stretch: String, freeTime: Bool
         )
         else -> null
     }
+}
+
+/** The same trouble on the planning page, where a plan can still be made without that calendar. */
+fun blindNotice(read: CalendarRead, chosen: Chosen, refused: List<String>): NoticeWords? {
+    if (read.complete || read.loading) return null
+    val was = noticeOf(read, chosen, "", freeTime = true, refused = refused) ?: NoticeWords("Meru can’t read your calendars right now", "", NoticeAct.RETRY to "Try again")
+    val title = if (read.missing.isEmpty() || read.access == Access.OFF) was.title else "Meru can’t read ${someWords(read.missing)} right now"
+    return was.copy(title = title, words = "There may be events ${if (title.startsWith("Meru")) "it" else "Meru"} doesn’t know about, so it can’t say what’s free.", secondary = NoticeAct.WITHOUT to "Plan without it", close = null)
 }
 
 /** What else is on while [event] is. */

@@ -1,10 +1,13 @@
 package com.chiraglabs.meru.plan
 
+import com.chiraglabs.meru.calendar.Access
+import com.chiraglabs.meru.calendar.CalendarRead
 import com.chiraglabs.meru.data.clockRange
 import com.chiraglabs.meru.data.clockWords
 import com.chiraglabs.meru.ui.calendar.lengthWords
 import com.chiraglabs.meru.ui.today.leftWords
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
@@ -117,15 +120,27 @@ object PlanWords {
     )
 
     /** "3 things have a time this evening" */
-    fun set(placed: List<Placed>, date: LocalDate, today: LocalDate): String {
-        val on = if (date == today && placed.all { it.from >= EVENING }) "this evening" else onDay(date, today)
-        return (if (placed.size == 1) "1 thing has" else "${placed.size} things have") + " a time $on"
+    fun set(starts: List<Int>, date: LocalDate, today: LocalDate): String {
+        val on = if (date == today && starts.all { it >= EVENING }) "this evening" else onDay(date, today)
+        return (if (starts.size == 1) "1 thing has" else "${starts.size} things have") + " a time $on"
     }
 
     fun held(h: HeldBack, is24: Boolean): String = when (h.why) {
         Held.CLASH -> h.with?.let { if (it.what == What.EVENT) "${it.title} now starts at ${clockWords(it.from, is24)}" else "${it.title} is there now" }.orEmpty()
         Held.PASSED -> "${clockWords(h.placed.from, is24)} has passed"
         Held.GONE -> "It’s done or has changed"
+    }
+
+    /** What Undo says when not everything went back, or null when it all did. */
+    fun undone(u: com.chiraglabs.meru.data.Undone): Pair<String, String>? {
+        if (u.stays.isEmpty()) return null
+        val names = u.stays.map { it.title }.let { if (it.size == 1) "${it[0]} stays." else "${it.dropLast(1).joinToString(", ")} and ${it.last()} stay." }
+        val why = when {
+            u.stays.all { it.done } -> if (u.stays.size == 1) "It’s done." else "They’re done."
+            u.stays.size == 1 -> "You moved it yourself after."
+            else -> "You changed them yourself after."
+        }
+        return "${u.back} of ${u.back + u.stays.size} undone" to "$names $why"
     }
 
     /** Under "Add something". [amount] is what a counted habit is about, like "20 pages". */
@@ -148,12 +163,57 @@ object PlanWords {
 
     fun weekday(date: LocalDate): String = date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
 
-    /** "today", "on Wednesday" */
-    fun onDay(date: LocalDate, today: LocalDate): String = if (date == today) "today" else "on ${weekday(date)}"
+    /** "today", "on Wednesday", "on 6 January" */
+    fun onDay(date: LocalDate, today: LocalDate): String = if (date == today) "today" else "on ${name(date, today)}"
+
+    /** "Wednesday" within a week, "6 January" after that. */
+    fun name(date: LocalDate, today: LocalDate): String =
+        if (ChronoUnit.DAYS.between(today, date) in 0L..6L) weekday(date) else date.format(LONG)
+
+    fun title(date: LocalDate, today: LocalDate): String = if (date == today) "Plan the rest of today" else "Plan ${name(date, today)}"
+
+    /** Over the day's rows, and over one thing that starts at [minute]. */
+    fun label(date: LocalDate, now: LocalDateTime, minute: Int = now.hour * 60 + now.minute): String = when {
+        date != now.toLocalDate() -> name(date, now.toLocalDate()).uppercase(Locale.getDefault())
+        minute >= EVENING -> "THIS EVENING"
+        else -> "TODAY"
+    }
+
+    /** "2 of 3 are set" and why, after something was held back. */
+    fun partly(end: Ending.Partly): Pair<String, String> {
+        val set = end.set?.items.orEmpty().size
+        val all = set + end.held.size
+        val what = if (end.held.all { it.with?.what == What.EVENT }) "Your calendar" else "Something"
+        val title = if (set == 0) "Nothing is set yet" else "$set of $all ${if (set == 1) "is" else "are"} set"
+        return title to "$what changed just before saving, so Meru held ${if (set == 0 && all > 1) "all of it" else if (end.held.size == 1) if (set == 0) "it" else "one" else "${end.held.size}"} back."
+    }
+
+    /** What a plan made anyway leaves out: "Personal isn’t counted." */
+    fun uncounted(read: CalendarRead): String? {
+        fun names(all: List<String>) = when { all.size == 1 -> all[0]; all.size > 3 -> "${all.size} calendars"; else -> all.dropLast(1).joinToString(", ") + " and " + all.last() }
+        val asleep = read.asleep.filter { it.takesUp }.map { it.name }
+        return when {
+            read.complete -> null
+            read.missing.isNotEmpty() -> names(read.missing) + (if (read.missing.size == 1) " isn’t counted." else " aren’t counted.")
+            read.access != Access.OFF && asleep.isNotEmpty() -> names(asleep) + " may be out of date."
+            else -> "Your calendars aren’t counted."
+        }
+    }
+
+    /** When there is nothing to suggest: a title and why. */
+    fun nothing(d: PlanDraft, now: LocalDateTime): Pair<String, String> {
+        val today = now.toLocalDate()
+        val on = if (d.day.date == today) "today" else name(d.day.date, today)
+        val enjoy = "Add something, or enjoy the " + if (d.day.date == today && now.hour * 60 + now.minute >= EVENING) "evening." else "day."
+        if (d.out.isNotEmpty()) return "Nothing is planned" to "What you left out is still on your lists. $enjoy"
+        val habits = if (d.there.any { it.what == What.HABIT }) ", and every habit left for $on has its time." else " and no habits left for $on."
+        return "Nothing is waiting for a time" to "No late tasks, nothing due ${if (d.day.date == today) "this week" else "that week"}$habits $enjoy"
+    }
 
     private fun period(per: Per) = when (per) { Per.DAY -> "today"; Per.WEEK -> "this week"; Per.MONTH -> "this month" }
 
     const val EVENING = 17 * 60
     private val DATE = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())
+    private val LONG = DateTimeFormatter.ofPattern("d MMMM", Locale.getDefault())
     private val SHORT = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
 }

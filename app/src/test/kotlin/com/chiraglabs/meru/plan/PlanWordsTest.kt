@@ -4,6 +4,7 @@ import com.chiraglabs.meru.plan.What.EVENT
 import com.chiraglabs.meru.plan.What.HABIT
 import com.chiraglabs.meru.plan.What.TASK
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -95,9 +96,9 @@ class PlanWordsTest {
 
     @Test
     fun `after setting it`() {
-        assertEquals("3 things have a time this evening", PlanWords.set(draft.placed, tuesday, tuesday))
-        assertEquals("1 thing has a time on Wednesday", PlanWords.set(draft.placed.take(1), tuesday.plusDays(1), tuesday))
-        assertEquals("1 thing has a time today", PlanWords.set(listOf(draft.placed.first().copy(from = 800)), tuesday, tuesday))
+        assertEquals("3 things have a time this evening", PlanWords.set(draft.placed.map { it.from }, tuesday, tuesday))
+        assertEquals("1 thing has a time on Wednesday", PlanWords.set(listOf(1185), tuesday.plusDays(1), tuesday))
+        assertEquals("1 thing has a time today", PlanWords.set(listOf(800), tuesday, tuesday))
         val c = draft.check(day(dinner, busy.copy(key = "g:2", from = 1215)), all)
         assertEquals("Busy now starts at 8:15 pm", PlanWords.held(c.held.single(), is24 = false))
         val late = draft.check(day(now = 1200), all).held.single()
@@ -116,5 +117,26 @@ class PlanWordsTest {
         assertEquals("Due Thursday", PlanWords.unsized(pack.copy(due = tuesday.plusDays(2)), tuesday))
         assertEquals("High priority", PlanWords.unsized(pack.copy(due = null, high = true), tuesday))
         assertEquals("No date", PlanWords.unsized(pack.copy(due = null), tuesday))
+    }
+
+    @Test
+    fun `undo names what stayed, and why`() {
+        fun u(back: Int, vararg stays: com.chiraglabs.meru.data.Stays) = PlanWords.undone(com.chiraglabs.meru.data.Undone(back, stays.toList()))
+        val walk = com.chiraglabs.meru.data.Stays("Evening walk", false)
+        assertNull(u(3))
+        assertEquals("2 of 3 undone" to "Evening walk stays. You moved it yourself after.", u(2, walk))
+        assertEquals("2 of 3 undone" to "Evening walk stays. It’s done.", u(2, walk.copy(done = true)))
+        assertEquals("0 of 2 undone" to "Evening walk and Pack stay. You changed them yourself after.", u(0, walk, com.chiraglabs.meru.data.Stays("Pack", true)))
+    }
+
+    @Test
+    fun `what was held back is counted`() {
+        fun held(why: Held, with: Taken? = null) = HeldBack(Placed("t:9", 1200, 30, Why.GAP), "Pack", why, with)
+        fun end(set: Int, vararg held: HeldBack) = PlanWords.partly(
+            Ending.Partly(if (set == 0) null else com.chiraglabs.meru.data.SetPlan(tuesday, List(set) { com.chiraglabs.meru.data.PlanItem("t:$it", 1200, 30) }, emptyList()), held.toList(), PlanDraft.make(day(), emptyList())),
+        )
+        assertEquals("2 of 3 are set" to "Your calendar changed just before saving, so Meru held one back.", end(2, held(Held.CLASH, busy)))
+        assertEquals("1 of 3 is set" to "Something changed just before saving, so Meru held 2 back.", end(1, held(Held.CLASH, busy), held(Held.GONE)))
+        assertEquals("Nothing is set yet" to "Something changed just before saving, so Meru held it back.", end(0, held(Held.PASSED)))
     }
 }

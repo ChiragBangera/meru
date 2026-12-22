@@ -92,7 +92,8 @@ data class PlanDraft(
     /** What's on the day besides the draft. */
     val there: List<Taken> = day.taken.filter { it.key !in placedKeys }
 
-    private val open: List<Gap> = day.gaps { !it.set && it.key !in placedKeys }
+    /** The free stretches, with what this plan and earlier ones put there counted as free. */
+    val open: List<Gap> = day.gaps { !it.set && it.key !in placedKeys }
     private val longest = open.maxOfOrNull { it.to - it.from } ?: 0
     val free: Int = day.real(open)
     val planned: Int = placed.sumOf { it.minutes } + there.filter { it.set }.sumOf { it.to - it.from }
@@ -104,6 +105,9 @@ data class PlanDraft(
     private val outside = things.filter { it.key !in placedKeys && it.key !in out && (it.rank <= Rank.HIGH || it.key in added) }
     val unsized: List<Thing> = outside.filter { minutesOf(it) == null }
     val waiting: List<Waiting> by lazy { outside.mapNotNull { t -> minutesOf(t)?.let { waits(t, it) } } }
+
+    /** What can still be added: nothing that is on the page already. */
+    val more: List<Thing> = things.filter { it.rank != Rank.THERE && it.key !in placedKeys && (it.key in out || it.rank == Rank.LATER && it.key !in added) }
 
     val clashes: List<Clash> by lazy {
         val all = there.filter { it.blocks } + placed.map(::taken)

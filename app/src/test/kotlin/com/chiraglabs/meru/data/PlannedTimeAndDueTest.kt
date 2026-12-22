@@ -56,7 +56,7 @@ class PlannedTimeAndDueTest {
         assertEquals(
             sortedSetOf(
                 "data/AppDatabase.kt", "data/DataExporter.kt", "data/Entity.kt", "data/Repository.kt", "data/TaskTime.kt",
-                "notifications/ReminderPolicy.kt", "plan/PlanThings.kt",
+                "notifications/ReminderPolicy.kt", "plan/PlanLines.kt", "plan/PlanThings.kt",
                 "ui/calendar/CalendarModel.kt", "ui/calendar/CalendarScreen.kt", "ui/tasks/TaskList.kt", "ui/today/TodayModel.kt", "widget/TasksCard.kt",
             ),
             readers,
