@@ -93,6 +93,8 @@ fun MeruApp(
     /** The Calendar widget's day to open Calendar on; [onOpenCalendarDayShown] once it's shown. */
     openCalendarDay: Long? = null,
     onOpenCalendarDayShown: () -> Unit = {},
+    /** What the widget was tapped on, by its key: opened once Calendar has that day. */
+    openCalendarItem: String? = null,
     /** The voice widget before it's set up: talk as soon as Meru is open; [onTalkShown] once it's on its way. */
     talk: Boolean = false,
     onTalkShown: () -> Unit = {},
@@ -517,6 +519,7 @@ fun MeruApp(
                                 onPlansChanged = { app.notifications.rescheduleAll() },
                                 onOpenSettings = openSettings,
                                 openDay = openCalendarDay,
+                                openItem = openCalendarItem,
                                 onOpenDayShown = onOpenCalendarDayShown,
                             )
                         }

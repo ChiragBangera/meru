@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widgets' colours in the phone's dark. -->
+<resources>
+    <color name="widget_card">#1F1C19</color>
+    <color name="widget_ink">#EEEAE3</color>
+    <color name="widget_ink2">#A8A298</color>
+    <color name="widget_ink3">#6E685E</color>
+    <color name="widget_bar">#3A3631</color>
+    <color name="widget_line">#2A2723</color>
+    <color name="widget_kept">#82CB92</color>
+    <color name="widget_on_kept">#121110</color>
+    <color name="widget_sunken">#2B2722</color>
+    <color name="widget_now_text">#F0A040</color>
+    <color name="widget_overdue">#F08A7C</color>
+</resources>

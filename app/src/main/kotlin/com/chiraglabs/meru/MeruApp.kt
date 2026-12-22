@@ -10,15 +10,21 @@ import com.chiraglabs.meru.timer.DailyGoalStore
 import com.chiraglabs.meru.timer.SessionTimerService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.launch
 
 class MeruApp : Application(), Configuration.Provider {
@@ -43,10 +49,6 @@ class MeruApp : Application(), Configuration.Provider {
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().build()
 
-    // Runs for every process start, alarms and boot included, so it does only
-    // what those need: notification channels and today's alarms. The Play
-    // update check waits for the app to be on screen (MainActivity.onResume).
-    @OptIn(FlowPreview::class)
     /** The phone's dark mode changed: a widget on the System appearance follows. */
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -57,6 +59,10 @@ class MeruApp : Application(), Configuration.Provider {
         com.chiraglabs.meru.widget.CalendarWidget.refreshAsync(this)
     }
 
+    // Runs for every process start, alarms and boot included, so it does only
+    // what those need: notification channels and today's alarms. The Play
+    // update check waits for the app to be on screen (MainActivity.onResume).
+    @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
     override fun onCreate() {
         super.onCreate()
         // Voice inside Meru: it opens Meru itself, and reaches this Meru's data directly (no voice door, no update of its own).
@@ -106,12 +112,27 @@ class MeruApp : Application(), Configuration.Provider {
                         "rest_days", "moments", "habit_plan_versions", emitInitialState = true,
                     ).map { },
                 com.chiraglabs.meru.timer.TimerStateHolder.state.map { it?.habitId }.distinctUntilChanged().drop(1).map { },
-                settings.darkModeOption.distinctUntilChanged().drop(1).map { },
             ).debounce(500).collect {
                 com.chiraglabs.meru.widget.DayWidget.refresh(this@MeruApp)
                 com.chiraglabs.meru.widget.HabitsWidget.refresh(this@MeruApp)
                 com.chiraglabs.meru.widget.CalendarWidget.refresh(this@MeruApp)
             }
+        }
+
+        // Every widget, and the launcher's previews of them, in Meru's Appearance.
+        scope.launch {
+            kotlinx.coroutines.delay(1_500)
+            combine(settings.darkModeOption, settings.darkScheduleOn, settings.darkScheduleOff, ::Triple).distinctUntilChanged().withIndex()
+                // Meru just started: the widgets are drawn by the lines around this one anyway.
+                .collectLatest { com.chiraglabs.meru.widget.WidgetTheme.changed(this@MeruApp, redraw = it.index > 0) }
+        }
+
+        // The Calendar widget shows Google's events too: other calendars picked, or a change in one, redraws it.
+        scope.launch {
+            googleCalendar.choices.state
+                .flatMapLatest { if (it.calendars.isEmpty()) flowOf(Unit) else googleCalendar.changes.onStart { emit(Unit) } }
+                .drop(1)
+                .collect { com.chiraglabs.meru.widget.CalendarWidget.refresh(this@MeruApp) }
         }
 
         // Task and Tasks widgets: any change to a task redraws them. A second's wait
@@ -120,7 +141,6 @@ class MeruApp : Application(), Configuration.Provider {
             kotlinx.coroutines.delay(1_500)
             merge(
                 database.invalidationTracker.createFlow("tasks", emitInitialState = true).map { },
-                settings.darkModeOption.distinctUntilChanged().drop(1).map { },
             ).debounce(1_000).collect {
                 com.chiraglabs.meru.widget.TaskWidget.refresh(this@MeruApp)
                 com.chiraglabs.meru.widget.TasksWidget.refresh(this@MeruApp)

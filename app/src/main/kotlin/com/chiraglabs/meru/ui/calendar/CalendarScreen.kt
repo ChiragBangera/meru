@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -43,6 +44,7 @@ import com.chiraglabs.meru.ui.components.showUndo
 import com.chiraglabs.meru.ui.habits.HabitsViewModel
 import com.chiraglabs.meru.ui.tasks.TasksViewModel
 import com.chiraglabs.meru.ui.today.devNow
+import com.chiraglabs.meru.widget.CalendarWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -98,6 +100,8 @@ fun CalendarScreen(
     onOpenSettings: (() -> Unit)? = null,
     /** The Calendar widget's day: Calendar shows it, in Day. */
     openDay: Long? = null,
+    /** What was tapped on the widget: a row's key, or CalendarWidget.ADD or ACCESS. */
+    openItem: String? = null,
     onOpenDayShown: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -129,11 +133,14 @@ fun CalendarScreen(
     var view by rememberSaveable { mutableStateOf(CalView.DAY) }
     var selected by rememberSaveable { mutableStateOf(today) }
     var monthOf by rememberSaveable { mutableStateOf(today) }
-    androidx.compose.runtime.LaunchedEffect(openDay) {
-        if (openDay != null) {
+    // The widget's row, + or line, until what it names has been read.
+    var wanted by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(openDay, openItem) {
+        if (openDay != null || openItem != null) {
             view = CalView.DAY
-            selected = openDay
-            monthOf = openDay
+            selected = openDay ?: today
+            monthOf = selected
+            wanted = openItem
             onOpenDayShown()
         }
     }
@@ -296,6 +303,30 @@ fun CalendarScreen(
         val now = CalendarModel.minuteOf(nowMillis, today)
         return (((now + 14) / 15) * 15).coerceAtMost(23 * 60 + 45)
     }
+
+    // Opens what the widget was tapped on. Only its key came along: the thing may have changed or gone since.
+    LaunchedEffect(wanted, events, tasks) {
+        val key = wanted ?: return@LaunchedEffect
+        val id = key.split(":").getOrNull(1)?.toLongOrNull()
+        when {
+            key == CalendarWidget.ADD -> adding = AddAt(selected, defaultMinute(selected))
+            key == CalendarWidget.ACCESS -> if (events.access == Access.OFF) connect()
+            key.startsWith("g:") -> {
+                val found = events.events.firstOrNull { it.key == key }
+                if (found == null && events.loading) return@LaunchedEffect
+                if (found != null) event = EventAt(found, selected) else {
+                    // The days may only just have changed, with the read for them about to start.
+                    delay(400)
+                    if (events.access == Access.ON) note("That event isn’t on your calendar any more.")
+                }
+            }
+            key.startsWith("t:") || key.startsWith("r:") -> editingTask = tasks.firstOrNull { it.id == id } ?: return@LaunchedEffect
+            id != null -> onOpenHistory(id)
+        }
+        wanted = null
+    }
+    // Turning access on or off here shows on the widget too.
+    LaunchedEffect(events.access) { CalendarWidget.refreshAsync(app) }
 
     Box(Modifier.fillMaxSize()) {
         // Each view keeps its own place.

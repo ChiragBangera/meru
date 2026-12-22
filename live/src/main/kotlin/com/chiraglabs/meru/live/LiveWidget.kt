@@ -167,7 +167,8 @@ class LiveWidget : AppWidgetProvider() {
                 val hint = line ?: if (look.live) context.getString(R.string.tap_to_end) else null
                 setTextViewText(R.id.label, look.label)
                 setTextColor(R.id.label, if (look == WidgetLook.Saved) MINT else CREAM)
-                setTextViewText(R.id.hint, hint.orEmpty())
+                // "1 pm" stays on one line.
+                setTextViewText(R.id.hint, hint.orEmpty().replace(Regex("(\\d) ([ap]m)\\b"), "$1\u00A0$2"))
                 setViewVisibility(R.id.hint, if (hint == null) View.GONE else View.VISIBLE)
                 if (size != R.layout.widget_square) setImageViewResource(R.id.act, if (look.live) R.drawable.widget_stop else R.drawable.widget_mic)
             }

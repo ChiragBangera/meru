@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget previews' colours: the phone's light or dark, or Meru's own Appearance (WidgetPreviews). -->
+<resources>
+    <attr name="widgetCard" format="color" />
+    <attr name="widgetInk" format="color" />
+    <attr name="widgetInk2" format="color" />
+    <attr name="widgetInk3" format="color" />
+    <attr name="widgetBar" format="color" />
+    <attr name="widgetLine" format="color" />
+    <attr name="widgetKept" format="color" />
+    <attr name="widgetOnKept" format="color" />
+    <attr name="widgetSunken" format="color" />
+    <attr name="widgetNowText" format="color" />
+    <attr name="widgetOverdue" format="color" />
+    <style name="WidgetPreview.Phone" parent="">
+        <item name="widgetCard">@color/widget_card</item>
+        <item name="widgetInk">@color/widget_ink</item>
+        <item name="widgetInk2">@color/widget_ink2</item>
+        <item name="widgetInk3">@color/widget_ink3</item>
+        <item name="widgetBar">@color/widget_bar</item>
+        <item name="widgetLine">@color/widget_line</item>
+        <item name="widgetKept">@color/widget_kept</item>
+        <item name="widgetOnKept">@color/widget_on_kept</item>
+        <item name="widgetSunken">@color/widget_sunken</item>
+        <item name="widgetNowText">@color/widget_now_text</item>
+        <item name="widgetOverdue">@color/widget_overdue</item>
+    </style>
+    <style name="WidgetPreview.Light" parent="">
+        <item name="widgetCard">#FFFFFF</item>
+        <item name="widgetInk">#1A1814</item>
+        <item name="widgetInk2">#5F5B53</item>
+        <item name="widgetInk3">#8E897F</item>
+        <item name="widgetBar">#E6E1D8</item>
+        <item name="widgetLine">#EEEBE5</item>
+        <item name="widgetKept">#15632F</item>
+        <item name="widgetOnKept">#FFFFFF</item>
+        <item name="widgetSunken">#ECE9E2</item>
+        <item name="widgetNowText">#8A4B00</item>
+        <item name="widgetOverdue">#C2412F</item>
+    </style>
+    <style name="WidgetPreview.Dark" parent="">
+        <item name="widgetCard">#1F1C19</item>
+        <item name="widgetInk">#EEEAE3</item>
+        <item name="widgetInk2">#A8A298</item>
+        <item name="widgetInk3">#6E685E</item>
+        <item name="widgetBar">#3A3631</item>
+        <item name="widgetLine">#2A2723</item>
+        <item name="widgetKept">#82CB92</item>
+        <item name="widgetOnKept">#121110</item>
+        <item name="widgetSunken">#2B2722</item>
+        <item name="widgetNowText">#F0A040</item>
+        <item name="widgetOverdue">#F08A7C</item>
+    </style>
+</resources>

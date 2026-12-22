@@ -1,3 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The Today widget's list ends quietly: "That's all of today · 4 kept". -->
-<TextView xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w_end" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:paddingTop="14dp" android:paddingBottom="6dp" android:textSize="12sp" android:textColor="#FF1A1814" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" />
+<TextView xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w_end" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:paddingTop="14dp" android:paddingBottom="6dp" android:textSize="12sp" android:textColor="@color/widget_ink" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" />

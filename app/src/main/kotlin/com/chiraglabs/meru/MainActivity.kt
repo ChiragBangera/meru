@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
     private var openTaskState by mutableStateOf<Long?>(null)
     /** The Calendar widget's day, opened on the Calendar tab. */
     private var openCalendarDayState by mutableStateOf<Long?>(null)
+    private var openCalendarItemState by mutableStateOf<String?>(null)
     /** The voice widget or its notification asked to talk. */
     private var talkState by mutableStateOf(false)
     /** Bumped on every incoming intent so consumers can re-run even when the
@@ -51,10 +52,12 @@ class MainActivity : ComponentActivity() {
         newTaskState = newTaskOf(i)
         openTaskState = i?.getLongExtra(EXTRA_OPEN_TASK, -1L)?.takeIf { it > 0L }
         openCalendarDayState = i?.getLongExtra(EXTRA_CALENDAR_DAY, -1L)?.takeIf { it > 0L }
+        openCalendarItemState = i?.getStringExtra(EXTRA_CALENDAR_ITEM)
         // Once only: a rotation re-reads the intent and must not open the editor again.
         i?.removeExtra(EXTRA_NEW_TASK_TEXT)
         i?.removeExtra(EXTRA_OPEN_TASK)
         i?.removeExtra(EXTRA_CALENDAR_DAY)
+        i?.removeExtra(EXTRA_CALENDAR_ITEM)
         talkState = VoiceEntry.asksToTalk(i)
         if (talkState) i?.action = null
         // Debug builds only: post any notification now, for checking the shade without waiting for its time.
@@ -139,7 +142,8 @@ class MainActivity : ComponentActivity() {
                 openTask = openTaskState,
                 onOpenTaskShown = { openTaskState = null },
                 openCalendarDay = openCalendarDayState,
-                onOpenCalendarDayShown = { openCalendarDayState = null },
+                onOpenCalendarDayShown = { openCalendarDayState = null; openCalendarItemState = null },
+                openCalendarItem = openCalendarItemState,
                 talk = talkState,
                 onTalkShown = { talkState = false },
                 intentEpoch = intentEpochState,
@@ -206,6 +210,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_TASK = "open_task"
         /** With [EXTRA_OPEN_TAB] "calendar": Calendar opens on that day (start of day, millis). */
         const val EXTRA_CALENDAR_DAY = "open_calendar_day"
+        /** With it: the widget row to open there (its key), or CalendarWidget.ADD or ACCESS. */
+        const val EXTRA_CALENDAR_ITEM = "open_calendar_item"
         private const val EXTRA_NEW_TASK_KEEP = "new_task_keep"
         private const val EXTRA_NEW_TASK_PICKED = "new_task_picked"
         private const val EXTRA_NEW_TASK_DAY = "new_task_day"
