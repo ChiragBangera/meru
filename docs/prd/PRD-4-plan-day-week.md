@@ -1,6 +1,6 @@
 # PRD 4 · Plan my day and week
 
-**Approach and all six choices approved 22 Dec 2026 · [Phase A](PRD-4A-plan-a-day-design.md), a day, is built and checked. Phases B and C are still to design · Builds on [Voice](PRD-1-voice-brain.md), [One calendar](PRD-2-one-calendar.md) and [Feeds](PRD-3-calendar-feeds.md), all merged**
+**Approach and all six choices approved 22 Dec 2026 · [Phase A](PRD-4A-plan-a-day-design.md), a day, is built and checked. [Phase B](PRD-4B-plan-a-week-design.md), the week and its goals, is designed and waits for approval. Phase C is still to design · Builds on [Voice](PRD-1-voice-brain.md), [One calendar](PRD-2-one-calendar.md) and [Feeds](PRD-3-calendar-feeds.md), all merged**
 
 [Roadmap](ROADMAP.md) · [Coverage](TRACE.md)
 
@@ -160,3 +160,4 @@ All six were approved as picked on 22 Dec 2026.
   All tests ran once: 1,165 in the app, 2 failed, both in the tests themselves. One expected the old database version, and one met a database another test had closed. Both were fixed and passed. Lint has nothing new in the added files. Every drawing was compared on a throwaway emulator with made-up things, the main ones also in dark, large text and with a 24-hour clock, and a planned reminder rang on time there. That look found small things, all fixed and listed in the [design page](PRD-4A-plan-a-day-design.md#settled-while-building).
 
   The whole change was reviewed by its author only. Still open for a real phone: P11 in the [roadmap](ROADMAP.md).
+- 22 Dec 2026 — [Phase B](PRD-4B-plan-a-week-design.md) is designed and drawn: 26 screens, light and dark, with four choices for the owner. Designing it turned up five mistakes in phase A, found by reading the code. They get fixed first, each with a failing test. Nothing is approved or built.
