@@ -324,6 +324,13 @@ class VoiceEventsChangeTest {
         assertEquals(22 to "14:00", start("Client call"))
     }
 
+    @Test fun undoOfADeletedEventDoesntSayItIsBack() {
+        rig.event("Client call", 22, 14)
+        rig.change("move client call to 4", "event" to rig.ref("client call"), "start_time" to "16:00")
+        rig.book.rows.clear()
+        assertEquals("Client call was deleted, so there’s nothing to put back", rig.undo().card.line)
+    }
+
     @Test fun undoneIsItAgain() {
         rig.event("Client call", 22, 14)
         val e = rig.ref("client call")

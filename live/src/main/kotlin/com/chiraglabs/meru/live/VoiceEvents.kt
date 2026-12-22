@@ -406,7 +406,7 @@ class VoiceEvents(
             taps = emptyMap(); question = null
             val kept = mutableListOf<BookDraft>()
             var gone = 0
-            left.toList().asReversed().forEach { x -> when (x.undo()) { Back.DONE -> { gone++; left -= x }; Back.CHANGED -> { kept += x.draft; left -= x }; Back.NO_ANSWER -> Unit } }
+            left.toList().asReversed().forEach { x -> when (x.undo()) { Back.DONE, Back.GONE -> { gone++; left -= x }; Back.CHANGED -> { kept += x.draft; left -= x }; Back.NO_ANSWER -> Unit } }
             rest.toList().forEach { if (it().optBoolean("ok")) rest -= it }
             when {
                 left.isNotEmpty() && gone == 0 && kept.isEmpty() -> silent()
@@ -604,6 +604,7 @@ class VoiceEvents(
                     val line = "Undone. ${was.title} is back" + if (moved) " at ${if (was.allDay || !sameDay(was, edit)) line(was.begin, was.end, was.allDay) else words.clock(was.begin)}" else " to what it was"
                     JSONObject().put("ok", true).put("say", "$line.").put(EventCard.KEY, card(Kind.DONE, "DONE", line).json())
                 }
+                Back.GONE -> "${edit.title} was deleted, so there’s nothing to put back".let { line -> JSONObject().put("error", line).put(EventCard.KEY, card(Kind.FAIL, "NOT CHANGED", line).json()) }
                 Back.CHANGED -> "${edit.title} was changed since, so it stays as it is".let { line ->
                     JSONObject().put("error", line).put(EventCard.KEY, EventCard(Kind.FAIL, "NOT CHANGED", line, buttons = listOf(Button("Open ${edit.title}", Act.OPEN_EVENT, open(thing)))).json())
                 }

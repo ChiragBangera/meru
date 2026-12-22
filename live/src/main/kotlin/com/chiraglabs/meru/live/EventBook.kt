@@ -40,8 +40,8 @@ data class BookNow(
 /** What it becomes. A null [lead] leaves its reminders alone. */
 data class BookEdit(val title: String, val place: String, val begin: Long, val end: Long, val lead: Int? = null)
 
-/** What Undo found: done or already gone, changed by someone since, or no answer from the phone. */
-enum class Back { DONE, CHANGED, NO_ANSWER }
+/** What Undo found. GONE: someone deleted it. NO_ANSWER: it can be tried again. */
+enum class Back { DONE, GONE, CHANGED, NO_ANSWER }
 enum class BookWhy { ACCESS, CALENDAR, PHONE, UNCLEAR }
 
 /** What really happened, read back from the calendar. */

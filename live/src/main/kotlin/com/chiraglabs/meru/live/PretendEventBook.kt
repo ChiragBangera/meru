@@ -81,7 +81,7 @@ class PretendEventBook(private val zone: ZoneId, private val onChange: () -> Uni
 
     private fun undo(row: Row, saved: BookNow, back: () -> Unit): Back = when {
         deaf -> Back.NO_ANSWER
-        row !in rows -> Back.DONE
+        row !in rows -> Back.GONE
         now(row).copy(lead = 0) != saved.copy(lead = 0) -> Back.CHANGED
         else -> { back(); onChange(); Back.DONE }
     }
