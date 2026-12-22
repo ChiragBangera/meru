@@ -56,7 +56,7 @@ With 1, Gemini never decides whether something fits. It only turns your words in
 
 **When the day changes,** Meru shows what no longer fits and offers to plan the rest of the day again. It never moves things by itself.
 
-**A week** is the seven days from the one you start on, not always Monday to Sunday. Each day shows how full it is. A goal shows done, planned and still to place. Changing Thursday leaves the other days alone.
+**A week** is Monday to Sunday, as in Calendar (settled by the owner on 23 Dec 2026). Opened midweek, the days that are left get planned. Each day shows how full it is. A goal shows done, planned and still to place. Changing Thursday leaves the other days alone.
 
 **By voice:** “plan my evening”, “move the second one”, “why there?”, “skip the walk”, “set it”. It works on the same draft, on screen if Meru is open. A yes counts only for the plan as it was last shown or read out.
 
@@ -93,7 +93,7 @@ A 180-minute goal has 45 minutes done. Two planned 30-minute sessions cover 60 m
 
 **A · Plan a day in Meru.** Plan tomorrow grows into planning any day, today's remaining hours included. Work hours, free time, things without a time, the draft, Set and Undo, and “plan the rest again” when a meeting moves. Needs new screens. Changes Meru's database for planned times.
 
-**B · A week and its goals.** The seven days, how full each is, a weekly amount spread over the days left, moving things between days. New screens.
+**B · A week and its goals.** The days of the week, how full each is, a weekly amount spread over the days left, moving things between days. New screens.
 
 **C · By voice.** The same draft by talking, in Meru and in the separate app. Cards in the voice panel. Trims the voice text to make room, and updates the [privacy page](../PRIVACY.md).
 
@@ -103,7 +103,7 @@ Each phase is drawn, approved, built and merged on its own. Nothing goes to Play
 
 | ID | Priority | Status | Phase | Acceptance |
 |---|---|---|---|---|
-| PLN-R01 | P0 | Building | A, B | Plan a chosen day or seven days. Ask only for what changes the answer. No built-in personal hours. |
+| PLN-R01 | P0 | Building | A, B | Plan a chosen day or a week, Monday to Sunday. Ask only for what changes the answer. No built-in personal hours. |
 | PLN-R02 | P0 | Tested | A | Use every shown calendar for the whole range, on the phone. Say when one couldn't be read. “Busy” stays “Busy”. |
 | PLN-R03 | P0 | Tested | A | Free time comes from everything that takes up time, work hours and the breaks between. No suggestion ever breaks one of these. |
 | PLN-R04 | P0 | Building | A, B | Suggest tasks, habits and sessions toward a weekly amount, sized to what's left. Done, planned and still to place are separate. |
@@ -160,4 +160,4 @@ All six were approved as picked on 22 Dec 2026.
   All tests ran once: 1,165 in the app, 2 failed, both in the tests themselves. One expected the old database version, and one met a database another test had closed. Both were fixed and passed. Lint has nothing new in the added files. Every drawing was compared on a throwaway emulator with made-up things, the main ones also in dark, large text and with a 24-hour clock, and a planned reminder rang on time there. That look found small things, all fixed and listed in the [design page](PRD-4A-plan-a-day-design.md#settled-while-building).
 
   The whole change was reviewed by its author only. Still open for a real phone: P11 in the [roadmap](ROADMAP.md).
-- 22 Dec 2026 — [Phase B](PRD-4B-plan-a-week-design.md) is designed and drawn: 26 screens, light and dark, with four choices for the owner. Designing it turned up five mistakes in phase A, found by reading the code. They get fixed first, each with a failing test. Nothing is approved or built.
+- 22 Dec 2026 — [Phase B](PRD-4B-plan-a-week-design.md) is designed and drawn: 26 screens, light and dark, with choices for the owner. The owner then made it simpler: the plan is their week, Monday to Sunday, not seven days from today. Designing it turned up five mistakes in phase A, found by reading the code. They get fixed first, each with a failing test. Nothing is approved or built.

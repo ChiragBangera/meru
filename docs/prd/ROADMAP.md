@@ -15,7 +15,7 @@ maps every point made that day to the requirement that covers it.
 | [PRD-1](PRD-1-voice-brain.md) | Voice brain: structure and safety | Product | Checking, ready | none | Waits for the release after the whole roadmap | One small update (nothing visible changes) |
 | [PRD-2](PRD-2-one-calendar.md) | One calendar | Product | All three phases merged | PRD-1, for its voice part only | A check with a real Google account and the real Gemini | Three updates (phases A, B, C) |
 | [PRD-3](PRD-3-calendar-feeds.md) | Calendar feeds | Product | Built and checked with made-up calendars | PRD-2 | Look at it on your phone (P7 to P10) | Two updates (phases A, B) |
-| [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | [Phase A](PRD-4A-plan-a-day-design.md), a day, built and checked. [Phase B](PRD-4B-plan-a-week-design.md), the week and goals, designed | PRD-1, PRD-2 | Approve phase B's screens and four choices | Three updates (phases A, B, C) |
+| [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | [Phase A](PRD-4A-plan-a-day-design.md), a day, built and checked. [Phase B](PRD-4B-plan-a-week-design.md), the week and goals, designed | PRD-1, PRD-2 | Approve phase B's screens and three choices | Three updates (phases A, B, C) |
 | [PRD-5](PRD-5-notes.md) | Notes and other Google apps | Decision | Draft, needs your call | none | Your decision | Nothing to ship unless you choose to build notes |
 
 ## Order
@@ -190,4 +190,4 @@ Read the calendar decision first because it determines what the widget, feeds, L
 - 22 Dec 2026 — PRD 4 planning started. The draft was rewritten around what Meru can do now, in three phases: a day, a week with goals, then voice.
 - 22 Dec 2026 — You approved PRD 4's approach and its six choices. Phase A, planning a day, is designed and drawn. You approved its screens and three choices, and the build has started.
 - 22 Dec 2026 — PRD 4 phase A is built and checked with made-up things: plan the rest of today, tomorrow or any day, change the draft, set it in one step, undo it, and be told when a meeting lands on it. A task keeps its due date. Not on Play.
-- 22 Dec 2026 — PRD 4 phase B, the week and its goals, is designed and drawn. It waits for your approval, with four choices. Five mistakes in phase A were found on the way and are the first thing to fix. Not built.
+- 22 Dec 2026 — PRD 4 phase B, the week and its goals, is designed and drawn. You made it simpler: a plan is your week, Monday to Sunday. It waits for your approval, with three choices. Five mistakes in phase A were found on the way and are the first thing to fix. Not built.
