@@ -71,6 +71,6 @@
 
 ### Task 6: finish
 
-- [ ] All unit tests and lint once. The flow on a throwaway emulator with a stand-in for Gemini.
-- [ ] One fresh review of the branch, one round of fixes.
-- [ ] `PRIVACY.md`, `ARCHITECTURE.md`, PRD 4, ROADMAP, TRACE. Pull request, then main.
+- [x] All unit tests and lint once. The flow on a throwaway emulator with a stand-in for Gemini.
+- [x] One fresh review of the branch, one round of fixes.
+- [x] `PRIVACY.md`, `ARCHITECTURE.md`, PRD 4, ROADMAP, TRACE. Pull request, then main.

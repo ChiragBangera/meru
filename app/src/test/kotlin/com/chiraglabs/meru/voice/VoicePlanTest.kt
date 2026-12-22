@@ -740,4 +740,11 @@ class VoicePlanTest {
         assertTrue(voice.call(VoiceContract.UPDATE_HABIT, JSONObject().put("habit", "h$guitar").put("when", "19:00").put("how_often", "Mon, Wed, Fri"), listOf("Put guitar on Monday, Wednesday and Friday at 7 pm")).optBoolean("ok"))
         assertTrue(voice.call(VoiceContract.UPDATE_HABIT, JSONObject().put("habit", "h$guitar").put("when", "20:00"), listOf("Change guitar to 8 pm starting tomorrow")).optBoolean("ok"))
     }
+
+    @Test fun `two days are named as two`() = runBlocking<Unit> {
+        evening()
+        fun line(r: JSONObject) = EventCard.of(r)!!.line
+        assertEquals("A plan for tomorrow and Thursday", line(plan(args("suggest") { put("from", "2026-12-23"); put("to", "2026-12-24") }, "Plan tomorrow and Thursday")))
+        assertEquals("A plan for tomorrow to Friday", line(plan(args("suggest") { put("from", "2026-12-23"); put("to", "2026-12-25") }, "Plan tomorrow to Friday")))
+    }
 }

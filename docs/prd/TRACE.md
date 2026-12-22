@@ -168,5 +168,5 @@ On 23 Dec 2026 planning became an ability of Meru Live. This moved PLN-R01, PLN-
 | PLN-R05, PLN-R06, PLN-R07, PLN-R09, PLN-E09 | Tested | `VoicePlanTest`, `PlanTurnTest`: suggestion, change, a new yes, checking again before saving, Undo, by speech and by tap, through the same tools the model calls. |
 | PLN-R10, PLN-E14 | Tested | `VoicePlanTest`: with voice's calendar switch off nothing is read and nothing is said about it; no event name in any answer. `BrainTest` keeps the text sent each turn under its limit. |
 | PLN-E15 | Building | A plan is never written to Google: `SetPlanTest` saves in Meru only. That Meru says so and offers an event is part of P12 in the [roadmap](ROADMAP.md). |
-| PLN-R12 | Built | The voice card on an emulator with a stand-in for Gemini. The real Gemini is P12 in the [roadmap](ROADMAP.md). |
+| PLN-R12 | Built | The voice card on a throwaway emulator with a stand-in for Gemini, 23 Dec 2026: a day, a week, a change, yes and Undo. The real Gemini is P12 in the [roadmap](ROADMAP.md). |
 | PLN-E10 | Tested | `PlanClashTest`, `PlanDeskTest`: “Find another time” moves only what the meeting landed on. |

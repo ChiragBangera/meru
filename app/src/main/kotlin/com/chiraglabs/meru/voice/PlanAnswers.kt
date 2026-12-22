@@ -251,7 +251,7 @@ internal class PlanAnswers(private val is24: () -> Boolean) {
     private fun title(w: WeekDraft, today: LocalDate): String = when {
         w.days.size == 1 -> "A plan for ${day(w.dates[0], today)}"
         w.dates.last().dayOfWeek == DayOfWeek.SUNDAY && w.dates.first() == today -> "A plan for this week"
-        else -> "A plan for ${day(w.dates.first(), today)} to ${day(w.dates.last(), today)}"
+        else -> "A plan for ${day(w.dates.first(), today)} ${if (w.days.size == 2) "and" else "to"} ${day(w.dates.last(), today)}"
     }
 
     private fun rows(w: WeekDraft, today: LocalDate, most: Int): List<Line> = w.days.filter { it.placed.isNotEmpty() }.flatMap { d ->
