@@ -5,7 +5,9 @@ import com.chiraglabs.meru.calendar.Access
 import com.chiraglabs.meru.calendar.CalEvent
 import com.chiraglabs.meru.calendar.CalendarRead
 import com.chiraglabs.meru.calendar.CalendarSource
+import com.chiraglabs.meru.calendar.Choice
 import com.chiraglabs.meru.calendar.Chosen
+import com.chiraglabs.meru.calendar.Coverage
 import com.chiraglabs.meru.calendar.Sleep
 import com.chiraglabs.meru.data.clockRange
 import java.time.DayOfWeek
@@ -106,14 +108,42 @@ fun CalEvent.whenWords(today: LocalDate, is24: Boolean, zone: ZoneId): String {
     }
 }
 
-/** What Meru shows from a calendar in the chooser. Off, it shows nothing, so it says only what's in the way. */
-fun sourceWords(source: CalendarSource, on: Boolean, busyOnly: Boolean): String? = when {
-    !source.syncOn -> "Sync is off on this phone"
-    !on -> null
-    busyOnly || source.sharedAsBusy -> "Only “Busy”"
-    !source.canEdit -> "Can’t be changed here, only seen"
-    else -> "Titles shown"
+/**
+ * What Meru shows from a calendar in the chooser. [choice] is null for one that's off: it shows
+ * nothing, so it says only what's in the way, or that its [reminders] go with it.
+ */
+fun sourceWords(source: CalendarSource, choice: Choice?, reminders: Int = 0): String? {
+    if (choice == null) return when {
+        reminders > 0 -> if (reminders == 1) "Its reminder will stop" else "Its $reminders reminders will stop"
+        !source.syncOn -> "Sync is off"
+        source.followed -> "Follows a link"
+        else -> null
+    }
+    if (!source.syncOn) return "Sync is off, so nothing new arrives"
+    val shows = when {
+        choice.busyOnly || source.sharedAsBusy -> "Only “Busy”"
+        source.followed -> "Follows a link"
+        !source.canEdit -> "Can’t be changed here, only seen"
+        else -> "Titles shown"
+    }
+    return shows + when { !choice.takesUp -> " · leaves your time free"; source.followed -> " · takes up your time"; else -> "" }
 }
+
+/** Under a calendar that follows a link: how far its events go, and what nobody here can speed up. */
+fun coverageWords(coverage: Coverage?, today: LocalDate): String {
+    val google = "Google decides when to check the link for changes, and Meru can’t hurry it."
+    return when (coverage) {
+        null -> google
+        Coverage.Nothing -> "Nothing coming up. That’s normal between seasons, but a new season may use a new link."
+        // Meru looks a year ahead: events right up to there probably go on after it.
+        is Coverage.Until -> if (coverage.last >= today.plusDays(350)) "Events here go on for a year or more. $google"
+        else "Events here run until ${coverage.last.format(DateTimeFormatter.ofPattern("d MMMM", Locale.getDefault()))}. $google"
+    }
+}
+
+/** Under an account, when a calendar is missing. */
+fun hereWords(count: Int, phoneSyncs: Boolean): String =
+    (if (count == 1) "1 calendar here" else "$count calendars here") + if (phoneSyncs) "" else " · sync is off on this phone"
 
 /** The chooser's button. */
 fun showWords(count: Int, before: Int): String = when {

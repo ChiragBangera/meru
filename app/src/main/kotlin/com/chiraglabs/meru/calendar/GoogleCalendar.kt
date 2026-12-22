@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.debounce
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 /** NONE: no calendar chosen. OFF: some are, but Android's permission is off. */
@@ -32,6 +33,12 @@ enum class Sleep { PHONE, OFF, COMING, NOTHING }
 
 /** A shown calendar that isn't up to date. [takesUp]: its events count as busy, so free time can't be told. */
 data class Asleep(val key: String, val name: String, val state: Sleep, val takesUp: Boolean)
+
+/** How far ahead a calendar has events, within the next year. */
+sealed interface Coverage {
+    data class Until(val last: LocalDate) : Coverage
+    data object Nothing : Coverage
+}
 
 /**
  * What a stretch of days holds. [missing] names the chosen calendars that couldn't be read;
@@ -100,8 +107,16 @@ class GoogleCalendar(
         )
     }
 
+    /** Null when it can't be told: the calendar can't be read, or isn't up to date. Never asks for a name. */
+    fun coverage(source: CalendarSource): Coverage? {
+        if (!allowed() || !phoneSyncs() || !source.syncOn || source.key in choices.state.value.waiting) return null
+        val now = clock()
+        val ahead = events(source, onlyBusy = true, now, now + YEAR) ?: return null
+        return ahead.maxOfOrNull { it.lastDate(zone) }?.let(Coverage::Until) ?: Coverage.Nothing
+    }
+
     /** Android's own switch for the whole phone. The one for a single account isn't told to apps like Meru. */
-    private fun phoneSyncs() = runCatching { ContentResolver.getMasterSyncAutomatically() }.getOrDefault(true)
+    fun phoneSyncs() = runCatching { ContentResolver.getMasterSyncAutomatically() }.getOrDefault(true)
 
     /** Null while the calendar is being kept up to date, as far as the phone can tell. */
     private fun sleep(source: CalendarSource, phoneSyncs: Boolean): Sleep? {
@@ -197,6 +212,7 @@ class GoogleCalendar(
     private companion object {
         const val GOOGLE = "com.google"
         const val DAY = 86_400_000L
+        const val YEAR = 365 * DAY
         /** How long to wait for a calendar's first event before saying that nothing came. */
         const val WAIT = 120_000L
     }

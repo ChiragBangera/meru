@@ -322,4 +322,27 @@ class GoogleCalendarTest {
         choices.arrived(google.sources().single().key)
         assertTrue(asleep().isEmpty())
     }
+
+    @Test fun howFarACalendarGoesIsItsLastEventInTheNextYear() {
+        clock = millis("2026-12-22T09:00", zone); google = GoogleCalendar(app, choices, zone) { clock }
+        phone.calendar(1, "Football")
+        val football = google.sources().single()
+        assertEquals(Coverage.Nothing, google.coverage(football))
+        phone.event(9, 1, "Last season", millis("2026-05-20T15:00", zone), millis("2026-05-20T17:00", zone))
+        assertEquals(Coverage.Nothing, google.coverage(football))
+        phone.event(10, 1, "City v Spurs", millis("2026-12-26T20:00", zone), millis("2026-12-26T22:00", zone))
+        phone.event(11, 1, "Final", millis("2027-05-24T15:00", zone), millis("2027-05-24T17:00", zone))
+        phone.asked.clear()
+        assertEquals(Coverage.Until(LocalDate.parse("2027-05-24")), google.coverage(football))
+        assertFalse("no names are read for it", phone.asked.any { CalendarContract.Instances.TITLE in it.second })
+        phone.failing += 1
+        assertEquals(null, google.coverage(football))
+    }
+
+    @Test fun aCalendarThatIsntUpToDateSaysNothingAboutHowFarItGoes() {
+        phone.calendar(1, "Football", sync = false); choose("Football")
+        assertEquals(null, google.coverage(google.sources().single()))
+        phone.calendars.clear(); phone.calendar(1, "Football"); waiting("Football")
+        assertEquals(null, google.coverage(google.sources().single()))
+    }
 }
