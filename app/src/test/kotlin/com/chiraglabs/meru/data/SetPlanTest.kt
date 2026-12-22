@@ -122,4 +122,54 @@ class SetPlanTest {
         assertEquals(Undone(1, emptyList()), repo.undoPlan(set))
         row(t).let { assertEquals(listOf("Fix the gate and the fence", at(today.plusDays(4)), null, null), listOf(it.title, it.dueAt, it.plannedDay, it.durationMinutes)) }
     }
+
+    private suspend fun on(id: Long, date: LocalDate) = db.planDao().getPlanOverride(id, at(date), extra = false)
+    private val thursday = today.plusDays(2)
+
+    @Test fun `several days are stored together and undone together`() = runBlocking {
+        val t = task(); val h = habit()
+        val sets = repo.setPlans(listOf(DayPlan(today, listOf(PlanItem("t:$t", 1140, 30))), DayPlan(thursday, listOf(PlanItem("h:$h", 1200, 45)))), emptyList(), mapOf(t to 30), remind = true)
+        assertEquals(listOf(today to listOf("t:$t"), thursday to listOf("h:$h")), sets.map { s -> s.day to s.items.map { it.key } })
+        assertEquals(today.toEpochDay() to 1200, row(t).plannedDay to on(h, thursday)!!.minute)
+        assertEquals(Undone(2, emptyList()), repo.undoPlans(sets))
+        assertNull(row(t).plannedDay)
+        assertNull(on(h, thursday))
+    }
+
+    @Test fun `a habit that goes to another day leaves the old one, and undo brings it back`() = runBlocking {
+        val h = habit()
+        repo.setPlan(today, listOf(PlanItem("h:$h", 1140, 45)), emptyMap(), remind = true)
+        val sets = repo.setPlans(listOf(DayPlan(thursday, listOf(PlanItem("h:$h", 1200, 45)))), listOf(h to today), emptyMap(), remind = true)
+        assertNull(on(h, today))
+        assertEquals(1200, on(h, thursday)!!.minute)
+        assertEquals(Undone(1, emptyList()), repo.undoPlans(sets))
+        assertEquals(1140, on(h, today)!!.minute)
+        assertNull(on(h, thursday))
+    }
+
+    @Test fun `undo leaves the old day alone when the habit was moved again since`() = runBlocking {
+        val h = habit()
+        repo.setPlan(today, listOf(PlanItem("h:$h", 1140, 45)), emptyMap(), remind = true)
+        val sets = repo.setPlans(listOf(DayPlan(thursday, listOf(PlanItem("h:$h", 1200, 45)))), listOf(h to today), emptyMap(), remind = true)
+        repo.moveForDay(db.habitDao().getById(h)!!, at(thursday), 1300)
+        assertEquals(Undone(0, listOf(Stays("Guitar", false))), repo.undoPlans(sets))
+        assertNull(on(h, today))
+        assertEquals(1300, on(h, thursday)!!.minute)
+    }
+
+    @Test fun `a task can lose its time, and undo gives it back`() = runBlocking {
+        val t = task()
+        repo.setPlan(today, listOf(PlanItem("t:$t", 1140, 30)), emptyMap(), remind = true)
+        val sets = repo.setPlans(emptyList(), emptyList(), emptyMap(), remind = true, untimed = listOf(t))
+        assertNull(row(t).plannedDay)
+        assertEquals(Undone(1, emptyList()), repo.undoPlans(sets))
+        assertEquals(1140, row(t).plannedMinute)
+    }
+
+    @Test fun `when the second day can't be saved, neither is`() = runBlocking {
+        val t = task(); val h = habit()
+        db.openHelper.writableDatabase.execSQL("CREATE TRIGGER full BEFORE INSERT ON plan_overrides BEGIN SELECT RAISE(ABORT, 'full'); END")
+        assertTrue(runCatching { repo.setPlans(listOf(DayPlan(today, listOf(PlanItem("t:$t", 1140, 30))), DayPlan(thursday, listOf(PlanItem("h:$h", 1200, 45)))), emptyList(), emptyMap(), remind = true) }.isFailure)
+        assertNull(row(t).plannedDay)
+    }
 }
