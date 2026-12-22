@@ -113,6 +113,18 @@ class EventRemindersTest {
         assertEquals(Step.Drop, next(r, google.find(r), at("21:00")))
     }
 
+    @Test fun withSyncOffAMissingGameIsntCalledGone() {
+        // Android drops a calendar's events when its sync is turned off, and brings them back later.
+        remove(10)
+        phone.calendars.replaceAll { it + (Calendars.SYNC_EVENTS to 0) }
+        assertEquals(Found.Unread, found())
+        phone.calendars.replaceAll { it + (Calendars.SYNC_EVENTS to 1) }
+        google.choices.await(r.calendar, had = false, now = System.currentTimeMillis())
+        assertEquals("on its way", Found.Unread, found())
+        google.choices.arrived(r.calendar)
+        assertEquals(Found.Gone, found())
+    }
+
     @Test fun aCalendarShownAsBusyGivesNoNameAndIsntAskedForOne() {
         show(busyOnly = true)
         phone.asked.clear()

@@ -161,7 +161,9 @@ class GoogleCalendar(
             changed.firstOrNull()?.let { return if (it.cancelled) Found.Gone else it.at }
             (instances(r.set) ?: return Found.Unread).firstOrNull { it.id == r.event }?.let { return it.found() }
         }
-        return (instances(r.seen) ?: return Found.Unread).singleOrNull()?.found() ?: Found.Gone
+        (instances(r.seen) ?: return Found.Unread).singleOrNull()?.let { return it.found() }
+        // Android drops a calendar's events when its sync is turned off, and gets them again later.
+        return if (!source.syncOn || source.key in choices.state.value.waiting) Found.Unread else Found.Gone
     }
 
     private class EventRow(val at: Found.At, val repeats: Boolean, val cancelled: Boolean)

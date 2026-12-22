@@ -116,7 +116,8 @@ One rule, decided in one place.
 | Moved closer than the reminder | It rings at once |
 | Already started | It says when it started, once |
 | Gone, but the same calendar has exactly one event at that start | Google renumbered it. The reminder takes the new number |
-| Gone | At the time it would have rung: "An event you set this for isn't in Football any more" |
+| Gone | At the time it would have rung: "The event you set this for is gone" |
+| Gone while its calendar isn't syncing | Not called gone, because Android drops those events until sync is back. It rings without a name |
 | Can't be read | It still rings: "An event starts at 8 pm", without a name |
 | Calendar set to "Busy" | The same, without a name |
 

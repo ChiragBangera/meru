@@ -196,6 +196,8 @@ object HabitNotifier {
         val sub: String? = null,
         val content: PendingIntent? = null,
         val timeoutMs: Long? = null,
+        /** Someone else's words: hidden on a locked phone that hides private things, and never in a log. */
+        val personal: Boolean = false,
     )
 
     private fun unitOf(h: HabitEntity): String = (if (h.isAccumulating) h.unitLabel ?: h.unit else h.unit).trim()
@@ -478,9 +480,11 @@ object HabitNotifier {
             context, id, CalendarWidget.dayIntent(context, Schedule.startOfDayMillis(start)), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val d = load(context)
+        // Last week's may still be there for a weekly event: over it, this one would come without a sound.
+        NotificationManagerCompat.from(context).cancel(id)
         post(
             context, NotifKind.TASK_DUE, id,
-            Card(NotifWords.event(news, calendar, System.currentTimeMillis(), android.text.format.DateFormat.is24HourFormat(context), ZoneId.systemDefault()), emptyList(), content = open),
+            Card(NotifWords.event(news, calendar, System.currentTimeMillis(), android.text.format.DateFormat.is24HourFormat(context), ZoneId.systemDefault()), emptyList(), content = open, personal = true),
             silent = quietNow(context, d.moments, d.nowMinute),
         )
     }
@@ -738,7 +742,7 @@ object HabitNotifier {
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(if (card.personal) NotificationCompat.VISIBILITY_PRIVATE else NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(if (kind.importance >= android.app.NotificationManager.IMPORTANCE_HIGH) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setSilent(silent)
         card.sub?.let { b.setSubText(it) }
@@ -747,7 +751,7 @@ object HabitNotifier {
         card.timeoutMs?.let { b.setTimeoutAfter(it) }
         if (card.actions.any { it.first == "Undo" }) undoUntil[id] = System.currentTimeMillis() + (card.timeoutMs ?: UNDO_MS) else undoUntil.remove(id)
         for ((label, pi) in card.actions) b.addAction(0, label, pi)
-        if (com.chiraglabs.meru.BuildConfig.DEBUG) android.util.Log.d("MeruNotif", "post $id ${kind.name} '${card.words.title}' acts=${card.actions.map { it.first }}")
+        if (com.chiraglabs.meru.BuildConfig.DEBUG) android.util.Log.d("MeruNotif", "post $id ${kind.name} '${if (card.personal) "" else card.words.title}' acts=${card.actions.map { it.first }}")
         try {
             NotificationManagerCompat.from(context).notify(id, b.build())
         } catch (_: SecurityException) {

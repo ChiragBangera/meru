@@ -16,10 +16,13 @@ account if you have that turned on in Android settings.
 **Google Calendar in Meru:** off until you allow Android's calendar permission and choose which
 calendars to show. Meru then reads the events for the days on screen from your phone's own
 calendar and shows them beside your habits and tasks. It keeps no copy: events are never saved,
-backed up, logged or sent anywhere. Only which calendars you chose (their names and accounts)
-is remembered, on this phone. The Calendar widget shows events on your home screen, if you add it.
+backed up, logged or sent anywhere. Meru remembers, on this phone
+only, which calendars you chose (their names and accounts) and how each counts toward your time.
+If you ask Meru to remind you of an event you can see but not change, it also remembers which
+event, when it is and how long before, but not its name. None of this is in a backup. The Calendar widget shows events on your home screen, if you add it.
 Meru writes to your calendar only when you add, change, move or undo an event yourself, and
-Google then syncs it as usual. None of this lets voice see your events; that is a separate
+Google then syncs it as usual. It turns on a calendar's sync on this phone only when you tap
+Turn on sync. None of this lets voice see your events; that is a separate
 switch.
 Stop at any time in Settings → Google Calendar.
 
@@ -55,7 +58,7 @@ you ask Meru Live to look up. Tavily's terms: <https://www.tavily.com/terms>.
 - the conversation, which is kept in memory for the current session and not saved;
 - what a session saves. The widget and the notification show it for a few seconds, for example
   "Lunch checked off at 13:00". They never show what you said, and for events they only say
-  "Added to your calendar" or "Event changed", without a name.
+  "Added to your calendar", "Event changed" or "Reminder set", without a name.
 
 **Microphone:** used only during a session you start, from the app or its widget. A
 notification shows while a session runs, with a button to end it.
@@ -63,7 +66,8 @@ notification shows while a session runs, with a button to end it.
 **Google Calendar by voice:** off until you turn it on in Meru, in Settings → Talk to Meru. If
 you allowed it before voice could also change events, you are asked once more. Voice sees only
 the calendars you show in Meru, and a calendar shown as "Busy" stays "Busy". It can add events
-and change the name, time, place and reminder of one, and you can undo that. It never deletes
+and change the name, time, place and reminder of one, and you can undo that. For an event you can
+only see, it can set Meru's own reminder. It never deletes
 your events, changes repeating ones, or changes ones with guests. Turn it off with the same
 switch. The separate app never opens your calendar itself: it asks Meru, under Meru's switch.
 
