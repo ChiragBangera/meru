@@ -282,6 +282,16 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[keyDefaultLandingTab] = tab.route }
     }
 
+    private val keyRemindBefore = intPreferencesKey("remind_before")
+
+    /** The usual reminder for new things with a time, as a [com.chiraglabs.meru.data.Lead]. Null until the person has answered. */
+    val remindBefore: Flow<Int?> = context.dataStore.data
+        .map { it[keyRemindBefore] }
+
+    suspend fun setRemindBefore(lead: Int) {
+        context.dataStore.edit { it[keyRemindBefore] = lead }
+    }
+
     /** Reads the settings file into memory, so the first screen's reads answer at once. */
     suspend fun preload() {
         context.dataStore.data.first()

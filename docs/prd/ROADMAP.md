@@ -13,7 +13,7 @@ maps every point made that day to the requirement that covers it.
 | F-1 | Widgets stay light when Meru is set to Dark | Bug fix | Reported | none | Reproduce on the emulator, find the cause, fix with a test | Next small update |
 | F-2 | The 2×2 voice widget splits "1 pm" over two lines | Bug fix | Found | none | Fix alongside F-1 | Next small update |
 | [PRD-1](PRD-1-voice-brain.md) | Voice brain: structure and safety | Product | Checking, ready | none | Waits for the release after the whole roadmap | One small update (nothing visible changes) |
-| [PRD-2](PRD-2-one-calendar.md) | One calendar | Product | Phase A merged, phase B designed | PRD-1, for its voice part only | Your approval of phase B's screens. Phase A still needs a check with a real Google account | Three updates (phases A, B, C) |
+| [PRD-2](PRD-2-one-calendar.md) | One calendar | Product | Phase A merged, phase B building | PRD-1, for its voice part only | Phase A still needs a check with a real Google account | Three updates (phases A, B, C) |
 | [PRD-3](PRD-3-calendar-feeds.md) | Calendar feeds | Product | Draft | PRD-2 | Your approval | After PRD-2 |
 | [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | Draft | PRD-1, PRD-2 | Your approval | After PRD-3 |
 | [PRD-5](PRD-5-notes.md) | Notes and other Google apps | Decision | Draft, needs your call | none | Your decision | Nothing to ship unless you choose to build notes |
@@ -114,8 +114,6 @@ These are the project's standing rules, saved before today:
 
 | # | Question | My pick | Where |
 |---|---|---|---|
-| 1 | Reminders "cycle": one reminder picked by tapping through 30, 15, 10 and 5, or several reminders in a row? | One, picked by tapping through | PRD-2 Q1 |
-| 2 | When should voice ask about a reminder before: only the first time (the answer becomes the default), or for every new item? | First time only, so saves stay silent | PRD-2 Q2 |
 | 3 | The yes-check already fails every time on "no, don't add that". Fix it now, or only if an eval shows Gemini actually trying to add after a no? | Fix now: the fix is small | PRD-1 Q1 |
 | 4 | Feeds: hand them to Google Calendar to subscribe, or have Meru read them itself? | Hand them to Google | PRD-3 Q1 |
 | 5 | Planning: Meru works out the free time and Gemini only fills it, or Gemini proposes times freely? | Meru works out the free time | PRD-4 Q1 |
@@ -165,3 +163,4 @@ Read the calendar decision first because it determines what the widget, feeds, L
 - 22 Dec 2026 — PRD 2 phase A designed and approved by the owner, planned, and building on `claude/prd-2-one-calendar`. Phases B and C stay drafts.
 - 22 Dec 2026 — PRD 2 phase A built and checked with made-up calendars. What still needs a real Google account is in its log.
 - 22 Dec 2026 — PRD 2 phase A merged to main, not on Play. Phase B's screens are drawn and wait for your approval.
+- 22 Dec 2026 — You approved phase B's screens and all six choices. The build has started. F-1 and F-2 are part of it.

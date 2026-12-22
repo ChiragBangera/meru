@@ -1,6 +1,6 @@
 # PRD 2 · One calendar
 
-**Phase A checking · screens approved 22 Dec 2026 · Phases B and C are drafts**
+**Phase A merged · Phase B building, screens approved 22 Dec 2026 · Phase C is a draft**
 
 [Roadmap](ROADMAP.md) · [Coverage and evidence](TRACE.md) · [Voice](PRD-1-voice-brain.md) · [Feeds](PRD-3-calendar-feeds.md) · [Planning](PRD-4-plan-day-week.md)
 
@@ -76,13 +76,13 @@ P0 is required for the named phase. All rows are prospective. The final column i
 | CAL-R04 | A | P0 | Tested | Query the displayed interval including items already in progress. Expand real instances with an exclusive end. Identify each by source, event and occurrence. Do not collapse distinct items by title. |
 | CAL-R05 | A | P0 | Tested | Refresh as specified above. Distinguish empty, unavailable, partial and stale. On revocation clear protected views, widget data and pending operations. No event content in Room, backups or logs. |
 | CAL-R06 | A | P0 | Tested | Keep local view, Busy use, widget titles and Live access separate. Test existing grants, built-in and separate Live. Phase A cannot expand the current Live brief through a shared OS grant. |
-| CAL-R07 | B | P0 | Todo | Provide explicit Task and Google event choices. Start and end round-trip for timed items. Preserve untimed and legacy tasks. Only the Google option writes a provider event. |
-| CAL-R08 | B | P0 | Todo | Add timed and all-day events to the confirmed writable calendar. Show account identity before a shared write. Never silently fall back to another calendar or task. |
-| CAL-R09 | B | P0 | Todo | View and edit eligible single events regardless of creator. Preserve non-edited fields and duration on move. Show before and after. Recheck rights and conflicts. Offer calendar-app handoff for unsupported edits. |
-| CAL-R10 | B | P0 | Todo | Shared advance-reminder defaults and overrides work in both editors. Show actual alert time and owner. Honour declined alerts and preserve previous settings on unrelated edits. |
-| CAL-R11 | B | P0 | Todo | Re-read saved event and reminders. Identify partial results, reconcile uncertain outcomes before retry and avoid duplicates. No claim that a device save has reached Google. |
-| CAL-R12 | B | P0 | Todo | Widget shows selected schedule at each supported size, uses Meru Appearance and privacy choices, and routes day, time, item and plus as described. Verify F-1 separately. |
-| CAL-R13 | B | P0 | Todo | Local task notifications reschedule on move, cancel on completion or removal and respect notification permission. Google alerts belong to the event calendar. No shadow local task or duplicate alert. |
+| CAL-R07 | B | P0 | Building | Provide explicit Task and Google event choices. Start and end round-trip for timed items. Preserve untimed and legacy tasks. Only the Google option writes a provider event. |
+| CAL-R08 | B | P0 | Building | Add timed and all-day events to the confirmed writable calendar. Show account identity before a shared write. Never silently fall back to another calendar or task. |
+| CAL-R09 | B | P0 | Building | View and edit eligible single events regardless of creator. Preserve non-edited fields and duration on move. Show before and after. Recheck rights and conflicts. Offer calendar-app handoff for unsupported edits. |
+| CAL-R10 | B | P0 | Building | Shared advance-reminder defaults and overrides work in both editors. Show actual alert time and owner. Honour declined alerts and preserve previous settings on unrelated edits. |
+| CAL-R11 | B | P0 | Building | Re-read saved event and reminders. Identify partial results, reconcile uncertain outcomes before retry and avoid duplicates. No claim that a device save has reached Google. |
+| CAL-R12 | B | P0 | Building | Widget shows selected schedule at each supported size, uses Meru Appearance and privacy choices, and routes day, time, item and plus as described. Verify F-1 separately. |
+| CAL-R13 | B | P0 | Building | Local task notifications reschedule on move, cancel on completion or removal and respect notification permission. Google alerts belong to the event calendar. No shadow local task or duplicate alert. |
 | CAL-R14 | C | P0 | Todo | Live can find, disambiguate, add and edit eligible single events and edit local timed tasks using the same rules and shared reminder setting. Live can explain where something was saved. |
 | CAL-R15 | C | P0 | Todo | Require current user intent, allowed action, target, source and scope. Use current event data and a fresh write result. No tool execution based on event text, stale answers or model-supplied IDs alone. |
 | CAL-R16 | C | P0 | Todo | Retain safe last-action undo for eligible new events. Show affected items, handle conflicts and report per-item success for batches. Do not expose a general voice delete action by implication. |
@@ -150,12 +150,14 @@ A lookup returns a small set of scoped candidates with opaque references, times 
 
 Use an isolated test account. Capture expected and observed occurrence counts, before/after fields, alert rows and local task counts. Simulated provider tests cover failures. Only a device-to-Google round trip can prove the intended user journey. Do not include personal calendar data in evidence. Before each phase update [privacy disclosures](../PRIVACY.md) as needed and review [Play Data safety](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en) for calendar access, sharing, retention and optional voice use.
 
-## Open questions
+## Answered questions
 
-- **Q1 · Roadmap 1.** One lead chosen by cycling, or a sequence of alerts? Recommend one. Support existing multiple Google alerts without multiplying them.
-- **Q2 · Roadmap 2.** Ask once for a remembered default or ask on every new item? Recommend once with a visible per-item override. Confirm Off versus at-start wording on the canvas.
-- **Q3.** How much event editing belongs in phase B? Recommend personal single-event edits first, with a handoff for deletion, recurrence changes, invitations and organizer operations. Preserve narrowly scoped undo. Decide whether explicit delete needs a later approval.
-- **Q4.** When “add to my calendar” lacks a destination, ask once for a visible default or ask every time? Recommend a visible default for explicit event requests and a clarifying question when task versus event is unclear. Never inherit an unrelated session's destination.
+Answered by the owner on 22 Dec 2026, when phase B's screens were approved.
+
+- **Q1.** One reminder, stepped through: 30, 15, 10, 5, when it starts, none. Existing extra Google alerts stay as they are.
+- **Q2.** Asked once. The answer is used for new tasks and events with a time and is always shown before saving.
+- **Q3.** Meru changes the name, time, place and reminder of a single event. Deleting, repeats and events with guests open in Google Calendar. Undo after adding still removes the new event. Dragging an event asks first.
+- **Q4.** The calendar for new events is picked once, shows on every event before saving and changes with one tap. Meru never switches calendar on its own.
 
 ## Status log
 
@@ -164,3 +166,4 @@ Use an isolated test account. Capture expected and observed occurrence counts, b
 - 22 Dec 2026 — Phase A built and checked. Google events show in Day, Week, Month and Plan tomorrow, with all seven approved changes, calendar choosing, the problem notices and event details. All unit tests pass (app 804, live 234) and lint has no new errors. Checked once on an emulator with made-up Google calendars: light and dark, both clocks, large text, one calendar as Busy only, access turned off and on again, one and all calendars removed, and an event deleted while open. No event title was found in Meru's files or the log. Live has its own calendar switch; showing events here doesn't turn it on.
   Still open for phase A: a change made on a computer arriving through Google's sync, and an event page opening in Google Calendar, both of which need a real account (CAL-E07); a work profile and a permission refused for good (CAL-E01); travelling to another time zone (CAL-E05); very fast paging through a crowded month (CAL-E06).
 - 22 Dec 2026 — Phase A merged to main ([pull request 15](https://github.com/ChiragBangera/meru/pull/15)). It isn't on Play. Phase B's screens are drawn in light and dark and wait for the owner's approval: adding a task or a Google event, changing and moving events, reminders, what happens when a save goes wrong, and the Calendar widget. The recommended answers to Q1 to Q4 are drawn in. Nothing in phase B is built yet.
+- 22 Dec 2026 — The owner approved phase B's screens and all six choices. The [build plan](../superpowers/plans/2026-12-22-prd-2b-act-from-anywhere.md) is written and the build has started.
