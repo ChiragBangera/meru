@@ -1,6 +1,6 @@
 # PRD 3 · Calendar subscriptions and imports
 
-**Approach and choices approved 22 Dec 2026 · [Phase A](PRD-3A-followed-calendars-design.md) built and checked, not on Play · Builds on [One calendar](PRD-2-one-calendar.md), which is merged**
+**Approach and choices approved 22 Dec 2026 · [Phase A](PRD-3A-followed-calendars-design.md) built and checked, not on Play · [Phase B](PRD-3B-follow-a-calendar-design.md) drawn, waits for approval · Builds on [One calendar](PRD-2-one-calendar.md), which is merged**
 
 [Roadmap](ROADMAP.md) · [Coverage](TRACE.md) · [Planning](PRD-4-plan-day-week.md)
 
@@ -33,7 +33,7 @@ A useful result tells the person which source they are seeing, whether it can ch
 | Question | What was found |
 |---|---|
 | Can the Google Calendar app follow a link? | No. [Google says](https://support.google.com/calendar/answer/37100?hl=en&co=GENIE.Platform%3DAndroid) it takes a computer's web browser. |
-| Is there a link that opens Google's “add this calendar” question already filled in? | Yes, but Google [doesn't document it](https://til.simonwillison.net/ics/google-calendar-ics-subscribe-link). Whether it works in a phone's browser is **not known**. It needs one try with a real account. |
+| Is there a link that opens Google's “add this calendar” question already filled in? | Yes, but Google [doesn't document it](https://til.simonwillison.net/ics/google-calendar-ics-subscribe-link). The owner opened one on 22 Dec and added a public calendar with it. Whether that was in a phone's browser isn't known. |
 | How often does Google look for changes? | No official number was found, and Meru can't force it. Guides say anything from a few hours to about a day. |
 | Can Meru turn a calendar's sync on? | Yes. Android lists [that setting](https://developer.android.com/reference/android/provider/CalendarContract.Calendars) among those an app may change. Tried on an Android 16 emulator: the change is kept. Not tried with a real Google account yet. |
 | Can a phone import an .ics file? | Unclear. [Google's page](https://support.google.com/calendar/answer/37118?hl=en&co=GENIE.Platform%3DAndroid) still says to use a computer. [A report from October 2025](https://jetstream.blog/en/android-google-calendar-icalendar-import/) says the app gained it. |
@@ -165,3 +165,4 @@ What the statuses mean here: phase A covers R01, R02, R06, R07, R09, the reminde
 - 22 Dec 2026 — The owner approved phase A's screens and all four choices, and later two changes that Android's limits forced: the "sync is off" notice covers only the whole phone, and "Open Google Calendar" replaces both "ask Google" buttons.
 - 22 Dec 2026 — Phase A built and checked. Meru says when a shown calendar isn't syncing and turns it on with one tap, a followed calendar leaves your time free until you say otherwise, "A calendar is missing?" helps look for one, and an event you can only see can have Meru's own reminder, set by tap or voice. All tests ran once: app 971 passed. Live 378 ran and 2 failed, both on the length and wording of the voice instructions. The text was shortened, the recorded wording was updated for the new reminder, and the affected tests then passed. Lint has no new errors. Looked at once on an emulator with made-up calendars, in light, dark and large text: sync turned on and kept, a reminder that rang on time, one that followed a moved event, one whose event started early and one whose event was deleted. Voice was checked with a pretend Gemini.
 - 22 Dec 2026 — The emulator check found four problems, all fixed: a tap on any notification or widget opened Today if Android had closed Meru in the background (an older bug), event details broke words in large text, the reminder button wasn't full width there, and voice called an empty calendar out of sync. Still open for a real phone: P7 and P8 in the [roadmap](ROADMAP.md).
+- 22 Dec 2026 — The owner added a public calendar through Google's ready-made link, then asked what was in it. Phase B's [design](PRD-3B-follow-a-calendar-design.md) is written and its screens are drawn: any calendar, a look inside a link before adding it, and four choices. The owner asked that nothing be built for one topic, so no site, topic or publisher is named in the code or the voice instructions. Waits for approval. Nothing is built.
