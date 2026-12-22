@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- "Clear N done", under the ticked items: they stay struck through until this is tapped. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-    <TextView android:id="@+id/w_clear" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minHeight="44dp" android:gravity="center_vertical" android:textSize="12sp" android:textColor="#FF1A1814" android:maxLines="1" android:includeFontPadding="false" android:fontFamily="sans-serif-medium" />
+    <TextView android:id="@+id/w_clear" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minHeight="44dp" android:gravity="center_vertical" android:textSize="12sp" android:textColor="@color/widget_ink" android:maxLines="1" android:includeFontPadding="false" android:fontFamily="sans-serif-medium" />
 </LinearLayout>

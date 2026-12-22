@@ -20,7 +20,10 @@ data class CalendarSource(
     val syncOn: Boolean,
     /** The owner shares only when they're busy, so there are no titles to show. */
     val sharedAsBusy: Boolean = false,
-)
+) {
+    /** The calendar's own address. */
+    val owner get() = key.substringAfter('\n')
+}
 
 /** One time an event happens. Held only while it's on screen: Meru never stores it. */
 data class CalEvent(

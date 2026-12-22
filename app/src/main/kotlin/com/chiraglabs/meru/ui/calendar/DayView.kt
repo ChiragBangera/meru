@@ -64,7 +64,7 @@ private val GUTTER = 16.dp
 /**
  * Day (board Day): the week, the three buttons, All day and the timeline. The whole
  * day is drawn to scale, every hour the same height, so any empty time can be
- * tapped to add there; hold a planned habit to drag it.
+ * tapped to add there; hold a planned habit, an open task or an event of your own to drag it.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -143,7 +143,7 @@ fun DayView(
         val dragging = ui.blocks.firstOrNull { it.key == dragKey }
         val askingHere = asking?.takeIf { it.day == ui.day }
         val moved = dragging?.let { it to dragMinute } ?: askingHere?.let { it.block to it.minute }
-        val addingHere = adding?.takeIf { it.day == ui.day }
+        val addingHere = adding?.takeIf { it.day == ui.day && !it.allDay }
         Box(
             Modifier
                 .fillMaxWidth()
@@ -320,7 +320,7 @@ fun DayView(
         Spacer(Modifier.height(if (adding != null) 460.dp else 96.dp))
     }
     if (dragKey != null && ui.blocks.any { it.key == dragKey }) {
-        DragHint(dragMinute, is24, Modifier.align(Alignment.BottomCenter))
+        DragHint(dragMinute, is24, Modifier.align(Alignment.BottomCenter), habit = ui.blocks.any { it.key == dragKey && it.habit != null })
     }
     }
 }

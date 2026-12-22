@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- "Meru · Today", small: what's now or next alone, or the day's count once nothing is due. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent">
-    <ImageView android:id="@+id/w_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/widget_bg" android:importantForAccessibility="no" />
+    <ImageView android:id="@+id/w_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/widget_bg" android:tint="@color/widget_card" android:importantForAccessibility="no" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="16dp">
         <LinearLayout android:id="@+id/w_now_words" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
-            <TextView android:id="@+id/w_now_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="10sp" android:textColor="#FF1A1814" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFamily="monospace" />
-            <TextView android:id="@+id/w_now_name" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="18sp" android:textColor="#FF1A1814" android:maxLines="2" android:ellipsize="end" android:includeFontPadding="false" android:textStyle="bold" android:layout_marginTop="4dp" android:text="@string/app_name" />
-            <TextView android:id="@+id/w_now_sub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="#FF1A1814" android:maxLines="2" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginTop="2dp" />
+            <TextView android:id="@+id/w_now_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="10sp" android:textColor="@color/widget_ink" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFamily="monospace" />
+            <TextView android:id="@+id/w_now_name" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="18sp" android:textColor="@color/widget_ink" android:maxLines="2" android:ellipsize="end" android:includeFontPadding="false" android:textStyle="bold" android:layout_marginTop="4dp" android:text="@string/app_name" />
+            <TextView android:id="@+id/w_now_sub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/widget_ink" android:maxLines="2" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginTop="2dp" />
         </LinearLayout>
         <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
-        <TextView android:id="@+id/w_stamp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="11sp" android:textColor="#FF1A1814" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFamily="monospace" />
+        <TextView android:id="@+id/w_stamp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="11sp" android:textColor="@color/widget_ink" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:fontFamily="monospace" />
         <LinearLayout android:id="@+id/w_mala" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:baselineAligned="false" android:gravity="center_vertical" android:visibility="gone">
             <ImageView android:id="@+id/w_d0" android:layout_width="8dp" android:layout_height="8dp" android:layout_marginStart="0dp" android:visibility="gone" android:importantForAccessibility="no" />
             <ImageView android:id="@+id/w_d1" android:layout_width="8dp" android:layout_height="8dp" android:layout_marginStart="4dp" android:visibility="gone" android:importantForAccessibility="no" />
@@ -28,7 +28,7 @@
         </LinearLayout>
         <RelativeLayout android:id="@+id/w_go" android:layout_width="match_parent" android:layout_height="wrap_content" android:foreground="@drawable/widget_touch_pill" android:layout_marginTop="8dp" android:visibility="gone">
             <ImageView android:id="@+id/w_go_bg" android:layout_width="0dp" android:layout_height="0dp" android:layout_alignStart="@+id/w_go_text" android:layout_alignEnd="@+id/w_go_text" android:layout_alignTop="@+id/w_go_text" android:layout_alignBottom="@+id/w_go_text" android:scaleType="fitXY" android:src="@drawable/widget_pill" android:importantForAccessibility="no" />
-            <TextView android:id="@+id/w_go_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="10dp" android:paddingBottom="10dp" android:textSize="13sp" android:textStyle="bold" android:textColor="#FF1A1814" android:maxLines="1" android:includeFontPadding="false" />
+            <TextView android:id="@+id/w_go_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="10dp" android:paddingBottom="10dp" android:textSize="13sp" android:textStyle="bold" android:textColor="@color/widget_ink" android:maxLines="1" android:includeFontPadding="false" />
         </RelativeLayout>
     </LinearLayout>
 </FrameLayout>

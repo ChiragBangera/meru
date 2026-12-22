@@ -20,6 +20,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -29,6 +33,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chiraglabs.meru.calendar.CalEvent
+import com.chiraglabs.meru.calendar.CalendarEditor
+import com.chiraglabs.meru.calendar.EventNow
+import com.chiraglabs.meru.calendar.Hold
 import com.chiraglabs.meru.calendar.GoogleCalendar
 import com.chiraglabs.meru.ui.components.AppPanel
 import com.chiraglabs.meru.ui.components.MeruSheet
@@ -39,14 +46,25 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** A Google event, only to look at. [onGone] runs if it's deleted or moved while this is open. */
+/**
+ * A Google event: what it is, and Edit when Meru may change it, or why Google Calendar is the
+ * place to. Without [onEdit] it is only to look at. [onGone] runs if it's deleted or moved while this is open.
+ */
 @Composable
-fun EventSheet(event: CalEvent, overlaps: List<Pair<String, String>>, today: LocalDate, is24: Boolean, google: GoogleCalendar, onGone: () -> Unit, onNoApp: () -> Unit, onDismiss: () -> Unit) {
+fun EventSheet(
+    event: CalEvent, overlaps: List<Pair<String, String>>, today: LocalDate, is24: Boolean, google: GoogleCalendar, editor: CalendarEditor,
+    onEdit: ((EventNow) -> Unit)?, onGone: () -> Unit, onNoApp: () -> Unit, onDismiss: () -> Unit,
+) {
     val context = LocalContext.current
     val zone = ZoneId.systemDefault()
+    var now by remember(event.key) { mutableStateOf<EventNow?>(null) }
     LaunchedEffect(event.key) {
-        google.changes.onStart { emit(Unit) }.collect { if (!withContext(Dispatchers.IO) { google.stillThere(event) }) onGone() }
+        google.changes.onStart { emit(Unit) }.collect {
+            val (there, read) = withContext(Dispatchers.IO) { google.stillThere(event) to editor.open(event) }
+            if (there && read != null) now = read else onGone()
+        }
     }
+    val openIt = { if (context.openInCalendar(event)) onDismiss() else onNoApp() }
     MeruSheet(onDismissRequest = onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
             Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -61,11 +79,19 @@ fun EventSheet(event: CalEvent, overlaps: List<Pair<String, String>>, today: Loc
             AppPanel(Modifier.padding(horizontal = 4.dp)) {
                 Detail("When", listOf(event.whenWords(today, is24, zone) to repeatWords(event.rule, event.firstDate(zone)).orEmpty()), first = true)
                 if (event.place.isNotBlank()) Detail("Where", listOf(event.place to ""))
+                now?.alerts?.takeIf { it.isNotEmpty() }?.let { Detail("Reminder", it.map { a -> alertWords(a, event.begin, event.allDay, is24, zone) }) }
                 if (overlaps.isNotEmpty()) Detail("Overlaps", overlaps)
                 Detail("Calendar", listOf(event.source.name to event.source.account.takeIf { it != event.source.name }.orEmpty()))
             }
-            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp)) {
-                PrimaryButton("Open in Google Calendar", { if (context.openInCalendar(event)) onDismiss() else onNoApp() }, icon = Icons.AutoMirrored.Rounded.OpenInNew)
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                val read = now
+                read?.let { holdWords(it.hold, it.guests) }?.let { Note(it.first, it.second) }
+                Spacer(Modifier.height(16.dp))
+                if (read?.hold == Hold.NONE && onEdit != null) {
+                    PrimaryButton("Edit", { onEdit(read) })
+                    Spacer(Modifier.height(8.dp))
+                    LineButton("Open in Google Calendar", Icons.AutoMirrored.Rounded.OpenInNew, openIt)
+                } else PrimaryButton("Open in Google Calendar", openIt, icon = Icons.AutoMirrored.Rounded.OpenInNew)
                 Spacer(Modifier.height(8.dp))
                 QuietButton("Close", onDismiss)
             }

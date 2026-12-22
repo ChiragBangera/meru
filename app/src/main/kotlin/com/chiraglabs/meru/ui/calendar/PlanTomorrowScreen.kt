@@ -490,7 +490,8 @@ fun PlanTomorrowScreen(
 
     event?.let { e ->
         EventSheet(
-            e, overlapWords(e, already.blocks, is24), CalendarModel.localDate(today), is24, google,
+            e, overlapWords(e, already.blocks, is24), CalendarModel.localDate(today), is24, google, app.calendarEditor,
+            onEdit = null,
             onGone = {
                 event = null
                 scope.launch { snackbar.showNote("That event isn’t on your calendar any more.") }

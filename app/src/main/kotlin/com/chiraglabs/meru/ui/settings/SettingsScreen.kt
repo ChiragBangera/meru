@@ -157,6 +157,9 @@ fun SettingsScreen(
     val backup by remember { BackupPrefs(context).state }.collectAsStateWithLifecycle(initialValue = BackupState())
     var pickEvening by remember { mutableStateOf(false) }
     var pickLanding by remember { mutableStateOf(false) }
+    var pickTarget by remember { mutableStateOf(false) }
+    var pickReminder by remember { mutableStateOf(false) }
+    val usualReminder = com.chiraglabs.meru.ui.calendar.rememberUsualReminder()
 
     val ink = MaterialTheme.colorScheme.onSurface
     val ink2 = MaterialTheme.colorScheme.onSurfaceVariant
@@ -256,14 +259,30 @@ fun SettingsScreen(
         val google = remember { (context.applicationContext as com.chiraglabs.meru.MeruApp).googleCalendar }
         val chosen by google.choices.state.collectAsStateWithLifecycle()
         val connect = com.chiraglabs.meru.ui.calendar.rememberCalendarConnect(google, changed = true)
+        // Android's own switch can be off while calendars are still picked here.
+        val access = context.checkSelfPermission(android.Manifest.permission.READ_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED
         SectionLabel("Calendar")
         AppPanel {
             AppRow(
                 title = "Google Calendar",
-                value = if (chosen.calendars.isEmpty()) "Off" else "${chosen.calendars.size} shown",
+                value = if (chosen.calendars.isEmpty() || !access) "Off" else "${chosen.calendars.size} shown",
                 divider = false,
                 chevron = true,
                 onClick = connect,
+            )
+            if (chosen.calendars.isNotEmpty()) {
+                AppRow(
+                    title = "New events go to",
+                    value = chosen.calendars.firstOrNull { it.key == chosen.target }?.name ?: "Not picked yet",
+                    chevron = true,
+                    onClick = { pickTarget = true },
+                )
+            }
+            AppRow(
+                title = "Remind me",
+                value = usualReminder?.let(com.chiraglabs.meru.data.Lead::words) ?: "Not picked yet",
+                chevron = true,
+                onClick = { pickReminder = true },
             )
         }
 
@@ -427,6 +446,15 @@ fun SettingsScreen(
         }
     }
 
+    val app = context.applicationContext as com.chiraglabs.meru.MeruApp
+    if (pickReminder) {
+        com.chiraglabs.meru.ui.calendar.UsualReminderSheet(
+            usualReminder,
+            onPick = { lead -> pickReminder = false; scope.launch { app.settings.setRemindBefore(lead) } },
+            onDismiss = { pickReminder = false },
+        )
+    }
+    if (pickTarget) com.chiraglabs.meru.ui.calendar.NewEventsSheet(app.calendarEditor, app.googleCalendar, onDismiss = { pickTarget = false })
     if (pickLanding) {
         val tabs = LandingTab.entries.filter { it.route in AppTabs.routes }
         ChoiceSheet(

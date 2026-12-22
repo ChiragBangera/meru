@@ -46,8 +46,25 @@ class CalendarEventsTest {
         assertEquals(BlockLook.EVENT, block.look)
         assertEquals(14 * 60 to 14 * 60 + 45, block.from to block.to)
         assertEquals("2–2:45 pm · Work", block.meta)
-        assertFalse(block.movable)
         assertEquals("1 EVENT", ui.kicker)
+    }
+
+    @Test fun onlyWhatMeruCanChangeIsDragged() {
+        val call = event(1, "Client call", "2026-12-22T14:00", "2026-12-22T14:45")
+        fun movable(e: CalEvent) = dayUi(google(e)).blocks.single().movable
+        assertTrue(movable(call))
+        assertFalse("see only", movable(call.copy(source = work.copy(canEdit = false))))
+        assertFalse("only Busy", movable(call.copy(busyOnly = true)))
+        assertFalse("repeats", movable(call.copy(rule = "FREQ=DAILY")))
+        assertFalse("over midnight", movable(event(1, "Night train", "2026-12-22T22:00", "2026-12-23T06:00")))
+    }
+
+    @Test fun anOpenTaskWithATimeIsDragged() {
+        val task = TaskEntity(id = 1, title = "Send invoice", dueAt = at("2026-12-22T14:30"))
+        fun movable(t: TaskEntity, on: String = "2026-12-22") = dayUi(google(), on, listOf(t)).blocks.single().movable
+        assertTrue(movable(task))
+        assertFalse(movable(task.copy(done = true)))
+        assertFalse("a repeat's later day is only a preview", movable(task.copy(recurrence = "FREQ=DAILY"), "2026-12-23"))
     }
 
     @Test fun anOvernightEventShowsOnBothDaysCutAtMidnight() {

@@ -26,7 +26,10 @@ fun lengthWords(minutes: Int): String {
 }
 
 /** "2–2:45 pm", with its real start and end even on the second day of a night. */
-fun CalEvent.timeWords(is24: Boolean, zone: ZoneId): String {
+fun CalEvent.timeWords(is24: Boolean, zone: ZoneId): String = rangeWords(begin, end, is24, zone)
+
+/** "2–2:45 pm" between two moments. */
+fun rangeWords(begin: Long, end: Long, is24: Boolean, zone: ZoneId): String {
     val from = CalendarModel.minuteOf(begin, begin, zone)
     val to = CalendarModel.minuteOf(end, end, zone)
     return if (end <= begin) com.chiraglabs.meru.data.clockWords(from, is24) else clockRange(from, to, is24)
@@ -77,7 +80,7 @@ fun nextWords(ui: CalendarDayUi, is24: Boolean): String {
 }
 
 /** "Today", "Tomorrow" or "Thu 24 Dec". */
-private fun dayWords(date: LocalDate, today: LocalDate): String = when (date) {
+internal fun dayWords(date: LocalDate, today: LocalDate): String = when (date) {
     today -> "Today"
     today.plusDays(1) -> "Tomorrow"
     else -> date.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
@@ -118,12 +121,21 @@ fun showWords(count: Int, before: Int): String = when {
 
 fun missingWords(names: List<String>): String = (if (names.size > 2) "${names.size} calendars" else names.joinToString(" and ")) + " couldn’t be read"
 
-/** What else is on while [event] is: its name and start, and what it is. */
-fun overlapWords(event: CalEvent, blocks: List<DayBlock>, is24: Boolean): List<Pair<String, String>> {
+/** What else is on while [event] is. */
+fun overlapping(event: CalEvent, blocks: List<DayBlock>): List<DayBlock> {
     val me = blocks.firstOrNull { it.event?.key == event.key } ?: return emptyList()
-    return blocks.filter { it.key != me.key && it.from < me.to && it.to > me.from }.map { b ->
-        "${b.title}, ${com.chiraglabs.meru.data.clockWords(b.from, is24)}" to when { b.event != null -> b.event.source.name; b.task != null || b.look in taskLooks -> "A task in Meru"; else -> "A habit in Meru" }
-    }
+    return blocks.filter { it.key != me.key && it.from < me.to && it.to > me.from }
+}
+
+private fun DayBlock.kindWords() = when { event != null -> event.source.name; task != null || look in taskLooks -> "A task in Meru"; else -> "A habit in Meru" }
+
+/** Each thing that's on at the same time: its name and start, and what it is. */
+fun overlapWords(event: CalEvent, blocks: List<DayBlock>, is24: Boolean): List<Pair<String, String>> =
+    overlapping(event, blocks).map { "${it.title}, ${com.chiraglabs.meru.data.clockWords(it.from, is24)}" to it.kindWords() }
+
+/** "Overlaps Busy, 4–5 pm" and whose it is, before saving. Null when nothing is in the way. */
+fun overlapNote(others: List<DayBlock>, is24: Boolean): Pair<String, String>? = others.firstOrNull()?.let { first ->
+    "Overlaps ${first.title}, ${clockRange(first.from, first.to, is24)}" + (if (others.size > 1) ", and ${others.size - 1} more" else "") to first.kindWords()
 }
 
 private val taskLooks = setOf(BlockLook.TASK, BlockLook.TASK_DONE, BlockLook.OVERDUE)

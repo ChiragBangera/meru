@@ -38,6 +38,11 @@ class WidgetLayoutTest {
         }
     }
 
+    @Test fun aTimeIsNeverSplitOverTwoLines() {
+        val hint = draw(R.layout.widget_square, WidgetLook.Saved, "Lunch checked off at 1 pm").text(R.id.hint)
+        assertEquals("Lunch checked off at 1\u00A0pm", hint)
+    }
+
     @Test fun atRestItOnlyInvitesYouToTalk() {
         for (size in withWords) {
             val widget = draw(size, WidgetLook.Idle)

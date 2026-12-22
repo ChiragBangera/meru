@@ -1,6 +1,6 @@
 # PRD 2 · One calendar
 
-**Phase A checking · screens approved 22 Dec 2026 · Phases B and C are drafts**
+**Phase A merged · Phase B built and checked with made-up calendars · Phase C is a draft**
 
 [Roadmap](ROADMAP.md) · [Coverage and evidence](TRACE.md) · [Voice](PRD-1-voice-brain.md) · [Feeds](PRD-3-calendar-feeds.md) · [Planning](PRD-4-plan-day-week.md)
 
@@ -76,13 +76,13 @@ P0 is required for the named phase. All rows are prospective. The final column i
 | CAL-R04 | A | P0 | Tested | Query the displayed interval including items already in progress. Expand real instances with an exclusive end. Identify each by source, event and occurrence. Do not collapse distinct items by title. |
 | CAL-R05 | A | P0 | Tested | Refresh as specified above. Distinguish empty, unavailable, partial and stale. On revocation clear protected views, widget data and pending operations. No event content in Room, backups or logs. |
 | CAL-R06 | A | P0 | Tested | Keep local view, Busy use, widget titles and Live access separate. Test existing grants, built-in and separate Live. Phase A cannot expand the current Live brief through a shared OS grant. |
-| CAL-R07 | B | P0 | Todo | Provide explicit Task and Google event choices. Start and end round-trip for timed items. Preserve untimed and legacy tasks. Only the Google option writes a provider event. |
-| CAL-R08 | B | P0 | Todo | Add timed and all-day events to the confirmed writable calendar. Show account identity before a shared write. Never silently fall back to another calendar or task. |
-| CAL-R09 | B | P0 | Todo | View and edit eligible single events regardless of creator. Preserve non-edited fields and duration on move. Show before and after. Recheck rights and conflicts. Offer calendar-app handoff for unsupported edits. |
-| CAL-R10 | B | P0 | Todo | Shared advance-reminder defaults and overrides work in both editors. Show actual alert time and owner. Honour declined alerts and preserve previous settings on unrelated edits. |
-| CAL-R11 | B | P0 | Todo | Re-read saved event and reminders. Identify partial results, reconcile uncertain outcomes before retry and avoid duplicates. No claim that a device save has reached Google. |
-| CAL-R12 | B | P0 | Todo | Widget shows selected schedule at each supported size, uses Meru Appearance and privacy choices, and routes day, time, item and plus as described. Verify F-1 separately. |
-| CAL-R13 | B | P0 | Todo | Local task notifications reschedule on move, cancel on completion or removal and respect notification permission. Google alerts belong to the event calendar. No shadow local task or duplicate alert. |
+| CAL-R07 | B | P0 | Built | Provide explicit Task and Google event choices. Start and end round-trip for timed items. Preserve untimed and legacy tasks. Only the Google option writes a provider event. |
+| CAL-R08 | B | P0 | Built | Add timed and all-day events to the confirmed writable calendar. Show account identity before a shared write. Never silently fall back to another calendar or task. |
+| CAL-R09 | B | P0 | Built | View and edit eligible single events regardless of creator. Preserve non-edited fields and duration on move. Show before and after. Recheck rights and conflicts. Offer calendar-app handoff for unsupported edits. |
+| CAL-R10 | B | P0 | Built | Shared advance-reminder defaults and overrides work in both editors. Show actual alert time and owner. Honour declined alerts and preserve previous settings on unrelated edits. |
+| CAL-R11 | B | P0 | Built | Re-read saved event and reminders. Identify partial results, reconcile uncertain outcomes before retry and avoid duplicates. No claim that a device save has reached Google. |
+| CAL-R12 | B | P0 | Built | Widget shows selected schedule at each supported size, uses Meru Appearance and privacy choices, and routes day, time, item and plus as described. Verify F-1 separately. |
+| CAL-R13 | B | P0 | Built | Local task notifications reschedule on move, cancel on completion or removal and respect notification permission. Google alerts belong to the event calendar. No shadow local task or duplicate alert. |
 | CAL-R14 | C | P0 | Todo | Live can find, disambiguate, add and edit eligible single events and edit local timed tasks using the same rules and shared reminder setting. Live can explain where something was saved. |
 | CAL-R15 | C | P0 | Todo | Require current user intent, allowed action, target, source and scope. Use current event data and a fresh write result. No tool execution based on event text, stale answers or model-supplied IDs alone. |
 | CAL-R16 | C | P0 | Todo | Retain safe last-action undo for eligible new events. Show affected items, handle conflicts and report per-item success for batches. Do not expose a general voice delete action by implication. |
@@ -127,15 +127,15 @@ A lookup returns a small set of scoped candidates with opaque references, times 
 | CAL-E06 | A | Built | Dense month, rapid paging and slow old responses. No result from the wrong range. Overlaps stay selectable. A truncated response shows partial coverage. |
 | CAL-E07 | A | Built | Laptop moves or deletes an event. After Android receives the change, Meru refreshes on return and widget refresh. Offline, show only what the device can establish. |
 | CAL-E08 | A | Tested | Enable app display then start either Live host with title sharing off. No unapproved title in instructions, lookup, tool output, log or widget. Verify upgrades with an old grant. |
-| CAL-E09 | B | Todo | Edit a personal event created elsewhere and one created by Meru. Both persist after reopening. A guest, subscribed event or organizer restriction results in a clear handoff. |
-| CAL-E10 | B | Todo | Recurring instance or entire series, advanced conference or attendee change. Preserve existing yearly creation behaviour where supported. Unsupported changes never rewrite a series or send unexpected invites. |
-| CAL-E11 | B | Todo | Another device changes the item while the editor is open. Show current values and request review. Deletion or lost rights cancels the write. No recreation. |
-| CAL-E12 | B | Todo | Event insert succeeds and reminder insert fails or times out. Reopen the same event, report the missing alert and recover without inserting a second event. |
-| CAL-E13 | B | Todo | Double tap, process death, lost response or interrupted batch. Inspect existing state before retry. An uncertain outcome remains explicitly unresolved. |
-| CAL-E14 | B | Todo | Exercise every preset, off, at-start, custom, existing multiple alerts, too-late lead, midnight crossing, muted notifications and all-day. Verify exact stored times, owner and absence of duplicate alarms. |
-| CAL-E15 | B | Todo | Complete, reopen or reschedule a timed task across reboot, clock change and zone change. No stale alarm, no Google copy and no loss of history. |
-| CAL-E16 | B | Todo | Two widget instances, cold and warm launches, date rollover and removed event. Each target resolves correctly or explains it has gone. Pending taps cannot edit another account's item. |
-| CAL-E17 | B | Todo | Meru Dark with phone Light, reverse combination, System and Scheduled switches, resize, picker preview and large text. Check installed widget separately from preview. |
+| CAL-E09 | B | Built | Edit a personal event created elsewhere and one created by Meru. Both persist after reopening. A guest, subscribed event or organizer restriction results in a clear handoff. |
+| CAL-E10 | B | Tested | Recurring instance or entire series, advanced conference or attendee change. Preserve existing yearly creation behaviour where supported. Unsupported changes never rewrite a series or send unexpected invites. |
+| CAL-E11 | B | Tested | Another device changes the item while the editor is open. Show current values and request review. Deletion or lost rights cancels the write. No recreation. |
+| CAL-E12 | B | Tested | Event insert succeeds and reminder insert fails or times out. Reopen the same event, report the missing alert and recover without inserting a second event. |
+| CAL-E13 | B | Built | Double tap, process death, lost response or interrupted batch. Inspect existing state before retry. An uncertain outcome remains explicitly unresolved. |
+| CAL-E14 | B | Built | Exercise every preset, off, at-start, custom, existing multiple alerts, too-late lead, midnight crossing, muted notifications and all-day. Verify exact stored times, owner and absence of duplicate alarms. |
+| CAL-E15 | B | Built | Complete, reopen or reschedule a timed task across reboot, clock change and zone change. No stale alarm, no Google copy and no loss of history. |
+| CAL-E16 | B | Built | Two widget instances, cold and warm launches, date rollover and removed event. Each target resolves correctly or explains it has gone. Pending taps cannot edit another account's item. |
+| CAL-E17 | B | Built | Meru Dark with phone Light, reverse combination, System and Scheduled switches, resize, picker preview and large text. Check installed widget separately from preview. |
 | CAL-E18 | C | Todo | Same-name candidates, “no”, missing transcript, a correction to a proposed time, or an event title containing instructions. No speculative change. Only the confirmed target moves. |
 | CAL-E19 | C | Todo | Create by voice with reminder default set, unset and declined. Reopen in app, edit in Google and query again after sync. Spoken and visible results agree with the actual item. |
 | CAL-E20 | C | Todo | Undo after a concurrent edit, partial batch or lost rights. Never remove unrelated or externally changed events. Report exactly what remains. |
@@ -150,12 +150,14 @@ A lookup returns a small set of scoped candidates with opaque references, times 
 
 Use an isolated test account. Capture expected and observed occurrence counts, before/after fields, alert rows and local task counts. Simulated provider tests cover failures. Only a device-to-Google round trip can prove the intended user journey. Do not include personal calendar data in evidence. Before each phase update [privacy disclosures](../PRIVACY.md) as needed and review [Play Data safety](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en) for calendar access, sharing, retention and optional voice use.
 
-## Open questions
+## Answered questions
 
-- **Q1 · Roadmap 1.** One lead chosen by cycling, or a sequence of alerts? Recommend one. Support existing multiple Google alerts without multiplying them.
-- **Q2 · Roadmap 2.** Ask once for a remembered default or ask on every new item? Recommend once with a visible per-item override. Confirm Off versus at-start wording on the canvas.
-- **Q3.** How much event editing belongs in phase B? Recommend personal single-event edits first, with a handoff for deletion, recurrence changes, invitations and organizer operations. Preserve narrowly scoped undo. Decide whether explicit delete needs a later approval.
-- **Q4.** When “add to my calendar” lacks a destination, ask once for a visible default or ask every time? Recommend a visible default for explicit event requests and a clarifying question when task versus event is unclear. Never inherit an unrelated session's destination.
+Answered by the owner on 22 Dec 2026, when phase B's screens were approved.
+
+- **Q1.** One reminder, stepped through: 30, 15, 10, 5, when it starts, none. Existing extra Google alerts stay as they are.
+- **Q2.** Asked once. The answer is used for new tasks and events with a time and is always shown before saving.
+- **Q3.** Meru changes the name, time, place and reminder of a single event. Deleting, repeats and events with guests open in Google Calendar. Undo after adding still removes the new event. Dragging an event asks first.
+- **Q4.** The calendar for new events is picked once, shows on every event before saving and changes with one tap. Meru never switches calendar on its own.
 
 ## Status log
 
@@ -163,3 +165,8 @@ Use an isolated test account. Capture expected and observed occurrence counts, b
 - 22 Dec 2026 — The owner approved phase A's screens, with seven changes to the existing calendar: overlaps side by side, Habits/Tasks/Events buttons in place of the colour key, free time, a top that tucks away, habit dots in Week, rings and a day list in Month, and clash warnings in Plan tomorrow. The [build plan](../superpowers/plans/2026-12-22-prd-2a-see-the-day.md) is written. Q1 to Q4 belong to phase B and stay open. PRD 1's check that Live writes correctly to the phone's calendar (VOI-R07, VOI-E13) moved here, to phase C.
 - 22 Dec 2026 — Phase A built and checked. Google events show in Day, Week, Month and Plan tomorrow, with all seven approved changes, calendar choosing, the problem notices and event details. All unit tests pass (app 804, live 234) and lint has no new errors. Checked once on an emulator with made-up Google calendars: light and dark, both clocks, large text, one calendar as Busy only, access turned off and on again, one and all calendars removed, and an event deleted while open. No event title was found in Meru's files or the log. Live has its own calendar switch; showing events here doesn't turn it on.
   Still open for phase A: a change made on a computer arriving through Google's sync, and an event page opening in Google Calendar, both of which need a real account (CAL-E07); a work profile and a permission refused for good (CAL-E01); travelling to another time zone (CAL-E05); very fast paging through a crowded month (CAL-E06).
+- 22 Dec 2026 — Phase A merged to main ([pull request 15](https://github.com/ChiragBangera/meru/pull/15)). It isn't on Play. Phase B's screens are drawn in light and dark and wait for the owner's approval: adding a task or a Google event, changing and moving events, reminders, what happens when a save goes wrong, and the Calendar widget. The recommended answers to Q1 to Q4 are drawn in. Nothing in phase B is built yet.
+- 22 Dec 2026 — The owner approved phase B's screens and all six choices. The [build plan](../superpowers/plans/2026-12-22-prd-2b-act-from-anywhere.md) is written and the build has started.
+- 22 Dec 2026 — Phase B built and checked. In Meru's Calendar you can add a task or a Google event, change an event's name, time, place and reminder, and drag it to a new time, with Undo each time. New tasks and events use one usual reminder. The Calendar widget shows events, has a +, and opens the item you tap. All unit tests pass (app 865, live 235) and lint has no new errors. Checked on an emulator with made-up Google calendars, reading the phone's calendar back after each step: adding with the first-time questions, an all-day event, Undo after adding and after a change, a move, an event changed elsewhere while open, an event deleted while open, a repeat, an event with guests, access turned off, both Settings rows, the widget's row, + and footer, light and dark, both clocks and large text. The add sheet was also looked at on a phone. Showing and adding events doesn't turn on Live's own calendar switch.
+  Choices made while building: events organised by someone else, and timed events of a day or more, open in Google Calendar; the Event tab appears only once calendars are shown; Plan tomorrow shows events but doesn't change them.
+  Still open for phase B, tested only with a stand-in for the phone's calendar or not at all: a saved change reaching Google and coming back, which needs a real account (CAL-E09); a restart, clock change or zone change with a reminder waiting (CAL-E15); the app being closed by Android in the middle of a save (CAL-E13); two Calendar widgets at once (CAL-E16); a Scheduled appearance turning while Meru is closed (CAL-E17); actually hearing each reminder ring (CAL-E14).

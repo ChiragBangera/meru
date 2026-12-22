@@ -74,7 +74,7 @@ data class DayBlock(
     val event: CalEvent? = null,
     /** Time habits that are live get a Start button. */
     val startable: Boolean = false,
-    /** Planned habits (not yet kept) can be held and dragged to another time. */
+    /** What can be held and dragged to another time: planned habits, open tasks, and events Meru may change. */
     val movable: Boolean = false,
 )
 
@@ -404,6 +404,7 @@ object CalendarModel {
                 },
                 meta = taskMeta(t, m, len, is24) + if (overdue) " · overdue" else "",
                 task = t,
+                movable = !preview && !t.done,
             )
         }
         val events = google.events.filter { it.on(date, zone) }
@@ -422,6 +423,7 @@ object CalendarModel {
                 look = BlockLook.EVENT,
                 meta = e.timeWords(is24, zone) + " · " + e.source.name,
                 event = e,
+                movable = e.source.canEdit && !e.busyOnly && e.rule.isNullOrBlank() && e.firstDate(zone) == e.lastDate(zone),
             )
         }
         blocks.sortWith(compareBy({ it.from }, { it.title.lowercase() }))

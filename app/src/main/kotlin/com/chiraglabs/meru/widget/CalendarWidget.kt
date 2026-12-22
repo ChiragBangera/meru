@@ -7,8 +7,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.provider.CalendarContract
 import android.text.format.DateFormat
+import android.util.TypedValue
 import android.widget.RemoteViews
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -22,6 +25,7 @@ import com.chiraglabs.meru.meru.MeruClock
 import com.chiraglabs.meru.meru.MeruSource
 import com.chiraglabs.meru.ui.calendar.CalendarModel
 import com.chiraglabs.meru.ui.calendar.ItemLook
+import com.chiraglabs.meru.ui.calendar.readable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,8 +41,9 @@ import java.util.concurrent.TimeUnit
 /**
  * "Meru · Calendar" (widgets canvas, board 2): this week on top, today circled,
  * then what's left of today and all of tomorrow, hour by hour. It reads the
- * Calendar tab's own items. A day on top, or a row, opens Meru's Calendar on
- * that day. It redraws when the day changes, and on its own when something
+ * Calendar tab's own items, Google's events among them. A day on top opens Meru's
+ * Calendar on that day, a row opens its habit, task or event there, and + adds to
+ * today. Only days and ids travel in the taps; Meru looks the rest up on arrival. It redraws when the day changes, and on its own when something
  * starts or ends, so "now" never stays on a block that's over.
  */
 object CalendarWidget {
@@ -48,6 +53,8 @@ object CalendarWidget {
 
     internal const val ACTION_OPEN_DAY = "com.chiraglabs.meru.widget.CALENDAR_DAY"
     internal const val EXTRA_DAY = "day"
+    internal const val EXTRA_ITEM = "item"
+    private const val WATCH = "calendar-widget-watch"
     private const val TICK = "calendar-widget-tick"
 
     private const val ITEM_LABEL = 1
@@ -77,15 +84,16 @@ object CalendarWidget {
         val scores = loaded.plans.mapValues { it.value.score }
         val book = repo.planBook.first()
         val tasks = repo.tasks.first()
-        val todayItems = CalendarModel.items(habits, scores, book, tasks, today, today, nowMinute, zone)
-        val tomorrowItems = CalendarModel.items(habits, scores, book, tasks, tomorrow, today, nowMinute, zone)
+        val google = app.googleCalendar.read(today, CalendarModel.nextDay(tomorrow, zone))
+        val todayItems = CalendarModel.items(habits, scores, book, tasks, today, today, nowMinute, zone, google)
+        val tomorrowItems = CalendarModel.items(habits, scores, book, tasks, tomorrow, today, nowMinute, zone, google)
         val monday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val card = CalendarCard.of(
             weekDays = (0L..6L).map { monday.plusDays(it) },
             today = date,
             todayItems = todayItems,
             tomorrowItems = tomorrowItems,
-            nowMinute = nowMinute,
+            now = now,
             is24 = DateFormat.is24HourFormat(app),
             minutes = { item ->
                 val h = item.habit
@@ -97,6 +105,8 @@ object CalendarWidget {
                 }
             },
             dark = runCatching { WidgetTheme.appDark(app) }.getOrDefault(false),
+            foot = CalendarCard.foot(google),
+            zone = zone,
         )
         // The next start or end today: "now" moves then.
         val changes = todayItems.mapNotNull { item ->
@@ -107,7 +117,7 @@ object CalendarWidget {
                 m > nowMinute -> m
                 else -> null
             }
-        }.filter { it > nowMinute }
+        }.filter { it > nowMinute } + listOfNotNull(CalendarCard.nextChange(todayItems, now)?.takeIf { it < tomorrow }?.let { CalendarModel.minuteOf(it, today, zone) })
         return card to changes.minOrNull()
     }
 
@@ -121,6 +131,7 @@ object CalendarWidget {
                 val manager = AppWidgetManager.getInstance(app)
                 ids.forEach { id -> runCatching { manager.updateAppWidget(id, views(app, card)) } }
                 tickAt(app, next)
+                watch(app)
             }
         }
     }
@@ -149,6 +160,20 @@ object CalendarWidget {
 
     internal fun stopTicks(app: Context) {
         runCatching { WorkManager.getInstance(app).cancelUniqueWork(TICK) }
+        runCatching { WorkManager.getInstance(app).cancelUniqueWork(WATCH) }
+    }
+
+    /** Asks Android to wake Meru when the phone's calendar changes, so an event moved in Google moves here too. */
+    internal fun watch(app: Context, again: Boolean = false) {
+        val google = (app as MeruApp).googleCalendar
+        val manager = WorkManager.getInstance(app)
+        if (google.choices.state.value.calendars.isEmpty() || !google.allowed()) { manager.cancelUniqueWork(WATCH); return }
+        val work = OneTimeWorkRequestBuilder<CalendarChangedWorker>().setConstraints(
+            Constraints.Builder().addContentUriTrigger(CalendarContract.CONTENT_URI, true)
+                // A sync makes many changes at once.
+                .setTriggerContentUpdateDelay(2, TimeUnit.SECONDS).setTriggerContentMaxDelay(20, TimeUnit.SECONDS).build(),
+        ).build()
+        manager.enqueueUniqueWork(WATCH, if (again) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP, work)
     }
 
     // ---- Drawing ----
@@ -171,6 +196,14 @@ object CalendarWidget {
             rv.setOnClickPendingIntent(COLS[i], openDay(app, d.date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()))
         }
         rv.setPendingIntentTemplate(R.id.w_list, template(app))
+        rv.tint(R.id.w_add_bg, p.ink)
+        rv.tint(R.id.w_add_icon, p.card)
+        card.week.firstOrNull { it.today }?.let { rv.setContentDescription(R.id.w_add, it.say.replaceFirst("Show", "Add on")) }
+        rv.setOnClickPendingIntent(R.id.w_add, openItem(app, 18, ADD))
+        rv.words(R.id.w_foot, card.foot, p.ink)
+        rv.setOnClickPendingIntent(R.id.w_foot, openItem(app, 19, ACCESS))
+        // The list ends above the line, not under it.
+        rv.setViewLayoutMargin(R.id.w_list, RemoteViews.MARGIN_BOTTOM, if (card.foot.isEmpty()) 0f else 60f, TypedValue.COMPLEX_UNIT_DIP)
         val list = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(3)
         val used = HashSet<Long>()
         fun add(kind: Int, key: String, view: RemoteViews) {
@@ -197,7 +230,11 @@ object CalendarWidget {
                 row.tint(R.id.w_cbar, if (e.now) p.nowFill else p.bar)
                 row.words(R.id.w_cname, e.name, p.ink)
                 row.words(R.id.w_csub, e.sub, p.ink2)
-                row.setOnClickFillInIntent(R.id.w_crow, Intent(ACTION_OPEN_DAY).putExtra(EXTRA_DAY, day ?: -1L))
+                row.show(R.id.w_cevent, e.calendar != null)
+                e.calendar?.let { row.tint(R.id.w_cevent, readable(it, p.card, p.ink)) }
+                row.show(R.id.w_ctask, e.taskId != null)
+                row.tint(R.id.w_ctask, p.ink3)
+                row.setOnClickFillInIntent(R.id.w_crow, Intent(ACTION_OPEN_DAY).putExtra(EXTRA_DAY, day ?: -1L).putExtra(EXTRA_ITEM, e.key))
                 add(ITEM_ROW, "$s:${e.key}", row)
             }
         }
@@ -211,11 +248,17 @@ object CalendarWidget {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
     )
 
-    /** Meru's Calendar on [day] (null: today). */
-    internal fun dayIntent(context: Context, day: Long?): Intent = Intent(context, MainActivity::class.java)
+    /** Meru's Calendar on [day] (null: today), and there [item]: a row's key, [ADD] or [ACCESS]. */
+    internal fun dayIntent(context: Context, day: Long?, item: String? = null): Intent = Intent(context, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         .putExtra(MainActivity.EXTRA_OPEN_TAB, "calendar")
-        .apply { if (day != null && day > 0) putExtra(MainActivity.EXTRA_CALENDAR_DAY, day) }
+        .apply {
+            if (day != null && day > 0) putExtra(MainActivity.EXTRA_CALENDAR_DAY, day)
+            if (item != null) putExtra(MainActivity.EXTRA_CALENDAR_ITEM, item)
+        }
+
+    private fun openItem(app: Context, code: Int, item: String): PendingIntent =
+        PendingIntent.getActivity(app, code, dayIntent(app, null, item), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     private fun openDay(app: Context, day: Long?): PendingIntent = PendingIntent.getActivity(
         app, 20 + (day?.let { (it / 86_400_000L % 1000).toInt() } ?: 0),
@@ -223,8 +266,21 @@ object CalendarWidget {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    internal fun open(context: Context, day: Long) {
-        runCatching { context.startActivity(dayIntent(context, day.takeIf { it > 0 })) }
+    internal fun open(context: Context, day: Long, item: String?) {
+        runCatching { context.startActivity(dayIntent(context, day.takeIf { it > 0 }, item)) }
+    }
+
+    /** The + and the line about missing meetings, in place of a row's key. */
+    const val ADD = "add"
+    const val ACCESS = "access"
+}
+
+/** The phone's calendar changed: the widget follows, and waits for the next change. */
+class CalendarChangedWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        CalendarWidget.refresh(applicationContext)
+        if (CalendarWidget.ids(applicationContext).isNotEmpty()) CalendarWidget.watch(applicationContext, again = true)
+        return Result.success()
     }
 }
 
@@ -249,7 +305,7 @@ class CalendarWidgetReceiver : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            CalendarWidget.ACTION_OPEN_DAY -> CalendarWidget.open(context, intent.getLongExtra(CalendarWidget.EXTRA_DAY, -1L))
+            CalendarWidget.ACTION_OPEN_DAY -> CalendarWidget.open(context, intent.getLongExtra(CalendarWidget.EXTRA_DAY, -1L), intent.getStringExtra(CalendarWidget.EXTRA_ITEM))
             else -> super.onReceive(context, intent)
         }
     }

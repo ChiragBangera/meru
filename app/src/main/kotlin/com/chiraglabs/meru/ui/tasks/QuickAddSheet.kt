@@ -50,10 +50,12 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chiraglabs.meru.data.ChecklistItem
+import com.chiraglabs.meru.data.Lead
 import com.chiraglabs.meru.data.TagEntity
 import com.chiraglabs.meru.data.TaskEntity
 import com.chiraglabs.meru.data.TaskTemplate
 import com.chiraglabs.meru.data.TaskTemplates
+import com.chiraglabs.meru.ui.calendar.rememberUsualReminder
 import com.chiraglabs.meru.ui.components.PrimaryButton
 import com.chiraglabs.meru.ui.components.MeruSegmented
 import com.chiraglabs.meru.ui.components.MeruSheet
@@ -91,12 +93,14 @@ fun NewTaskFlow(
     // used to throw it away). A start with something picked (a Board column) stays as asked.
     var q by remember { mutableStateOf(if (initial == QuickState()) QuickDraft.take() ?: initial else initial) }
     val today = LocalDate.now()
+    val usual = rememberUsualReminder()
 
     when (step) {
         NewTaskStep.QUICK -> QuickAddSheet(
             state = q,
             allTags = allTags,
             landsToday = landsToday,
+            usual = usual,
             onChange = { q = it },
             onAdd = { d -> onAdd(d.toTask(null), d.tagIds); onDismiss() },
             onRepeat = { step = NewTaskStep.REPEAT },
@@ -106,14 +110,14 @@ fun NewTaskFlow(
             onDismiss = { QuickDraft.keep(q); onDismiss() },
         )
         NewTaskStep.REPEAT -> RepeatSheet(
-            draft = q.draft(today, landsToday),
+            draft = q.draft(today, landsToday, usual = usual),
             typed = q.text,
             onDone = { d -> if (d.title.isNotBlank()) { onAdd(d.toTask(null), d.tagIds); onDismiss() } },
             onDismiss = { step = NewTaskStep.QUICK },
         )
         NewTaskStep.EDIT -> TaskEditSheet(
             initial = null,
-            seed = q.draft(today, landsToday),
+            seed = q.draft(today, landsToday, usual = usual),
             allTags = allTags,
             onSave = { t, tags -> onAdd(t, tags); onDismiss() },
             onDelete = null,
@@ -154,7 +158,8 @@ data class QuickState(
 ) {
     fun read(now: java.time.LocalDateTime = java.time.LocalDateTime.now()): QuickRead? = if (keep) null else QuickRead.of(text, now)
 
-    fun draft(today: LocalDate, landsToday: Boolean, now: java.time.LocalDateTime = java.time.LocalDateTime.now()): TaskDraft {
+    /** [usual]: the person's usual reminder, or null while they haven't been asked: then at the time itself, as Quick add always did. */
+    fun draft(today: LocalDate, landsToday: Boolean, now: java.time.LocalDateTime = java.time.LocalDateTime.now(), usual: Int? = null): TaskDraft {
         val r = read(now)
         val title = (r?.title ?: text.trim()).ifBlank { template?.title.orEmpty() }
         val day = if (picked != null) picked.day else r?.day ?: if (landsToday) today else null
@@ -165,7 +170,8 @@ data class QuickState(
             day = day,
             minute = if (day == null) null else minute,
             priority = if (high) 2 else template?.priority ?: basePriority,
-            remind = remind ?: (day != null && minute != null),
+            remind = remind ?: (day != null && minute != null && usual != Lead.NONE),
+            before = usual?.takeIf { it != Lead.NONE } ?: Lead.AT_START,
             checklist = items,
             checklistOn = template != null,
             tagIds = tagIds,
@@ -184,6 +190,7 @@ private fun QuickAddSheet(
     state: QuickState,
     allTags: List<TagEntity>,
     landsToday: Boolean,
+    usual: Int?,
     onChange: (QuickState) -> Unit,
     onAdd: (TaskDraft) -> Unit,
     onRepeat: () -> Unit,
@@ -195,7 +202,7 @@ private fun QuickAddSheet(
     val is24 = rememberIs24Hour()
     val today = LocalDate.now()
     val read = remember(state.text, state.keep) { state.read() }
-    val draft = state.draft(today, landsToday)
+    val draft = state.draft(today, landsToday, usual = usual)
     val ink2 = MaterialTheme.colorScheme.onSurfaceVariant
     val saffronText = if (isDarkScheme) InkSaffron.SaffronLight else InkSaffron.SaffronText
     var whenOpen by rememberSaveable { mutableStateOf(false) }
@@ -316,7 +323,8 @@ private fun QuickAddSheet(
             ) {
                 OptionChip(TaskIcons.Calendar, TaskWords.chip(draft, today, is24), on = draft.day != null, role = Role.Button) { whenOpen = true }
                 OptionChip(TaskIcons.Repeat, draft.repeat?.chipWords() ?: "Repeat", on = draft.repeat != null, role = Role.Button) { onRepeat() }
-                OptionChip(TaskIcons.Bell, "Remind", on = draft.remind && draft.day != null, role = Role.Switch) {
+                val rings = draft.due()?.takeIf { draft.minute != null }?.let { Lead.fit(draft.lead, it, System.currentTimeMillis()) } ?: Lead.NONE
+                OptionChip(TaskIcons.Bell, if (rings > Lead.AT_START) Lead.words(rings) else "Remind", on = draft.remind && draft.day != null, role = Role.Switch) {
                     onChange(state.copy(remind = !(draft.remind && draft.day != null)))
                 }
                 OptionChip(TaskIcons.FlagOutline, "High", on = state.high, role = Role.Switch) { onChange(state.copy(high = !state.high)) }
