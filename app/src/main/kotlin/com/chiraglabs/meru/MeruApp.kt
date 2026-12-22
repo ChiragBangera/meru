@@ -31,6 +31,9 @@ class MeruApp : Application(), Configuration.Provider {
     val settings: SettingsStore by lazy { SettingsStore(this) }
     val dailyGoalStore: DailyGoalStore by lazy { DailyGoalStore(this) }
     val notifications: NotificationScheduler by lazy { NotificationScheduler(this) }
+    val googleCalendar: com.chiraglabs.meru.calendar.GoogleCalendar by lazy {
+        com.chiraglabs.meru.calendar.GoogleCalendar(this, com.chiraglabs.meru.calendar.CalendarChoices(noBackupFilesDir.resolve("google_calendars.json")))
+    }
     val appUpdateHelper: com.chiraglabs.meru.update.InAppUpdateHelper by lazy {
         com.chiraglabs.meru.update.InAppUpdateHelper(this)
     }
@@ -62,6 +65,9 @@ class MeruApp : Application(), Configuration.Provider {
         notifications.rescheduleAll()
 
         val scope = appScope
+
+        // Before Meru's own calendar can ask for the same permission, note whether Live already had it.
+        scope.launch { com.chiraglabs.meru.live.LiveCalendar.settle(this@MeruApp) }
 
         // A process kill mid-session can orphan Do-Not-Disturb; restore the
         // saved filter before anything else touches notification policy.

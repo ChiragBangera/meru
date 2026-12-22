@@ -22,6 +22,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.chiraglabs.meru.MeruApp
+import com.chiraglabs.meru.calendar.Access
+import com.chiraglabs.meru.calendar.CalEvent
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.Schedule
 import com.chiraglabs.meru.data.TaskEntity
@@ -30,6 +32,7 @@ import com.chiraglabs.meru.ui.components.MeruFab
 import com.chiraglabs.meru.ui.components.MeruSegmented
 import com.chiraglabs.meru.ui.components.MeruSnackbarHost
 import com.chiraglabs.meru.ui.components.rememberIs24Hour
+import com.chiraglabs.meru.ui.components.showNote
 import com.chiraglabs.meru.ui.components.showUndo
 import com.chiraglabs.meru.ui.habits.HabitsViewModel
 import com.chiraglabs.meru.ui.tasks.TasksViewModel
@@ -55,13 +58,16 @@ data class AddAt(
     val task: Boolean = true,
 )
 
+/** A Google event being looked at, and the day it was tapped on. */
+data class EventAt(val event: CalEvent, val day: Long)
+
 /** A block let go at a new time: the Move sheet asks how far the move reaches. */
 data class MoveAsk(val block: DayBlock, val day: Long, val minute: Int)
 
 /**
- * Calendar (board "Calendar rework": Day, Week A, Month A): one header
- * with ‹ › and the Day · Week · Month switch, the Add at a time FAB, and the
- * sheets for adding and moving. Every write offers Undo.
+ * Calendar (canvas "Meru one calendar"): one header with ‹ › and the Day ·
+ * Week · Month switch, the Add at a time FAB, and the sheets for adding and
+ * moving. Google's events show beside Meru's own things. Every write offers Undo.
  */
 @Composable
 fun CalendarScreen(
@@ -78,7 +84,9 @@ fun CalendarScreen(
     onOpenDayShown: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val repo = (context.applicationContext as MeruApp).repository
+    val app = context.applicationContext as MeruApp
+    val repo = app.repository
+    val google = app.googleCalendar
     val habits by remember { repo.allHabits }.collectAsStateWithLifecycle(emptyList())
     val book by remember { repo.planBook }.collectAsStateWithLifecycle(PlanBook.EMPTY)
     val plans by habitsVm.plans.collectAsStateWithLifecycle()
@@ -117,6 +125,17 @@ fun CalendarScreen(
     var editingTask by remember { mutableStateOf<TaskEntity?>(null) }
     var startFor by remember { mutableStateOf<Long?>(null) }
     var newHabitAt by remember { mutableStateOf<Int?>(null) }
+    var event by remember { mutableStateOf<EventAt?>(null) }
+    // Hidden only until Calendar is opened afresh, so nothing stays out of sight for good.
+    var hidden by rememberSaveable { mutableStateOf(emptySet<Layer>()) }
+    val chosen by google.choices.state.collectAsStateWithLifecycle()
+    var retry by remember { mutableStateOf(0) }
+    val connect = rememberCalendarConnect(google)
+    // The whole month around the days shown, with the weeks that stick out of it.
+    val shownMonth = CalendarModel.localDate(if (view == CalView.MONTH) monthOf else selected).withDayOfMonth(1)
+    val events = shownMonth.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli().let { first ->
+        rememberEvents(google, CalendarModel.plusDays(first, -7), CalendarModel.plusDays(first, 45), retry)
+    }
     // While a block is dragged the FAB steps aside for "Let go at …".
     var dragging by remember { mutableStateOf(false) }
 
@@ -152,16 +171,16 @@ fun CalendarScreen(
             CalView.MONTH -> monthScroll
         }
         Column(Modifier.fillMaxSize()) {
-            val dayUi = remember(selected, live, book, scores, tasks, nowMillis, moments, todayAmounts, is24) {
-                CalendarModel.day(live, scores, book, moments, tasks, selected, today, nowMillis, is24, todayAmounts)
+            val dayUi = remember(selected, live, book, scores, tasks, nowMillis, moments, todayAmounts, is24, events) {
+                CalendarModel.day(live, scores, book, moments, tasks, selected, today, nowMillis, is24, todayAmounts, google = events)
             }
             // Week and Month read every day they show: worked out off the main thread,
             // the last one staying on screen until the next is ready.
-            val weekUi by produceState<CalendarWeekUi?>(null, view, selected, live, book, scores, tasks, nowMillis) {
-                if (view == CalView.WEEK) value = withContext(Dispatchers.Default) { CalendarModel.week(live, scores, book, tasks, selected, today, nowMillis) }
+            val weekUi by produceState<CalendarWeekUi?>(null, view, selected, live, book, scores, tasks, nowMillis, events) {
+                if (view == CalView.WEEK) value = withContext(Dispatchers.Default) { CalendarModel.week(live, scores, book, tasks, selected, today, nowMillis, google = events) }
             }
-            val monthUi by produceState<CalendarMonthUi?>(null, view, monthOf, live, book, scores, tasks, nowMillis) {
-                if (view == CalView.MONTH) value = withContext(Dispatchers.Default) { CalendarModel.month(live, scores, book, tasks, monthOf, today, nowMillis) }
+            val monthUi by produceState<CalendarMonthUi?>(null, view, monthOf, live, book, scores, tasks, nowMillis, events) {
+                if (view == CalView.MONTH) value = withContext(Dispatchers.Default) { CalendarModel.month(live, scores, book, tasks, monthOf, today, nowMillis, google = events) }
             }
             val headerKicker = when (view) {
                 CalView.DAY -> adding?.let { "ADD AT " + clockWords(it.minute, is24).uppercase() }
@@ -177,7 +196,23 @@ fun CalendarScreen(
                     it.month.getDisplayName(java.time.format.TextStyle.FULL_STANDALONE, java.util.Locale.getDefault()) + " " + it.year
                 }
             }
-            CalendarHeader(
+            val onPrevious = {
+                when (view) {
+                    CalView.DAY -> selected = CalendarModel.previousDay(selected)
+                    CalView.WEEK -> selected = CalendarModel.plusDays(selected, -7)
+                    CalView.MONTH -> { monthOf = CalendarModel.plusMonths(monthOf, -1); selected = monthOf }
+                }
+            }
+            val onNext = {
+                when (view) {
+                    CalView.DAY -> selected = CalendarModel.nextDay(selected)
+                    CalView.WEEK -> selected = CalendarModel.plusDays(selected, 7)
+                    CalView.MONTH -> { monthOf = CalendarModel.plusMonths(monthOf, 1); selected = monthOf }
+                }
+            }
+            val previous = when (view) { CalView.DAY -> "Previous day"; CalView.WEEK -> "Previous week"; CalView.MONTH -> "Previous month" }
+            val next = when (view) { CalView.DAY -> "Next day"; CalView.WEEK -> "Next week"; CalView.MONTH -> "Next month" }
+            val top = @Composable { CalendarHeader(
                 onOpenSettings = onOpenSettings,
                 pill = if (view == CalView.WEEK) "This week" else "Today",
                 onPill = {
@@ -201,27 +236,43 @@ fun CalendarScreen(
                 },
                 title = headerTitle,
                 kicker = headerKicker,
-                previous = when (view) { CalView.DAY -> "Previous day"; CalView.WEEK -> "Previous week"; CalView.MONTH -> "Previous month" },
-                next = when (view) { CalView.DAY -> "Next day"; CalView.WEEK -> "Next week"; CalView.MONTH -> "Next month" },
-                onPrevious = {
-                    when (view) {
-                        CalView.DAY -> selected = CalendarModel.previousDay(selected)
-                        CalView.WEEK -> selected = CalendarModel.plusDays(selected, -7)
-                        CalView.MONTH -> { monthOf = CalendarModel.plusMonths(monthOf, -1); selected = monthOf }
-                    }
-                },
-                onNext = {
-                    when (view) {
-                        CalView.DAY -> selected = CalendarModel.nextDay(selected)
-                        CalView.WEEK -> selected = CalendarModel.plusDays(selected, 7)
-                        CalView.MONTH -> { monthOf = CalendarModel.plusMonths(monthOf, 1); selected = monthOf }
-                    }
-                },
-                scrolled = scroll.value > 0,
-            )
+                previous = previous,
+                next = next,
+                onPrevious = onPrevious,
+                onNext = onNext,
+            ) }
+            val bar = @Composable {
+                SmallTop(
+                    title = if (view == CalView.DAY) CalendarModel.barDate(selected) else headerTitle,
+                    words = if (view == CalView.DAY && adding == null && asking == null) nextWords(dayUi, is24) else headerKicker,
+                    previous = previous, next = next, onPrevious = onPrevious, onNext = onNext,
+                    onTop = { scope.launch { scroll.animateScrollTo(0) } },
+                )
+            }
+            val layers = @Composable {
+                Column {
+                    LayerRow(hidden, events = events.access == Access.ON, onChange = { hidden = it })
+                    CalendarNotice(
+                        events, chosen,
+                        stretch = when (view) {
+                            CalView.DAY -> if (selected == today) "Today" else "This day"
+                            CalView.WEEK -> "This week"
+                            CalView.MONTH -> "This month"
+                        },
+                        freeTime = view == CalView.DAY,
+                        onConnect = connect,
+                        onNotNow = google.choices::closeOffer,
+                        onStop = { google.choices.save(emptyList()) },
+                        onRetry = { retry++ },
+                    )
+                }
+            }
             when (view) {
                 CalView.DAY -> DayView(
-                    ui = dayUi,
+                    ui = remember(dayUi, hidden) { dayUi.without(hidden) },
+                    top = top,
+                    bar = bar,
+                    layers = layers,
                     scroll = scroll,
                     is24 = is24,
                     adding = adding,
@@ -230,12 +281,14 @@ fun CalendarScreen(
                     onAddAt = { minute -> adding = AddAt(selected, minute) },
                     onOpenBlock = { b ->
                         when {
+                            b.event != null -> event = EventAt(b.event, selected)
                             b.task != null -> editingTask = b.task
                             b.habit != null -> onOpenHistory(b.habit.id)
                         }
                     },
                     onOpenAllDay = { r ->
                         when {
+                            r.event != null -> event = EventAt(r.event, selected)
                             r.task != null -> editingTask = r.task
                             r.habit != null -> onOpenHistory(r.habit.id)
                         }
@@ -246,13 +299,18 @@ fun CalendarScreen(
                     },
                     onDragging = { dragging = it },
                 )
-                CalView.WEEK -> weekUi?.let { ui ->
-                    WeekView(
-                        ui = ui,
+                CalView.WEEK -> weekUi.let { ui ->
+                    if (ui == null) TuckingPage(scroll, top, bar) { layers() } else WeekView(
+                        ui = remember(ui, hidden) { ui.without(hidden) },
+                        top = top,
+                        bar = bar,
+                        layers = layers,
                         scroll = scroll,
                         is24 = is24,
-                        onOpenItem = { item ->
+                        onOpenEvent = { e, day -> event = EventAt(e, day) },
+                        onOpenItem = { item, day ->
                             when {
+                                item.event != null -> event = EventAt(item.event, day)
                                 item.task != null -> editingTask = item.task
                                 item.habit != null -> onOpenHistory(item.habit.id)
                             }
@@ -261,11 +319,27 @@ fun CalendarScreen(
                         onAddToDay = { selected = it; adding = AddAt(it, defaultMinute(it)) },
                     )
                 }
-                CalView.MONTH -> monthUi?.let { ui ->
-                    MonthView(
-                        ui = ui,
+                CalView.MONTH -> monthUi.let { ui ->
+                    if (ui == null) TuckingPage(scroll, top, bar) { layers() } else MonthView(
+                        ui = remember(ui, hidden) { ui.without(hidden) },
+                        top = top,
+                        bar = bar,
+                        layers = layers,
                         scroll = scroll,
+                        is24 = is24,
+                        selected = selected,
+                        onSelect = { day ->
+                            selected = day
+                            // A day of the month before or after turns the page to it.
+                            monthOf = day
+                        },
                         onOpenDay = { selected = it; view = CalView.DAY },
+                        onOpenItem = { item ->
+                            when {
+                                item.event != null -> event = EventAt(item.event, selected)
+                                item.task != null -> editingTask = item.task
+                            }
+                        },
                     )
                 }
             }
@@ -336,6 +410,24 @@ fun CalendarScreen(
             onNewHabit = { minute -> adding = null; newHabitAt = minute },
             onCreateTag = { name, colorKey, icon -> tasksVm.createTag(name, colorKey, icon) },
             onDismiss = { adding = null },
+        )
+    }
+
+    event?.let { at ->
+        val overlaps = remember(at, tasks, live, book, events) {
+            overlapWords(at.event, CalendarModel.day(live, scores, book, moments, tasks, at.day, today, nowMillis, is24, google = events).blocks, is24)
+        }
+        EventSheet(
+            at.event, overlaps, CalendarModel.localDate(today), is24, google,
+            onGone = {
+                event = null
+                scope.launch { snackbar.showNote("That event isn’t on your calendar any more.") }
+            },
+            onNoApp = {
+                event = null
+                scope.launch { snackbar.showNote("No app on this phone can open it.") }
+            },
+            onDismiss = { event = null },
         )
     }
 

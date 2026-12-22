@@ -1,0 +1,221 @@
+package com.chiraglabs.meru.calendar
+
+import android.Manifest
+import android.app.Application
+import android.provider.CalendarContract
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** Reading Google's calendars from the phone: which ones, what comes back, and what is said when it can't. */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class GoogleCalendarTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val zone = ZoneId.of("America/Los_Angeles")
+    private val phone = FakeCalendarProvider()
+    private lateinit var choices: CalendarChoices
+    private lateinit var google: GoogleCalendar
+
+    @Before fun setUp() {
+        phone.install()
+        shadowOf(app).grantPermissions(Manifest.permission.READ_CALENDAR)
+        choices = CalendarChoices(folder.root.resolve("calendars.json"))
+        google = GoogleCalendar(app, choices, zone)
+    }
+
+    private fun choose(vararg names: String, busyOnly: Boolean = false) =
+        choices.save(google.sources().filter { it.name in names }.map { Choice(it.key, it.name, busyOnly) })
+
+    private fun read(date: String) = LocalDate.parse(date).let { d ->
+        google.read(d.atStartOfDay(zone).toInstant().toEpochMilli(), d.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
+    }
+
+    @Test fun onlyGoogleCalendarsAreOffered() {
+        phone.calendar(1, "Phone only", type = "LOCAL")
+        phone.calendar(2, "Company", type = "com.microsoft.exchange")
+        phone.calendar(3, "Personal")
+        assertEquals(listOf("Personal"), google.sources().map { it.name })
+    }
+
+    @Test fun twoCalendarsWithOneNameStayApart() {
+        phone.calendar(1, "Personal", account = "sam@example.com", owner = "sam@example.com")
+        phone.calendar(2, "Personal", account = "work@example.com", owner = "work@example.com")
+        val (first, second) = google.sources()
+        assertFalse(first.key == second.key)
+        choices.save(listOf(Choice(second.key, second.name, false)))
+        phone.event(10, 1, "Mine", millis("2026-12-22T09:00", zone), millis("2026-12-22T10:00", zone))
+        phone.event(11, 2, "Theirs", millis("2026-12-22T09:00", zone), millis("2026-12-22T10:00", zone))
+        assertEquals(listOf("Theirs"), read("2026-12-22").events.map { it.title })
+    }
+
+    @Test fun readOnlyAndNotSyncedAreSaid() {
+        phone.calendar(1, "Race", access = CalendarContract.Calendars.CAL_ACCESS_READ)
+        phone.calendar(2, "Team", access = CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR, sync = false)
+        val (race, team) = google.sources()
+        assertFalse(race.canEdit); assertTrue(race.syncOn)
+        assertTrue(team.canEdit); assertFalse(team.syncOn)
+    }
+
+    @Test fun aChoiceStillMeansTheSameCalendarWhenAndroidRenumbersIt() {
+        phone.calendar(1, "Personal", owner = "sam@example.com")
+        choose("Personal")
+        phone.calendars.clear()
+        phone.calendar(1, "Holidays", owner = "holidays@example.com")
+        phone.calendar(9, "Personal", owner = "sam@example.com")
+        phone.event(10, 9, "Dentist", millis("2026-12-22T09:00", zone), millis("2026-12-22T10:00", zone))
+        phone.event(11, 1, "Boxing Day", millis("2026-12-22T09:00", zone), millis("2026-12-22T10:00", zone))
+        assertEquals(listOf("Dentist"), read("2026-12-22").events.map { it.title })
+    }
+
+    @Test fun nothingIsReadBeforeACalendarIsChosen() {
+        phone.calendar(1, "Personal")
+        val read = read("2026-12-22")
+        assertEquals(Access.NONE, read.access)
+        assertTrue(phone.asked.isEmpty())
+    }
+
+    @Test fun nothingIsReadWithoutAndroidsPermission() {
+        phone.calendar(1, "Personal")
+        choose("Personal")
+        phone.asked.clear()
+        shadowOf(app).denyPermissions(Manifest.permission.READ_CALENDAR)
+        val read = read("2026-12-22")
+        assertEquals(Access.OFF, read.access)
+        assertFalse(read.complete)
+        assertTrue(read.events.isEmpty())
+        assertTrue(google.sources().isEmpty())
+        assertTrue(phone.asked.isEmpty())
+    }
+
+    @Test fun anEventAlreadyRunningIsRead() {
+        phone.calendar(1, "Personal"); choose("Personal")
+        phone.event(10, 1, "Night train", millis("2026-12-21T22:00", zone), millis("2026-12-22T06:00", zone))
+        assertEquals(listOf("Night train"), read("2026-12-22").events.map { it.title })
+    }
+
+    @Test fun theEndIsNotPartOfTheEvent() {
+        phone.calendar(1, "Personal"); choose("Personal")
+        phone.event(10, 1, "Late call", millis("2026-12-21T23:00", zone), millis("2026-12-22T00:00", zone))
+        phone.event(11, 1, "Tomorrow", millis("2026-12-23T00:00", zone), millis("2026-12-23T01:00", zone))
+        assertTrue(read("2026-12-22").events.isEmpty())
+    }
+
+    @Test fun anAllDayEventKeepsItsOwnDatesBehindUtc() {
+        phone.calendar(1, "Personal"); choose("Personal")
+        phone.event(10, 1, "Trip", utcDay("2026-12-22"), utcDay("2026-12-24"), allDay = true)
+        assertTrue(read("2026-12-21").events.isEmpty())
+        val trip = read("2026-12-22").events.single()
+        assertEquals(LocalDate.parse("2026-12-22"), trip.firstDate(zone))
+        assertEquals(LocalDate.parse("2026-12-23"), trip.lastDate(zone))
+        assertEquals(1, read("2026-12-23").events.size)
+        assertTrue(read("2026-12-24").events.isEmpty())
+    }
+
+    @Test fun anAllDayEventKeepsItsOwnDatesAheadOfUtc() {
+        val india = ZoneId.of("Asia/Kolkata")
+        google = GoogleCalendar(app, choices, india)
+        phone.calendar(1, "Personal"); choose("Personal")
+        phone.event(10, 1, "Trip", utcDay("2026-12-22"), utcDay("2026-12-23"), allDay = true)
+        fun on(date: String) = LocalDate.parse(date).let {
+            google.read(it.atStartOfDay(india).toInstant().toEpochMilli(), it.plusDays(1).atStartOfDay(india).toInstant().toEpochMilli()).events.size
+        }
+        assertEquals(listOf(0, 1, 0), listOf("2026-12-21", "2026-12-22", "2026-12-23").map(::on))
+    }
+
+    @Test fun cancelledAndDeclinedOccurrencesAreLeftOut() {
+        phone.calendar(1, "Work"); choose("Work")
+        val nine = millis("2026-12-22T09:00", zone); val ten = millis("2026-12-22T10:00", zone)
+        phone.event(10, 1, "Off", nine, ten, status = CalendarContract.Instances.STATUS_CANCELED)
+        phone.event(11, 1, "Not going", nine, ten, attending = CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED)
+        phone.event(12, 1, "Going", nine, ten, attending = CalendarContract.Attendees.ATTENDEE_STATUS_ACCEPTED)
+        phone.event(13, 1, "No status", nine, ten, status = null)
+        assertEquals(listOf("Going", "No status"), read("2026-12-22").events.map { it.title })
+    }
+
+    @Test fun oneRepeatingEventHasAKeyForEachTimeItHappens() {
+        phone.calendar(1, "Work"); phone.calendar(2, "Personal"); choose("Work", "Personal")
+        val nine = millis("2026-12-22T09:00", zone); val two = millis("2026-12-22T14:00", zone); val hour = 3_600_000L
+        phone.event(10, 1, "Round", nine, nine + hour)
+        phone.event(10, 1, "Round", two, two + hour)
+        phone.event(11, 2, "Round", nine, nine + hour)
+        assertEquals(3, read("2026-12-22").events.map { it.key }.toSet().size)
+    }
+
+    @Test fun onlyBusyNeverAsksForTheTitleOrThePlace() {
+        phone.calendar(1, "Work"); choose("Work", busyOnly = true)
+        phone.event(10, 1, "Salary review", millis("2026-12-22T09:00", zone), millis("2026-12-22T10:00", zone), place = "Room 4")
+        phone.asked.clear()
+        val event = read("2026-12-22").events.single()
+        assertEquals("Busy", event.title)
+        assertEquals("", event.place)
+        val columns = phone.asked.filter { it.first.startsWith("/instances") }.flatMap { it.second }
+        assertFalse(CalendarContract.Instances.TITLE in columns)
+        assertFalse(CalendarContract.Instances.EVENT_LOCATION in columns)
+    }
+
+    @Test fun anEventWithoutATitleSaysSo() {
+        phone.calendar(1, "Work"); choose("Work")
+        phone.event(10, 1, null, millis("2026-12-22T09:00", zone), millis("2026-12-22T10:00", zone))
+        assertEquals("(No title)", read("2026-12-22").events.single().title)
+    }
+
+    @Test fun aCalendarSharedAsBusyOnlySaysBusy() {
+        phone.calendar(1, "Boss", access = CalendarContract.Calendars.CAL_ACCESS_FREEBUSY); choose("Boss")
+        phone.event(10, 1, null, millis("2026-12-22T09:00", zone), millis("2026-12-22T10:00", zone))
+        assertEquals("Busy", read("2026-12-22").events.single().title)
+    }
+
+    @Test fun anEventMarkedFreeDoesNotTakeTheTime() {
+        phone.calendar(1, "Work"); choose("Work")
+        phone.event(10, 1, "FYI", millis("2026-12-22T09:00", zone), millis("2026-12-22T10:00", zone), availability = CalendarContract.Instances.AVAILABILITY_FREE)
+        assertTrue(read("2026-12-22").events.single().free)
+    }
+
+    @Test fun oneCalendarFailingIsNamedAndTheRestStillShow() {
+        phone.calendar(1, "Work"); phone.calendar(2, "Personal"); choose("Work", "Personal")
+        phone.failing += 1
+        phone.event(10, 2, "Dentist", millis("2026-12-22T09:00", zone), millis("2026-12-22T10:00", zone))
+        val read = read("2026-12-22")
+        assertEquals(listOf("Dentist"), read.events.map { it.title })
+        assertEquals(listOf("Work"), read.missing)
+        assertFalse(read.gone)
+        assertFalse(read.complete)
+    }
+
+    @Test fun aChosenCalendarNoLongerOnThePhoneIsNamedToo() {
+        phone.calendar(1, "Work"); phone.calendar(2, "Personal"); choose("Work", "Personal")
+        phone.calendars.removeAt(0)
+        val read = read("2026-12-22")
+        assertEquals(listOf("Work"), read.missing)
+        assertTrue(read.gone)
+    }
+
+    @Test fun anEventIsLookedUpAgainBeforeItOpens() {
+        phone.calendar(1, "Work"); choose("Work")
+        phone.event(10, 1, "Review", millis("2026-12-22T09:00", zone), millis("2026-12-22T10:00", zone))
+        val event = read("2026-12-22").events.single()
+        assertTrue(google.stillThere(event))
+        phone.instances.clear()
+        assertFalse(google.stillThere(event))
+    }
+
+    @Test fun readingNeverWrites() {
+        phone.calendar(1, "Work"); choose("Work")
+        phone.event(10, 1, "Review", millis("2026-12-22T09:00", zone), millis("2026-12-22T10:00", zone))
+        google.stillThere(read("2026-12-22").events.single())
+        assertEquals(0, phone.writes)
+    }
+}

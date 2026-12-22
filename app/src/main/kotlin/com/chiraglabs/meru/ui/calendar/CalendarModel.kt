@@ -1,5 +1,8 @@
 package com.chiraglabs.meru.ui.calendar
 
+import com.chiraglabs.meru.calendar.Access
+import com.chiraglabs.meru.calendar.CalEvent
+import com.chiraglabs.meru.calendar.CalendarRead
 import com.chiraglabs.meru.data.DayScore
 import com.chiraglabs.meru.data.DayState
 import com.chiraglabs.meru.data.FrequencyMode
@@ -56,7 +59,7 @@ data class HabitDay(
         }
 }
 
-enum class BlockLook { KEPT, NOW, PLANNED, MISSED, TASK, TASK_DONE, OVERDUE, EXTRA }
+enum class BlockLook { KEPT, NOW, PLANNED, MISSED, TASK, TASK_DONE, OVERDUE, EXTRA, EVENT }
 
 /** A block on the Day timeline, drawn from [from] to [to] (minutes of the day). */
 data class DayBlock(
@@ -68,6 +71,7 @@ data class DayBlock(
     val meta: String,
     val habit: HabitEntity? = null,
     val task: TaskEntity? = null,
+    val event: CalEvent? = null,
     /** Time habits that are live get a Start button. */
     val startable: Boolean = false,
     /** Planned habits (not yet kept) can be held and dragged to another time. */
@@ -80,6 +84,7 @@ data class AllDayRow(
     val meta: String,
     val habit: HabitEntity? = null,
     val task: TaskEntity? = null,
+    val event: CalEvent? = null,
     val kept: Boolean = false,
     /** 0..1 for a count's progress bar; null draws no bar. */
     val progress: Float? = null,
@@ -113,6 +118,8 @@ data class CalendarDayUi(
     val nowMinute: Int?,
     val live: LiveWindow?,
     val starts: List<StartDot>,
+    /** Hours with nothing in them, now or later. Empty unless every chosen Google calendar was read. */
+    val free: List<Gap> = emptyList(),
 )
 
 /** Where each minute sits on the Day timeline: open stretches at [pxPerMinute], folds at [foldPx]. */
@@ -151,9 +158,9 @@ class Timeline(
 }
 
 /** How one thing on a day reads in Week and Month (the same looks Day's blocks use). */
-enum class ItemLook { KEPT, NOW, PLANNED, MISSED, TASK, TASK_DONE, OVERDUE }
+enum class ItemLook { KEPT, NOW, PLANNED, MISSED, TASK, TASK_DONE, OVERDUE, EVENT }
 
-/** One habit or task on a day, for Week's columns and Month's cells. [minute] is null for any time. */
+/** One habit, task or event on a day, for Week's columns and Month's cells. [minute] is null for any time. */
 data class CalItem(
     val key: String,
     val title: String,
@@ -161,11 +168,12 @@ data class CalItem(
     val look: ItemLook,
     val habit: HabitEntity? = null,
     val task: TaskEntity? = null,
+    val event: CalEvent? = null,
     /** A repeating task's later day: not a task row yet, it opens the task it repeats. */
     val preview: Boolean = false,
 )
 
-/** A Week column: the day's head, then everything on it in time order. [nowAt] is where today's now line sits. */
+/** A Week column: the day's head, a dot for each habit, then its tasks and events in time order. [nowAt] is where today's now line sits among [chips]. */
 data class WeekColumn(
     val day: Long,
     val label: String,
@@ -174,13 +182,32 @@ data class WeekColumn(
     val past: Boolean,
     val items: List<CalItem>,
     val nowAt: Int?,
+) {
+    val habits get() = items.filter { it.habit != null }
+    val chips get() = items.chips
+}
+
+/** What gets a line of its own in Week and Month: tasks and events, without the long events, which are bars. */
+val List<CalItem>.chips get() = filter { it.habit == null && it.event?.long != true }
+
+/** A long event across a week's columns [from] to [to]. */
+data class EventBar(val event: CalEvent, val from: Int, val to: Int, val row: Int, val startsBefore: Boolean, val goesOn: Boolean)
+
+data class CalendarWeekUi(val title: String, val kicker: String, val columns: List<WeekColumn>, val bars: List<EventBar> = emptyList())
+
+data class MonthCell(
+    val day: Long,
+    val number: Int,
+    val inMonth: Boolean,
+    val today: Boolean,
+    val past: Boolean,
+    val items: List<CalItem>,
+    /** The ring around its number: how the day's habits went. */
+    val arcs: List<Arc> = emptyList(),
 )
 
-data class CalendarWeekUi(val title: String, val kicker: String, val columns: List<WeekColumn>)
-
-data class MonthCell(val day: Long, val number: Int, val inMonth: Boolean, val today: Boolean, val past: Boolean, val items: List<CalItem>)
-
-data class CalendarMonthUi(val title: String, val kicker: String, val cells: List<MonthCell>)
+/** [bars] has one list for each week of [cells]. */
+data class CalendarMonthUi(val title: String, val kicker: String, val cells: List<MonthCell>, val bars: List<List<EventBar>> = emptyList())
 
 /** Drift check (CalendarMove): the last five planned starts against the window. */
 data class Drift(val starts: List<Int>, val lastLate: Int?, val axisFrom: Int, val axisTo: Int, val window: PlanWindow?, val movedYesterday: Int?)
@@ -260,6 +287,7 @@ object CalendarModel {
         /** Today's amount per habit, for all-day lines (Water: 3 of 8). */
         todayAmounts: Map<Long, Double> = emptyMap(),
         zone: ZoneId = ZoneId.systemDefault(),
+        google: CalendarRead = CalendarRead(Access.NONE),
     ): CalendarDayUi {
         val nowMinute = minuteOf(nowMillis, today, zone)
         val isToday = day == today
@@ -378,6 +406,24 @@ object CalendarModel {
                 task = t,
             )
         }
+        val events = google.events.filter { it.on(date, zone) }
+        for (e in events) {
+            if (e.long) {
+                allDay += AllDayRow(e.key, e.title, e.untilWords(date, zone) ?: e.source.name, event = e, look = ItemLook.EVENT)
+                continue
+            }
+            val from = if (e.firstDate(zone) < date) 0 else minuteOf(e.begin, day, zone)
+            blocks += DayBlock(
+                key = e.key,
+                title = e.title,
+                from = from,
+                // The clock going back can put an end before its start.
+                to = maxOf(from, if (e.lastDate(zone) > date || e.end >= tomorrow) 24 * 60 else minuteOf(e.end, day, zone)),
+                look = BlockLook.EVENT,
+                meta = e.timeWords(is24, zone) + " · " + e.source.name,
+                event = e,
+            )
+        }
         blocks.sortWith(compareBy({ it.from }, { it.title.lowercase() }))
 
         // Moments the day's habits are planned around, like Today's rail.
@@ -396,45 +442,65 @@ object CalendarModel {
             dayEnd = 24 * 60,
         )
 
-        val kicker = dayKicker(list, day, today, tasks.count { t -> t.dueAt?.let { it in day until tomorrow } == true })
+        val kicker = dayKicker(list, day, today, tasks.count { t -> t.dueAt?.let { it in day until tomorrow } == true }, events.size)
+
+        // Free time is said only when nothing is missing, so it's never a guess.
+        val awayAllDay = events.any { it.long && !it.free }
+        val free = if (google.access != Access.ON || !google.complete || awayAllDay || day < today) emptyList() else freeGaps(
+            busy = blocks.filter { it.event?.free != true }.map { it.from to it.to },
+            from = maxOf(wake(moments), if (isToday) (nowMinute + 14) / 15 * 15 else 0),
+            until = bed(moments),
+        )
 
         return CalendarDayUi(
             day = day,
             title = longDate(day, zone),
             kicker = kicker,
             strip = strip(habits, scores, book, day, today, nowMinute, zone),
-            allDay = allDay.sortedWith(compareBy({ it.task != null }, { it.title.lowercase() })),
+            allDay = allDay.sortedWith(compareBy({ if (it.habit != null) 0 else if (it.event != null) 1 else 2 }, { it.title.lowercase() })),
             blocks = blocks,
             moments = dayMoments,
             segments = segments,
             nowMinute = nowMinute.takeIf { isToday },
             live = live,
             starts = starts,
+            free = free,
         )
     }
+
+    /** The day runs from the first moment to the last: waking up to bedtime, unless someone has set neither. */
+    fun wake(moments: List<MomentEntity>): Int = minOf(moments.minOfOrNull { it.minuteOfDay } ?: (7 * 60), 9 * 60)
+    fun bed(moments: List<MomentEntity>): Int = maxOf(moments.maxOfOrNull { it.minuteOfDay } ?: (22 * 60), 21 * 60)
+
+    private fun eventCount(n: Int) = when (n) { 0 -> null; 1 -> "1 event"; else -> "$n events" }
 
     /**
      * The Day kicker: "3 KEPT · 4 TO GO · 1 MISSED" (and tasks) for today and
      * past days, "5 PLANNED" for later ones, "NOTHING PLANNED" for an empty day.
      */
-    fun dayKicker(list: List<HabitDay>, day: Long, today: Long, tasks: Int): String {
+    fun dayKicker(list: List<HabitDay>, day: Long, today: Long, tasks: Int, events: Int = 0): String {
         val live = list.filter { it.mark != Mark.REST && it.mark != Mark.OFF }
         val kept = live.count { it.mark == Mark.KEPT }
         val missed = live.count { it.mark == Mark.MISSED }
         val toGo = live.count { it.mark == Mark.PLANNED || it.mark == Mark.NOW }
         val taskWords = when (tasks) { 0 -> null; 1 -> "1 task"; else -> "$tasks tasks" }
         val parts = if (day > today) {
-            listOfNotNull(if (live.isNotEmpty()) "${live.size} planned" else null, taskWords)
+            listOfNotNull(if (live.isNotEmpty()) "${live.size} planned" else null, taskWords, eventCount(events))
         } else {
             listOfNotNull(
                 if (kept > 0 || day < today) "$kept kept" else null,
                 if (toGo > 0 && day == today) "$toGo to go" else null,
                 if (missed > 0) "$missed missed" else null,
                 taskWords,
+                eventCount(events),
             )
         }
         return parts.ifEmpty { listOf("nothing planned") }.joinToString(" · ").uppercase(Locale.getDefault())
     }
+
+    /** "Thu 22 October", for the small top. */
+    fun barDate(day: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        localDate(day, zone).format(DateTimeFormatter.ofPattern("EEE d MMMM", Locale.getDefault()))
 
     /** "Thursday, 22 October" (the year too when it isn't this one). */
     fun longDate(day: Long, zone: ZoneId = ZoneId.systemDefault()): String {
@@ -566,6 +632,7 @@ object CalendarModel {
         today: Long,
         nowMinute: Int,
         zone: ZoneId = ZoneId.systemDefault(),
+        google: CalendarRead = CalendarRead(Access.NONE),
     ): List<CalItem> {
         val out = ArrayList<CalItem>()
         for (hd in habitDays(habits, day, today, nowMinute, book, scores, zone)) {
@@ -601,6 +668,9 @@ object CalendarModel {
                 out += CalItem("r:${t.id}:$day", t.title, if (t.allDay) null else at.hour * 60 + at.minute, ItemLook.TASK, task = t, preview = true)
             }
         }
+        for (e in google.events) if (e.on(date, zone)) {
+            out += CalItem(e.key, e.title, if (e.long) null else if (e.firstDate(zone) < date) 0 else minuteOf(e.begin, day, zone), ItemLook.EVENT, event = e)
+        }
         return out.sortedWith(compareBy({ it.minute ?: -1 }, { it.task != null }, { it.title.lowercase() }))
     }
 
@@ -617,17 +687,33 @@ object CalendarModel {
         return date in repeat.copy(count = null).upcoming(anchor, anchor.plusDays(1), left - 1)
     }
 
-    /** "12 of 14 kept · 9 to go · 3 tasks" over (day, item) pairs. */
+    /** The long events of seven [days], as bars. */
+    private fun bars(days: List<LocalDate>, google: CalendarRead, zone: ZoneId): List<EventBar> {
+        val first = days.first()
+        val last = days.last()
+        val long = google.events.filter { it.long && it.firstDate(zone) <= last && it.lastDate(zone) >= first }.associateBy { it.key }
+        val spans = long.map { (key, e) -> Span(key, days.indexOf(maxOf(e.firstDate(zone), first)), days.indexOf(minOf(e.lastDate(zone), last))) }
+        val rows = bars(spans)
+        return spans.map { s ->
+            val e = long.getValue(s.key)
+            EventBar(e, s.from, s.to, rows.getValue(s.key), e.firstDate(zone) < first, e.lastDate(zone) > last)
+        }.sortedWith(compareBy({ it.row }, { it.from }))
+    }
+
+    /** "12 of 14 kept · 3 tasks · 5 events" over (day, item) pairs; what's to go only while nothing is due yet. */
     private fun countWords(items: List<Pair<Long, CalItem>>, today: Long): String {
         val habitsOnly = items.filter { it.second.habit != null }
         val kept = habitsOnly.count { it.second.look == ItemLook.KEPT }
         val due = kept + habitsOnly.count { it.second.look == ItemLook.MISSED }
         val toGo = habitsOnly.count { (d, i) -> (i.look == ItemLook.PLANNED || i.look == ItemLook.NOW) && d >= today }
         val tasks = items.count { it.second.task != null }
+        // A holiday across the week is one event.
+        val events = items.mapNotNull { it.second.event?.key }.toSet().size
         return listOfNotNull(
             if (due > 0) "$kept of $due kept" else null,
-            if (toGo > 0) "$toGo to go" else null,
+            if (toGo > 0 && due == 0) "$toGo to go" else null,
             when (tasks) { 0 -> null; 1 -> "1 task"; else -> "$tasks tasks" },
+            eventCount(events),
         ).joinToString(" · ").uppercase(Locale.getDefault())
     }
 
@@ -652,19 +738,20 @@ object CalendarModel {
         today: Long,
         nowMillis: Long,
         zone: ZoneId = ZoneId.systemDefault(),
+        google: CalendarRead = CalendarRead(Access.NONE),
     ): CalendarWeekUi {
         val nowMinute = minuteOf(nowMillis, today, zone)
         val days = weekDays(selected, zone)
         val columns = days.map { d ->
-            val list = items(habits, scores, book, tasks, d, today, nowMinute, zone)
-            val nowAt = if (d == today) list.indexOfFirst { it.minute != null && it.minute >= nowMinute }.let { if (it < 0) list.size else it } else null
+            val list = items(habits, scores, book, tasks, d, today, nowMinute, zone, google)
+            val nowAt = if (d == today) list.chips.indexOfFirst { it.minute != null && it.minute >= nowMinute }.let { if (it < 0) list.chips.size else it } else null
             val date = localDate(d, zone)
             WeekColumn(d, date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()), date.dayOfMonth, d == today, d < today, list, nowAt)
         }
         val first = localDate(days.first(), zone)
         val last = localDate(days.last(), zone)
         val words = countWords(columns.flatMap { c -> c.items.map { c.day to it } }, today)
-        return CalendarWeekUi(weekRange(first, last, zone), words.ifEmpty { "NOTHING PLANNED" }, columns)
+        return CalendarWeekUi(weekRange(first, last, zone), words.ifEmpty { "NOTHING PLANNED" }, columns, bars(days.map { localDate(it, zone) }, google, zone))
     }
 
     /** Month (board Month A): Monday-first weeks, each day listing everything on it. */
@@ -677,6 +764,7 @@ object CalendarModel {
         today: Long,
         nowMillis: Long,
         zone: ZoneId = ZoneId.systemDefault(),
+        google: CalendarRead = CalendarRead(Access.NONE),
     ): CalendarMonthUi {
         val nowMinute = minuteOf(nowMillis, today, zone)
         val first = localDate(monthOf, zone).withDayOfMonth(1)
@@ -688,13 +776,16 @@ object CalendarModel {
         while (!d.isAfter(gridEnd)) {
             val day = d.atStartOfDay(zone).toInstant().toEpochMilli()
             val inMonth = d.month == first.month
-            val list = if (inMonth) items(habits, scores, book, tasks, day, today, nowMinute, zone) else emptyList()
-            cells += MonthCell(day, d.dayOfMonth, inMonth, day == today, day < today, list)
+            val list = if (inMonth) items(habits, scores, book, tasks, day, today, nowMinute, zone, google) else emptyList()
+            cells += MonthCell(day, d.dayOfMonth, inMonth, day == today, day < today, list, if (inMonth) arcs(habitDays(habits, day, today, nowMinute, book, scores, zone)) else emptyList())
             d = d.plusDays(1)
         }
         val monthName = first.month.getDisplayName(TextStyle.FULL_STANDALONE, Locale.getDefault()) + " " + first.year
-        val words = countWords(cells.flatMap { c -> c.items.map { c.day to it } }, today)
-        return CalendarMonthUi(monthName, words.ifEmpty { "NOTHING PLANNED" }, cells)
+        val all = cells.flatMap { c -> c.items.map { c.day to it } }
+        // A month's tasks and events are too many to be news: how the habits went is.
+        val words = countWords(all.filter { it.second.habit != null }, today).ifEmpty { countWords(all, today) }
+        val bars = cells.chunked(7).map { week -> bars(week.map { localDate(it.day, zone) }, google, zone) }
+        return CalendarMonthUi(monthName, words.ifEmpty { "NOTHING PLANNED" }, cells, bars)
     }
 
     // ── Strip (the week of rings above the Day timeline) ────────────────

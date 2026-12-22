@@ -108,20 +108,17 @@ private fun <T> Choices(title: String, chosen: T, values: List<T>, label: (T) ->
 @Composable
 private fun CalendarRow() {
     val context = androidx.compose.ui.platform.LocalContext.current
-    fun granted() = listOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR)
-        .all { context.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED }
-    var on by remember { mutableStateOf(granted()) }
+    var on by remember { mutableStateOf(LiveCalendar.on(context)) }
     val ask = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
-    ) { on = granted() }
+    ) { LiveCalendar.set(context, LiveCalendar.permitted(context)); on = LiveCalendar.on(context) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Phone calendar")
             Note(if (on) "Meru Live reads it and can add events to it." else "Off. Events go to Meru as tasks.")
         }
-        if (on) Text("On", color = Gold) else TextButton(onClick = {
-            ask.launch(arrayOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR))
-        }) { Text("Allow") }
+        if (on) TextButton(onClick = { LiveCalendar.set(context, false); on = false }) { Text("Turn off") }
+        else TextButton(onClick = { ask.launch(LiveCalendar.permissions) }) { Text("Allow") }
     }
 }
 

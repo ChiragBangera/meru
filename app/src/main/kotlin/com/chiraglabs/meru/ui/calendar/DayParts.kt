@@ -18,15 +18,22 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +42,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -42,6 +50,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -56,7 +65,7 @@ import com.chiraglabs.meru.ui.theme.habitAccent
 import com.chiraglabs.meru.ui.theme.isDarkScheme
 import com.chiraglabs.meru.ui.theme.settled
 
-private val BlockShape = RoundedCornerShape(12.dp)
+private val BlockShape = RoundedCornerShape(10.dp)
 private val CardShape = RoundedCornerShape(20.dp)
 private val BLOCK_LEFT = 76.dp
 private val GUTTER = 16.dp
@@ -113,10 +122,12 @@ fun WeekStrip(days: List<StripDay>, onPick: (Long) -> Unit) {
     }
 }
 
-/** ALL DAY: practices without a time (Water), and all-day tasks, in one card. */
+/** ALL DAY: practices without a time (Water), all-day events and tasks. A long list waits behind "2 more". */
 @Composable
 fun AllDayCard(rows: List<AllDayRow>, onOpen: (AllDayRow) -> Unit) {
-    Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp).fillMaxWidth(), verticalAlignment = Alignment.Top) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val shown = if (open) rows else folded(rows)
+    Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp).fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Text(
             "ALL DAY",
             style = MeruMono.kicker.copy(fontSize = 10.sp, letterSpacing = 0.4.sp),
@@ -125,7 +136,7 @@ fun AllDayCard(rows: List<AllDayRow>, onOpen: (AllDayRow) -> Unit) {
             modifier = Modifier.width(48.dp).padding(top = 13.dp),
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            rows.forEach { r ->
+            shown.forEach { r ->
                 val paint = itemPaint(r.look, r.habit)
                 val shape = RoundedCornerShape(10.dp)
                 val border = paint.border
@@ -136,16 +147,16 @@ fun AllDayCard(rows: List<AllDayRow>, onOpen: (AllDayRow) -> Unit) {
                         .clip(shape)
                         .background(paint.fill)
                         .then(if (border != null) Modifier.border(1.dp, border, shape) else Modifier)
-                        .clickable(onClick = { onOpen(r) }, onClickLabel = if (r.task != null) "Edit task" else "Open habit")
+                        .clickable(onClick = { onOpen(r) }, onClickLabel = if (r.event != null) "Open event" else if (r.task != null) "Edit task" else "Open habit")
                         .semantics(mergeDescendants = true) {}
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ItemMark(r.look, r.habit, paint)
+                    ItemMark(r.look, r.habit, paint, event = r.event)
                     Spacer(Modifier.width(10.dp))
-                    Text(r.title, style = titleStyle.copy(fontSize = 14.sp), color = paint.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text(r.title, style = titleStyle.copy(fontSize = 14.sp), color = paint.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
-                    Text(r.meta, style = MonoMeta, color = paint.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+                    Text(r.meta, style = MonoMeta, color = paint.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))
                     r.progress?.let { p ->
                         val hue = paint.ink
                         val track = paint.ink.copy(alpha = 0.18f)
@@ -158,6 +169,17 @@ fun AllDayCard(rows: List<AllDayRow>, onOpen: (AllDayRow) -> Unit) {
                                 .drawBehind { drawRoundRect(hue, size = Size(size.width * p, size.height), cornerRadius = CornerRadius(3.dp.toPx())) },
                         )
                     }
+                }
+            }
+            if (folded(rows).size < rows.size) {
+                Row(
+                    Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { open = !open }.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val ink2 = MaterialTheme.colorScheme.onSurfaceVariant
+                    Text(if (open) "Show less" else "${rows.size - shown.size} more", style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold), color = ink2)
+                    Icon(if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null, Modifier.size(16.dp), tint = ink2)
                 }
             }
         }
@@ -198,40 +220,71 @@ fun WindowBar(timeline: Timeline, from: Int, to: Int, color: Color) {
     )
 }
 
+/** Side by side, 6 dp apart, between the rail and the edge. */
+private fun Modifier.inLane(lane: Lane, top: Float, height: Float) = layout { measurable, constraints ->
+    val gap = 6.dp.roundToPx()
+    val left = BLOCK_LEFT.roundToPx()
+    val width = ((constraints.maxWidth - left - GUTTER.roundToPx() - gap * (lane.of - 1)) / lane.of).coerceAtLeast(0)
+    val block = measurable.measure(Constraints.fixed(width, height.dp.roundToPx()))
+    layout(block.width, block.height) { block.placeRelative(left + (width + gap) * lane.index, top.dp.roundToPx()) }
+}
+
+/** An hour or more with nothing in it: tap to add there. */
+@Composable
+fun FreeTime(timeline: Timeline, gap: Gap, is24: Boolean, clear: (Float) -> Boolean, onAdd: () -> Unit) {
+    val ink3 = Roles.ink3
+    val middle = (timeline.y(gap.from) + timeline.y(gap.to)) / 2
+    // A moment named at the very middle keeps its place; this steps below it.
+    val y = if (clear(middle)) middle else middle + 20f
+    Box(
+        Modifier.offset(x = BLOCK_LEFT, y = (y - 22).dp).padding(end = GUTTER + BLOCK_LEFT).fillMaxWidth().height(44.dp).zIndex(1.5f)
+            .clickable(role = Role.Button, onClickLabel = "Add something here", onClick = onAdd),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.background(MaterialTheme.colorScheme.background).padding(horizontal = 10.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Icons.Rounded.Add, null, Modifier.size(12.dp), tint = ink3)
+            Text(gap.words(is24), style = MonoMeta, color = ink3, maxLines = 1)
+        }
+    }
+}
+
 private fun blockTop(timeline: Timeline, from: Int): Float = timeline.y(from) + 1
 
 fun blockHeight(timeline: Timeline, from: Int, to: Int): Float = maxOf(timeline.minBlock, timeline.y(to) - timeline.y(from) - 2)
 
 /**
- * Where each block is drawn: at its time, or just below the one before when
- * two short blocks sit back to back (a block is never shorter than 36 dp).
+ * Where each block is drawn: at its time, or just below the one before when two
+ * short ones sit back to back (a block is never shorter than two lines of text).
+ * Blocks side by side don't push each other: only what shares their strip does.
  */
-fun blockTops(timeline: Timeline, blocks: List<DayBlock>, momentMinutes: List<Int> = emptyList()): Map<String, Float> {
-    var bottom = Float.NEGATIVE_INFINITY
-    val labels = momentMinutes.map { timeline.y(it) }
+fun blockTops(timeline: Timeline, blocks: List<DayBlock>, lanes: Map<String, Lane> = lanes(blocks)): Map<String, Float> {
+    val placed = ArrayList<Pair<Lane, Float>>()
     return blocks.sortedBy { it.from }.associate { b ->
-        var top = maxOf(blockTop(timeline, b.from), bottom + 2f)
-        // A moment's label (16 dp tall, centred on its time) stays readable above a block that starts on it.
-        labels.firstOrNull { y -> top > y - 10f && top < y + 10f }?.let { y -> top = y + 10f }
-        bottom = top + blockHeight(timeline, b.from, b.to)
+        val lane = lanes[b.key] ?: Lane(0, 1)
+        val above = placed.filter { (l, _) -> l.index * lane.of < (lane.index + 1) * l.of && lane.index * l.of < (l.index + 1) * lane.of }.maxOfOrNull { it.second }
+        val top = maxOf(blockTop(timeline, b.from), (above ?: Float.NEGATIVE_INFINITY) + 2f)
+        placed += lane to top + blockHeight(timeline, b.from, b.to)
         b.key to top
     }
 }
 
 /** A block on the timeline, painted like Week and Month: kept solid, planned pale + outline, missed grey outline, task white. */
 @Composable
-fun Block(timeline: Timeline, b: DayBlock, top: Float, onTap: () -> Unit, onStart: () -> Unit, dragModifier: Modifier, ghost: String? = null) {
+fun Block(timeline: Timeline, b: DayBlock, top: Float, lane: Lane, onTap: () -> Unit, onStart: () -> Unit, dragModifier: Modifier, ghost: String? = null) {
     val look = b.look.item()
     val paint = itemPaint(look, b.habit)
     val height = blockHeight(timeline, b.from, b.to)
-    // Under two lines' room (34 dp, more at large text): one line.
-    val compact = height < 34f * maxOf(1f, LocalDensity.current.fontScale)
-    val base = Modifier
-        .offset(x = BLOCK_LEFT, y = top.dp)
-        .padding(end = GUTTER + BLOCK_LEFT)
-        .fillMaxWidth()
-        .height(height.dp)
-        .zIndex(2f)
+    // Under two lines' room (36 dp, more at large text): one line.
+    val scale = maxOf(1f, LocalDensity.current.fontScale)
+    val compact = height < 36f * scale
+    // A tall block says its name at the top, where it starts.
+    val tall = height >= 64f * scale
+    val alone = lane.of == 1
+    val base = Modifier.zIndex(2f).inLane(lane, top, height)
     val stateWords = when (b.look) {
         BlockLook.KEPT -> "kept"
         BlockLook.NOW -> "now"
@@ -241,6 +294,7 @@ fun Block(timeline: Timeline, b: DayBlock, top: Float, onTap: () -> Unit, onStar
         BlockLook.OVERDUE -> "task, overdue"
         BlockLook.EXTRA -> "second session"
         BlockLook.PLANNED -> "planned"
+        BlockLook.EVENT -> "event"
     }
     val border = paint.border
     Row(
@@ -252,30 +306,33 @@ fun Block(timeline: Timeline, b: DayBlock, top: Float, onTap: () -> Unit, onStar
                 else if (border != null) Modifier.border(if (look == ItemLook.NOW) 1.5.dp else 1.dp, border, BlockShape)
                 else Modifier,
             )
-            .clickable(onClick = onTap, onClickLabel = if (b.task != null) "Edit task" else "Open habit")
+            .clickable(onClick = onTap, onClickLabel = if (b.event != null) "Open event" else if (b.task != null) "Edit task" else "Open habit")
             // Inside clickable, so the hold-to-drag sees the press before the tap does.
             .then(dragModifier)
             .semantics(mergeDescendants = true) {
                 contentDescription = "${b.title}, $stateWords, ${b.meta.removeSuffix(" · hold to move")}" + if (b.movable) ". Hold and drag to move." else ""
             }
-            .padding(start = 12.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(start = if (alone) 12.dp else 10.dp, end = 8.dp, top = if (tall) 9.dp else 0.dp),
+        verticalAlignment = if (tall) Alignment.Top else Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (alone) 10.dp else 8.dp),
     ) {
         if (ghost != null) {
             val ring = CalColors.missed
             Box(Modifier.size(12.dp).drawBehind { drawCircle(ring, size.minDimension / 2f - 1.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx())) })
         } else {
-            ItemMark(look, b.habit, paint)
+            Box(if (tall) Modifier.padding(top = 3.dp) else Modifier) { ItemMark(look, b.habit, paint, event = b.event) }
         }
         val titleInk = if (ghost != null) Roles.ink3 else paint.ink
         val metaInk = if (ghost != null) Roles.ink3 else paint.ink2
         if (compact) {
-            // One line: the name, then its time.
+            // One line: the name, then its time in the room that's left.
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                Text(b.title, style = titleStyle, color = titleInk, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Spacer(Modifier.width(8.dp))
-                Text(ghost ?: b.meta, style = MonoMeta, color = metaInk, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(b.title, style = titleStyle, color = titleInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Beside another there's room for the name only; where it sits says when.
+                if (alone) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(ghost ?: b.meta, style = MonoMeta, color = metaInk, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                }
             }
         } else {
             Column(Modifier.weight(1f)) {
@@ -303,15 +360,12 @@ fun Block(timeline: Timeline, b: DayBlock, top: Float, onTap: () -> Unit, onStar
 
 /** Where a block was before it moved: settled, hollow mark, "was 9:30–10:20 am". */
 @Composable
-fun GhostBlock(timeline: Timeline, b: DayBlock, meta: String, top: Float = blockTop(timeline, b.from)) {
+fun GhostBlock(timeline: Timeline, b: DayBlock, meta: String, lane: Lane, top: Float = blockTop(timeline, b.from)) {
     val ink3 = Roles.ink3
     Row(
         Modifier
-            .offset(x = BLOCK_LEFT, y = top.dp)
-            .padding(end = GUTTER + BLOCK_LEFT)
-            .fillMaxWidth()
-            .height(blockHeight(timeline, b.from, b.to).dp)
             .zIndex(2f)
+            .inLane(lane, top, blockHeight(timeline, b.from, b.to))
             .settled(BlockShape)
             .padding(start = 12.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -320,7 +374,7 @@ fun GhostBlock(timeline: Timeline, b: DayBlock, meta: String, top: Float = block
         val ring = if (isDarkScheme) Color(0xFF4E4840) else Color(0xFFCFC9BD)
         Box(Modifier.size(14.dp).drawBehind { drawCircle(ring, size.minDimension / 2f - 1.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx())) })
         if (blockHeight(timeline, b.from, b.to) < 34f * maxOf(1f, LocalDensity.current.fontScale)) {
-            Text(b.title, style = titleStyle, color = ink3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Text(b.title, style = titleStyle, color = ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(meta, style = MonoMeta, color = ink3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         } else {
             Column(Modifier.weight(1f)) {

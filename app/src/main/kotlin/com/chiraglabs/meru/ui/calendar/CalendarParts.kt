@@ -1,13 +1,10 @@
 package com.chiraglabs.meru.ui.calendar
 
 import com.chiraglabs.meru.ui.components.LiveButton
-import androidx.compose.ui.zIndex
 
 import androidx.compose.ui.semantics.heading
 
-import androidx.compose.ui.graphics.graphicsLayer
 
-import androidx.compose.runtime.getValue
 
 import androidx.compose.foundation.layout.padding
 
@@ -57,6 +54,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
+import com.chiraglabs.meru.calendar.CalEvent
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.ui.components.MarkState
 import com.chiraglabs.meru.ui.components.StateMark
@@ -101,7 +99,7 @@ private fun NavSquare(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 /**
  * Calendar's header (boards Day, Week, Month): "Calendar" with a pill back to
  * now, the Day · Week · Month switch, then the date line, its counts in mono
- * and ‹ ›. A soft shade falls below once content scrolls under it.
+ * and ‹ ›. It scrolls away with the page (CalendarHeaderTuck.kt).
  */
 @Composable
 fun CalendarHeader(
@@ -114,80 +112,67 @@ fun CalendarHeader(
     next: String,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    scrolled: Boolean,
     /** The gear, as on Today, Habits and Effort; null leaves it out. */
     onOpenSettings: (() -> Unit)? = null,
 ) {
     val ink = MaterialTheme.colorScheme.onSurface
-    val shade by androidx.compose.animation.core.animateFloatAsState(if (scrolled) 1f else 0f, com.chiraglabs.meru.ui.theme.MotionTokens.standard(), label = "cal.shade")
-    Box(Modifier.fillMaxWidth().zIndex(1f)) {
-        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Calendar",
+                style = MaterialTheme.typography.displayLarge.copy(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold),
+                color = ink,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            val pillShape = RoundedCornerShape(18.dp)
+            Box(
+                Modifier
+                    .heightIn(min = 44.dp)
+                    .clickable(role = Role.Button, onClick = onPill),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
-                    "Calendar",
-                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold),
+                    pill,
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
                     color = ink,
-                    modifier = Modifier.weight(1f).semantics { heading() },
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(pillShape)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, pillShape)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                 )
-                val pillShape = RoundedCornerShape(18.dp)
-                Box(
-                    Modifier
-                        .heightIn(min = 44.dp)
-                        .clickable(role = Role.Button, onClick = onPill),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        pill,
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                        color = ink,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .clip(pillShape)
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, pillShape)
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                    )
-                }
-                LiveButton()
-                if (onOpenSettings != null) {
-                    // A 44 dp target pulled onto the gutter, where the other tabs keep theirs.
-                    Box(Modifier.offset(x = 10.dp)) {
-                        com.chiraglabs.meru.ui.components.HeaderTool(com.chiraglabs.meru.ui.navigation.MeruNavIcons.SettingsOutlined, "Settings", onOpenSettings)
-                    }
-                }
             }
-            Spacer(Modifier.height(12.dp))
-            switch()
-            Spacer(Modifier.height(14.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    androidx.compose.foundation.text.BasicText(
-                        title,
-                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.ExtraBold, color = ink),
-                        maxLines = 1,
-                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 20.sp),
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    androidx.compose.foundation.text.BasicText(
-                        kicker,
-                        style = MeruMono.kicker.copy(fontSize = 11.sp, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant),
-                        maxLines = 1,
-                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp),
-                    )
+            LiveButton()
+            if (onOpenSettings != null) {
+                // A 44 dp target pulled onto the gutter, where the other tabs keep theirs.
+                Box(Modifier.offset(x = 10.dp)) {
+                    com.chiraglabs.meru.ui.components.HeaderTool(com.chiraglabs.meru.ui.navigation.MeruNavIcons.SettingsOutlined, "Settings", onOpenSettings)
                 }
-                Spacer(Modifier.width(8.dp))
-                NavPair(previous, next, onPrevious, onNext)
             }
         }
-        Box(
-            Modifier
-                .align(Alignment.BottomStart)
-                .offset(y = 8.dp)
-                .fillMaxWidth()
-                .height(8.dp)
-                .graphicsLayer { alpha = shade }
-                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(ink.copy(alpha = 0.06f), ink.copy(alpha = 0f)))),
-        )
+        Spacer(Modifier.height(12.dp))
+        switch()
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                androidx.compose.foundation.text.BasicText(
+                    title,
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.ExtraBold, color = ink),
+                    maxLines = 1,
+                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 20.sp),
+                )
+                Spacer(Modifier.height(2.dp))
+                androidx.compose.foundation.text.BasicText(
+                    kicker,
+                    style = MeruMono.kicker.copy(fontSize = 11.sp, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant),
+                    maxLines = 1,
+                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            NavPair(previous, next, onPrevious, onNext)
+        }
     }
 }
 
@@ -283,16 +268,6 @@ fun MomentDiamond(modifier: Modifier = Modifier, size: Dp = 10.dp) {
     )
 }
 
-/** One legend entry: a mark and its words. */
-@Composable
-fun LegendItem(text: String, mark: @Composable () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        mark()
-        Spacer(Modifier.width(5.dp))
-        Text(text, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 @Composable
 fun SmallDot(color: Color, size: Dp = 10.dp, modifier: Modifier = Modifier) {
     Box(modifier.size(size).clip(CircleShape).background(color))
@@ -327,6 +302,7 @@ fun itemPaint(look: ItemLook, habit: HabitEntity?): ItemPaint {
         ItemLook.TASK -> ItemPaint(scheme.surface, scheme.outline, scheme.onSurface, scheme.onSurfaceVariant)
         ItemLook.TASK_DONE -> ItemPaint(scheme.surface, scheme.outline, Roles.ink3, Roles.ink3)
         ItemLook.OVERDUE -> ItemPaint(scheme.surface, scheme.outline, if (isDarkScheme) InkSaffron.DangerDark else InkSaffron.Danger, scheme.onSurfaceVariant)
+        ItemLook.EVENT -> ItemPaint(scheme.surfaceContainerHighest, null, scheme.onSurface, scheme.onSurfaceVariant)
     }
 }
 
@@ -338,11 +314,13 @@ fun BlockLook.item(): ItemLook = when (this) {
     BlockLook.TASK -> ItemLook.TASK
     BlockLook.TASK_DONE -> ItemLook.TASK_DONE
     BlockLook.OVERDUE -> ItemLook.OVERDUE
+    BlockLook.EVENT -> ItemLook.EVENT
 }
 
-/** The small mark before a name: a dot for a habit (filled when kept), a square for a task (filled when done, red when overdue). */
+/** The small mark before a name: a dot for a habit (filled when kept), a square for a task (filled when done, red when overdue), a small calendar for a Google event. */
 @Composable
-fun ItemMark(look: ItemLook, habit: HabitEntity?, paint: ItemPaint, size: Dp = 12.dp) {
+fun ItemMark(look: ItemLook, habit: HabitEntity?, paint: ItemPaint, size: Dp = 12.dp, event: CalEvent? = null) {
+    if (event != null) return EventMark(event.source.color, size)
     val task = look == ItemLook.TASK || look == ItemLook.TASK_DONE || look == ItemLook.OVERDUE
     val shape = if (task) RoundedCornerShape(size * 0.25f) else CircleShape
     val stroke = if (size < 10.dp) 1.5.dp else 2.dp
@@ -366,35 +344,5 @@ fun ItemMark(look: ItemLook, habit: HabitEntity?, paint: ItemPaint, size: Dp = 1
                 }
             })
         }
-    }
-}
-
-/** The key under the date: Kept · Planned · Missed · Task · Now, the same on Day, Week and Month. */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-fun CalendarKey(modifier: Modifier = Modifier) {
-    val sample = Color(0xFF716CBB)
-    val sampleTint = if (isDarkScheme) Color(0xFF2B2944) else Color(0xFFECECFF)
-    val sampleDark = Color(0xFFB0ADFB)
-    val main = if (isDarkScheme) sampleDark else sample
-    androidx.compose.foundation.layout.FlowRow(
-        modifier.semantics(mergeDescendants = true) {},
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        LegendItem("Kept") { Box(Modifier.size(width = 14.dp, height = 8.dp).clip(RoundedCornerShape(2.dp)).background(main)) }
-        LegendItem("Planned") {
-            Box(Modifier.size(width = 14.dp, height = 8.dp).clip(RoundedCornerShape(2.dp)).background(sampleTint).drawBehind {
-                drawRoundRect(main, style = Stroke(1.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
-            })
-        }
-        val missed = CalColors.missed
-        LegendItem("Missed") {
-            Box(Modifier.size(width = 14.dp, height = 8.dp).drawBehind {
-                drawRoundRect(missed, style = Stroke(1.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
-            })
-        }
-        LegendItem("Task") { ItemMark(ItemLook.TASK, null, itemPaint(ItemLook.TASK, null), size = 8.dp) }
-        LegendItem("Now") { Box(Modifier.size(width = 14.dp, height = 2.dp).background(Roles.now)) }
     }
 }

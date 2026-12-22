@@ -1,10 +1,8 @@
 package com.chiraglabs.meru.ui.settings
 
-import android.Manifest
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
-import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.chiraglabs.meru.MeruApp
+import com.chiraglabs.meru.live.LiveCalendar
 import com.chiraglabs.meru.live.LiveWidget
 import com.chiraglabs.meru.live.Voice
 import com.chiraglabs.meru.ui.components.AppPanel
@@ -114,10 +113,11 @@ internal fun VoicePage(onBack: () -> Unit, startAfter: Boolean = false, onReady:
     val habits by repo.allHabits.collectAsStateWithLifecycle(initialValue = emptyList())
     var sheet by remember { mutableStateOf(if (startAfter && !voice.ready) VoiceSheet.GoogleKey else null) }
     var more by remember { mutableStateOf(false) }
-    fun calendarAllowed() = listOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
-        .all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
-    var calendar by remember { mutableStateOf(calendarAllowed()) }
-    val askCalendar = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { calendar = calendarAllowed() }
+    var calendar by remember { mutableStateOf(LiveCalendar.on(context)) }
+    val askCalendar = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        LiveCalendar.set(context, LiveCalendar.permitted(context))
+        calendar = LiveCalendar.on(context)
+    }
     BackHandler(onBack = onBack)
 
     Column(
@@ -156,11 +156,11 @@ internal fun VoicePage(onBack: () -> Unit, startAfter: Boolean = false, onReady:
             AppRow("Voice", value = voice.voice, onClick = { sheet = VoiceSheet.Voice })
             AppRow("Sound", value = Voice.sounds.firstOrNull { it.first == voice.sound }?.second ?: "Auto", onClick = { sheet = VoiceSheet.Sound })
             SwitchRow("Phone calendar", if (calendar) "Meru can read it and add to it" else "Events go into Meru", calendar) { on ->
-                if (on) askCalendar.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR))
-                // Only Android can take a permission back: open its page for Meru.
-                else context.startActivity(
-                    android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null)),
-                )
+                if (on) askCalendar.launch(LiveCalendar.permissions)
+                else {
+                    LiveCalendar.set(context, false)
+                    calendar = false
+                }
             }
         }
 

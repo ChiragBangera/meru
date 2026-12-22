@@ -1,7 +1,8 @@
 # Privacy policy: Meru and Meru Live
 
-Effective 20 December 2026. Meru and Meru Live are open source; the code that does
-everything described here is in this repository.
+Effective 20 December 2026. The part on Google Calendar in Meru was added on 22 December 2026
+and applies from the first release after 0.9.0. Meru and Meru Live are open source; the code
+that does everything described here is in this repository.
 
 ## Meru
 
@@ -11,6 +12,13 @@ that goes online is voice (below, called Meru Live in its separate app), and onl
 session you start. Backups go to
 a file or folder you choose. Android's own device backup may copy app data to your Google
 account if you have that turned on in Android settings.
+
+**Google Calendar in Meru:** off until you allow Android's calendar permission and choose which
+calendars to show. Meru then reads the events for the days on screen from your phone's own
+calendar and shows them beside your habits and tasks. It keeps no copy: events are never saved,
+backed up, logged or sent anywhere. Only which calendars you chose (their names and accounts)
+is remembered, on this phone. Showing them here doesn't let Meru Live see them; that is a separate switch.
+Stop at any time in Settings → Google Calendar.
 
 Meru Live, built in or as the separate app, reads your day and makes the changes you ask
 for. The separate app gets in only because Android checks its signing certificate; no
@@ -46,8 +54,9 @@ you ask Meru Live to look up. Tavily's terms: <https://www.tavily.com/terms>.
 **Microphone:** used only during a session you start, from the app or its widget. A
 notification shows while a session runs, with a button to end it.
 
-**Phone calendar:** off until you allow it in Settings. Then Meru Live reads the next 7
-days and adds the events you ask for. Turn it off in Android's app settings at any time.
+**Phone calendar:** off until you allow it in Settings, under Voice. Then Meru Live reads the
+next 7 days and adds the events you ask for. In Meru, turn it off with the same switch; in the
+separate app, in its Settings or Android's app settings.
 
 **Your choices:** remove your keys in Settings → Talk to Meru (in the separate app, in its Settings), revoke permissions in
 Android settings, or uninstall the app. Nothing remains with us, because we never had it.
