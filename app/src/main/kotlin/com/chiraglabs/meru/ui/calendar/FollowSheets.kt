@@ -48,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -86,6 +87,7 @@ import com.chiraglabs.meru.ui.theme.Roles
 import com.chiraglabs.meru.ui.theme.elevation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
@@ -135,6 +137,21 @@ fun FollowHost(app: MeruApp, is24: Boolean, onVoice: () -> Unit) {
                 is FollowStep.Which -> WhichSheet(now, follow)
                 is FollowStep.Computer -> ComputerSheet(now.link, follow)
             }
+        }
+    }
+}
+
+/** "Show it" on a voice card: a calendar that is on the phone but not in Meru, by its key. */
+@Composable
+internal fun rememberShowCalendar(app: MeruApp, onShown: () -> Unit): (String) -> Unit {
+    val scope = rememberCoroutineScope()
+    val startSync = rememberStartSync(app.calendarEditor) { }
+    return { key ->
+        scope.launch {
+            val source = withContext(Dispatchers.IO) { app.googleCalendar.sources().firstOrNull { it.key == key } } ?: return@launch
+            app.follow.show(source, busyOnly = false, takesTime = null)
+            if (!source.syncOn) startSync(listOf(source.key))
+            onShown()
         }
     }
 }

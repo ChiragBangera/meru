@@ -115,7 +115,9 @@ internal class TurnResults(
             if (name in EventActions.ALL) calendar = true
             val found = name == EventActions.FIND && (result.optJSONArray("events")?.length() ?: 0) > 0
             // A look for a change is the way to it, not an answer. Finding nothing is worth hearing.
-            val answers = name in QUERY_TOOLS || name == EventActions.FIND && !TalkBackRules.onlyWantsAChange(words.current)
+            val offered = name == EventActions.FOLLOW && EventCard.of(result) != null
+            if (offered) synchronized(failed) { if (failed.removeAll { it.name == name } && failed.isEmpty()) needsSpeech = false }
+            val answers = offered || name in QUERY_TOOLS || name == EventActions.FIND && !TalkBackRules.onlyWantsAChange(words.current)
             if (answers) queryAnswered = true
             if (found) synchronized(failed) { if (failed.removeAll { it.name == name } && failed.isEmpty()) needsSpeech = false }
             else if (name == EventActions.FIND && !result.has("error")) { needsSpeech = true; synchronized(failed) { failed += Failed(name, args, "nothing found") } }

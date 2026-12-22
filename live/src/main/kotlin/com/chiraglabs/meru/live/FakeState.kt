@@ -135,6 +135,7 @@ internal class FakeState(
         "add_events" -> synchronized(lock) { keep(runBlocking { events.add(a, heard) }) }
         "update_event" -> synchronized(lock) { keep(runBlocking { events.change(a, heard) }) }
         "answer_event" -> synchronized(lock) { keep(runBlocking { events.answer(a) }) }
+        "follow_calendar" -> synchronized(lock) { keep(runBlocking { events.follow(a, heard) }) }
         "undo" -> undoLast()
         else -> err("unknown tool $name")
     }
@@ -149,7 +150,8 @@ internal class FakeState(
 
     /** Meru's own rules for spoken events, over a calendar in memory. */
     val book = PretendEventBook(zone)
-    private val events = VoiceEvents(book, Tasks(), PlainWording({ now().toLocalDate() }, zone), { now().atZone(zone).toInstant().toEpochMilli() }, zone, { null })
+    val dates = DatesDesk()
+    private val events = VoiceEvents(book, Tasks(), PlainWording({ now().toLocalDate() }, zone), { now().atZone(zone).toInstant().toEpochMilli() }, zone, { null }, desk = dates)
 
     private inner class Tasks : TaskBook {
         override suspend fun timed(from: Long, until: Long) = state.tasks.filter { !it.done && it.dueDate != null && it.dueTime != null }

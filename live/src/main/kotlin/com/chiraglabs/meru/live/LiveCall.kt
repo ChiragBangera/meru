@@ -235,6 +235,7 @@ internal class LiveCall(context: Context) {
     fun sendText(text: String) {
         val words = text.trim()
         if (words.isEmpty() || sending || undoing || demo) return
+        if (chat.keepsBack(words)) { quiet.touch(SystemClock.elapsedRealtime()); return }
         if (!active) start(words)
         else if (ready) send(words)
         else { queued = words; sending = true }
@@ -278,10 +279,10 @@ internal class LiveCall(context: Context) {
         }
     }
 
-    /** A tap on one of the card's answers. Meru made [id] and knows what it stands for; no words are needed. */
-    fun answer(id: String) {
-        if (id.isEmpty() || sending || undoing || toolBusy) return
-        val engine = tools ?: return
+    /** A tap on one of the card's answers. Meru made [id] and knows what it stands for; no words are needed. False: something else is being done. */
+    fun answer(id: String): Boolean {
+        if (id.isEmpty() || sending || undoing || toolBusy) return false
+        val engine = tools ?: return false
         quiet.touch(SystemClock.elapsedRealtime())
         val conversation = chat
         val asked = conversation.card
@@ -304,6 +305,7 @@ internal class LiveCall(context: Context) {
                 conversation.error = "Couldn’t reach Meru. Nothing was changed."
             } finally { undoing = false }
         }
+        return true
     }
 
     fun showTranscript() {

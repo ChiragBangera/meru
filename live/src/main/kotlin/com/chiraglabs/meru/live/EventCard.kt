@@ -22,7 +22,9 @@ data class EventCard(
 
     /** [act] is what a tap does, with [value]: an answer's id, an event's number or a moment. */
     data class Button(val label: String, val act: Act, val value: String = "", val main: Boolean = false)
-    enum class Act { ANSWER, UNDO, OPEN_EVENT, OPEN_CALENDAR, ANDROID_SETTINGS, CHOOSE_CALENDARS, TURN_ON }
+    enum class Act { ANSWER, UNDO, OPEN_EVENT, OPEN_CALENDAR, ANDROID_SETTINGS, CHOOSE_CALENDARS, TURN_ON,
+        /** For following a calendar: [value] is an address, or for SHOW_CALENDAR the calendar's key. */
+        OPEN_SITE, LOOK_INSIDE, PASTE_LINK, ADD_KEY, SHOW_CALENDAR, SEE_DATES }
 
     fun json(): JSONObject = JSONObject().put("kind", kind.name).put("kicker", kicker).put("line", line).put("undo", undo).apply {
         notice?.let { put("notice", it) }

@@ -94,6 +94,13 @@ class Follow(
         if (google.allowed()) google.choices.expect(name, google.sources().map { it.key }.toSet() + google.choices.state.value.calendars.map { it.key }, google.clock())
     }
 
+    /** A site that has a calendar, opened by [open]. Its own button may add it, so what arrives is waited for. */
+    fun site(address: String, open: (String) -> Unit) {
+        val link = FeedLink.of(address) ?: return
+        expect(link.site)
+        open(link.address)
+    }
+
     /** Google's own page is open in the browser. */
     fun handedOver(inside: FollowStep.Inside) { expect(inside.name); away = inside.link }
 

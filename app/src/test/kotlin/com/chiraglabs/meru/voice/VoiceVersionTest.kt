@@ -19,7 +19,7 @@ class VoiceVersionTest {
     }
 
     @Test fun theEventActionsAreAnnouncedToNewBuildsOnly() {
-        val events = listOf(VoiceContract.FIND_EVENTS, VoiceContract.ADD_EVENTS, VoiceContract.UPDATE_EVENT, VoiceContract.ANSWER_EVENT)
+        val events = listOf(VoiceContract.FIND_EVENTS, VoiceContract.ADD_EVENTS, VoiceContract.UPDATE_EVENT, VoiceContract.ANSWER_EVENT, VoiceContract.FOLLOW_CALENDAR)
         fun offered(version: Int) = VoiceContract.versionReply(JSONObject().put("version", version)).getJSONArray("actions").toString()
         for (e in events) { assertTrue(e, offered(2).contains(e)); assertFalse(e, offered(1).contains(e)) }
     }

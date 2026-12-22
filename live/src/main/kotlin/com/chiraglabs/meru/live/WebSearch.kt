@@ -32,6 +32,8 @@ class WebSearch internal constructor(
     private constructor(key: String, tavilyKey: String, http: OkHttpClient) :
         this(tavilyKey, http, GeminiPageExtractor(key, http))
 
+    override val finds get() = tavilyKey.isNotBlank()
+
     override fun search(query: String, need: String): JSONObject =
         if (tavilyKey.isNotBlank()) tavily(query, need) ?: wikipedia(query, need) else wikipedia(query, need)
 
@@ -45,7 +47,7 @@ class WebSearch internal constructor(
         if (text.length < 200) return JSONObject().put("error", "the page had no readable text (it may need a browser)")
         val answer = extractor.extract(need, url, text.take(80_000))?.let { grounded(it, text) }
             ?: return JSONObject().put("error", "couldn't read the page's facts")
-        return JSONObject().put("via", url).put("answer", answer)
+        return JSONObject().put("via", url).put("answer", answer).put("calendars", JSONArray(FeedLink.onPage(html, url).map { it.address }))
     }
 
     private fun tavily(query: String, need: String): JSONObject? {

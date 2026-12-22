@@ -34,13 +34,15 @@ class FakeMeru(
         "add_habit", "update_habit", "start_timer", "stop_timer", "pause_timer", "resume_timer",
         "pause_habit", "resume_habit", "delete_habit", "add_task", "update_task", "complete_task",
         "tick_checklist_item", "delete_task", "undo", "log_day", "add_note", "get_stats",
-        "find_events", "add_events", "update_event", "answer_event")
+        "find_events", "add_events", "update_event", "answer_event", "follow_calendar")
 
     override fun call(name: String, args: JSONObject, heard: List<String>): JSONObject = store.call(name, args, heard)
 
     private val store = FakeState(now, zone, existingLunch, onChange)
     /** The pretend calendar. The rules over it are the real ones ([VoiceEvents]). */
     val book: PretendEventBook get() = store.book
+    /** Dates waiting to be looked at. */
+    val desks: DatesDesk get() = store.dates
     /** Looked-up lists, for a conversation with this Meru. */
     internal val desk = EventPreparation(now, zone)
     fun snapshot(): MeruState = store.snapshot()

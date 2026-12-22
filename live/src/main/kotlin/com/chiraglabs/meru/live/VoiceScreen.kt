@@ -1,6 +1,8 @@
 package com.chiraglabs.meru.live
 
 import android.app.TimePickerDialog
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -200,7 +202,10 @@ private fun EventPanel(card: EventCard, call: LiveCall) {
             when (b.act) {
                 EventCard.Act.ANSWER -> call.answer(b.value)
                 EventCard.Act.UNDO -> call.undo()
-                else -> if (!context.openFor(b, meru ?: context.packageName) && meru != null)
+                EventCard.Act.OPEN_SITE -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(b.value)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                // Meru opens links itself, and only after a tap: this fills its field.
+                EventCard.Act.LOOK_INSIDE -> meru?.let { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("webcal://" + b.value.substringAfter("://"))).setPackage(it)) } }
+                else -> if (b.act == EventCard.Act.SEE_DATES && !call.answer(DatesDesk.SEE)) Unit else if (!context.openFor(b, meru ?: context.packageName) && meru != null)
                     context.packageManager.getLaunchIntentForPackage(meru)?.let { runCatching { context.startActivity(it) } }
             }
         })

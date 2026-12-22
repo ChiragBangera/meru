@@ -63,6 +63,14 @@ class FeedLink private constructor(private val url: HttpUrl, private val open: B
         /** The first calendar link in what was typed or pasted. */
         fun inText(text: String): FeedLink? = links(text).filter(::isCalendar).firstNotNullOfOrNull { of(it) }
 
+        /** Calendars a page links to, in the open. A page's own links are often written without its site. */
+        fun onPage(html: String, address: String): List<FeedLink> {
+            val base = address.toHttpUrlOrNull() ?: return emptyList()
+            return Regex("""href\s*=\s*["']([^"'<>\s]+)["']""", RegexOption.IGNORE_CASE).findAll(html).map { it.groupValues[1].replace("&amp;", "&") }
+                .filter(::isCalendar).mapNotNull { link -> of(link.takeIf { SCHEME.containsMatchIn(it) } ?: base.resolve(link)?.toString() ?: return@mapNotNull null) }
+                .filter { it.feed && !it.private }.distinctBy { it.address }.take(3).toList()
+        }
+
         /** There is a calendar link in it, whether or not Meru may open it. */
         fun mentioned(text: String): Boolean = links(text).any(::isCalendar)
 

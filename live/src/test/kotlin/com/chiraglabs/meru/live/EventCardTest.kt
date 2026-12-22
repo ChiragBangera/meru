@@ -41,7 +41,9 @@ class EventCardTest {
         assertEquals(2000L, e.getLongExtra("endTime", 0))
         assertEquals("content://com.android.calendar/time/1000", eventIntent(button(EventCard.Act.OPEN_CALENDAR, "1000"), "meru")!!.data.toString())
         assertEquals("package:com.example.meru", eventIntent(button(EventCard.Act.ANDROID_SETTINGS), "com.example.meru")!!.data.toString())
-        for (b in listOf(button(EventCard.Act.OPEN_EVENT, "42"), button(EventCard.Act.OPEN_CALENDAR), button(EventCard.Act.CHOOSE_CALENDARS), button(EventCard.Act.TURN_ON, "a1")))
+        for (b in listOf(button(EventCard.Act.OPEN_EVENT, "42"), button(EventCard.Act.OPEN_CALENDAR), button(EventCard.Act.CHOOSE_CALENDARS), button(EventCard.Act.TURN_ON, "a1"),
+            // Meru has to know first that a calendar may arrive.
+            button(EventCard.Act.OPEN_SITE, "https://council.example/x"), button(EventCard.Act.LOOK_INSIDE, "https://council.example/x.ics"), button(EventCard.Act.SEE_DATES)))
             assertNull(b.toString(), eventIntent(b, "meru"))
     }
 

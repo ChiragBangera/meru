@@ -20,6 +20,10 @@ internal class EventActions(
     /** Meru's own question about an event is waiting for an answer. */
     var open = false
         private set
+    /** The question is about dates on their screen. */
+    private var reviewing = false
+    /** This Meru shows a long list before it saves one. */
+    private val reviews get() = meru.actions.isEmpty() || FOLLOW in meru.actions
     /** What they had just said when it was asked. */
     private var askedAfter = ""
     /** Events saved as tasks in this conversation, so the same one isn't added twice. */
@@ -50,14 +54,18 @@ internal class EventActions(
         val said = counts()
         val wanted = Where.of(said) == Where.CALENDAR
         if (wanted && !calendar && Where.namesGoogle(said)) return JSONObject().put("error", OLD)
-        val there = wanted && calendar
+        // Dates found while looking for a calendar to follow are for the calendar too.
+        val sought = desk.found.lists[args.optString("from_list").trim()]?.sought == true
+        val there = calendar && (wanted || sought)
+        // "Yes, add them", with the list on their screen: Meru adds what is ticked there.
+        if (reviewing && open) return history.tracked(ADD, asked(meru.call(ADD, JSONObject(), said)))
         if (there) closeIfRefused()
         // "Work", after "which calendar?": Meru holds the request the answer belongs to.
         if (there && open && !args.has("events") && !args.has("from_list")) return history.tracked(ADD, asked(meru.call(ADD, args, said)))
-        val ready = desk.ready(args, if (there) emptyList() else asTasks)
+        val ready = desk.ready(args, if (there) emptyList() else asTasks, shown = there && reviews, sought = sought)
         ready.reply?.let { return it }
         if (there) {
-            val request = JSONObject().put("events", JSONArray(ready.events.map { it.args() })).put("listed", ready.listed)
+            val request = JSONObject().put("events", JSONArray(ready.events.map { it.args() })).put("listed", ready.listed).put("site", ready.site).put("review", sought)
             for (key in listOf("remind_before", "remind_at")) args.opt(key)?.let { request.put(key, it) }
             val r = asked(meru.call(ADD, request, said))
             // Their calendar isn't voice's to use, and they didn't name Google: a task, as before.
@@ -109,8 +117,9 @@ internal class EventActions(
         }
     }
 
-    private fun asked(r: JSONObject): JSONObject {
+    internal fun asked(r: JSONObject): JSONObject {
         open = r.optBoolean("needs_answer")
+        reviewing = open && r.optBoolean("dates")
         if (open) askedAfter = heard().lastOrNull().orEmpty()
         return r
     }
@@ -125,8 +134,9 @@ internal class EventActions(
         const val FIND = "find_events"
         const val ADD = "add_events"
         const val CHANGE = "update_event"
+        const val FOLLOW = "follow_calendar"
         /** What these answer with can hold other people's words, so logs keep only their names and counts. */
-        val ALL = setOf(FIND, ADD, CHANGE)
+        val ALL = setOf(FIND, ADD, CHANGE, FOLLOW)
         private const val MOST_LOOKS = 3
         private const val OLD = "this Meru can't use their Google Calendar by voice yet: they need to update Meru. Habits and tasks work."
     }

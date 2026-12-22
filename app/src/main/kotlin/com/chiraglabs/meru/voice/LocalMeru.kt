@@ -35,4 +35,5 @@ internal fun voiceActions(app: MeruApp) = VoiceActions(
     book = GoogleEventBook(app.googleCalendar, app.calendarEditor, app.eventReminders, { NotifChannels.allowedBySystem(app, NotifKind.TASK_DUE) && runBlocking { NotifPrefs(app).isOn(NotifKind.TASK_DUE) } }) { VoiceCalendar.state(app) },
     is24 = { DateFormat.is24HourFormat(app) },
     firstRef = Random.nextInt(100, 900),
+    desk = app.datesDesk,
 )
