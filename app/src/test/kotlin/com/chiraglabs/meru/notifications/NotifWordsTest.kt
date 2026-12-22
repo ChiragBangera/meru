@@ -15,6 +15,12 @@ class NotifWordsTest {
     }
 
     @Test
+    fun `a planned time isn't called due`() {
+        assertEquals(CardWords("Fix the gate · planned for now", "You planned it for this time"), NotifWords.taskPlanned("Fix the gate", " "))
+        assertEquals("Bring the drill", NotifWords.taskPlanned("Fix the gate", "Bring the drill").body)
+    }
+
+    @Test
     fun `time nudge says the minutes and the window`() {
         val w = NotifWords.timeNudge("Meditate", Anchor.After("Coffee"), 20, 7 * 60 + 10, is24 = false)
         assertEquals("20 min · on plan until 7:10 am", w.body)
@@ -115,5 +121,10 @@ class NotifWordsTest {
         assertEquals(CardWords("City v Spurs started at 8 pm", "Football"), said(com.chiraglabs.meru.calendar.News.Started("City v Spurs", eight, null), "2026-12-26T21:00"))
         assertEquals(CardWords("An event started at 8 pm", "Football"), said(com.chiraglabs.meru.calendar.News.Started(null, eight, null), "2026-12-26T20:30"))
         assertEquals(CardWords("The event you set this for is gone", "It was at 8 pm · Football"), said(com.chiraglabs.meru.calendar.News.Gone(eight), "2026-12-26T19:50"))
+    }
+
+    @Test
+    fun `the evening notification plans a day by its name`() {
+        assertEquals("Plan Wednesday", NotifWords.eveningPlan("Wednesday").title)
     }
 }

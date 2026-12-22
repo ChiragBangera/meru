@@ -53,6 +53,15 @@ data class TaskEntity(
      * reminds at 2:50). Null: at the due time, as every task before v25 did; 0: at the time.
      */
     val remindBefore: Int? = null,
+    /**
+     * When you mean to do it (22 Dec 2026), beside [dueAt]: a day (as [java.time.LocalDate.toEpochDay])
+     * and a clock time, so another time zone keeps "10:15 pm". Read it with [timeOn]; it never makes a task late.
+     */
+    val plannedDay: Long? = null,
+    val plannedMinute: Int? = null,
+    val plannedMinutes: Int? = null,
+    /** Rings at the planned time. */
+    val plannedRemind: Boolean = false,
 )
 
 const val NUDGE_QUIET = 0

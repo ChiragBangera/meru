@@ -49,8 +49,9 @@ object DataExporter {
      * v11 adds how Meru nudges each habit and task (Room v23).
      * v12 adds tasks that never end (Room v24).
      * v13 adds reminders before a task's time, the day log and notes (Room v25).
+     * v14 adds a task's planned time and whether a one-day time rings (Room v27).
      */
-    const val BACKUP_FORMAT_VERSION = 13
+    const val BACKUP_FORMAT_VERSION = 14
 
     /** Every array section [toJson] can write. At least one must exist for a
      *  file to be considered a Meru backup. */
@@ -185,6 +186,10 @@ object DataExporter {
             o.put("recurAfterDays", t.recurAfterDays ?: JSONObject.NULL)
             o.put("nudge", t.nudge)
             o.put("neverEnds", t.neverEnds)
+            o.put("plannedDay", t.plannedDay?.let { java.time.LocalDate.ofEpochDay(it).toString() } ?: JSONObject.NULL)
+            o.put("plannedMinute", t.plannedMinute ?: JSONObject.NULL)
+            o.put("plannedMinutes", t.plannedMinutes ?: JSONObject.NULL)
+            o.put("plannedRemind", t.plannedRemind)
             tasksArr.put(o)
         }
         root.put("tasks", tasksArr)
@@ -304,7 +309,8 @@ object DataExporter {
                             .put("day", formatIso(po.day))
                             .put("minute", po.minute)
                             .put("durationMinutes", po.durationMinutes)
-                            .put("extra", po.extra),
+                            .put("extra", po.extra)
+                            .put("remind", po.remind),
                     )
                 }
             },
@@ -451,7 +457,7 @@ object DataExporter {
         }
 
         val tasksCsv = buildString {
-            appendLine("id,title,notes,due_at,all_day,priority,done,completed_at,checklist_json,created_at,sort_order,reminder_enabled,is_pinned,updated_at,stage,duration_minutes,recurrence,recur_after_days,nudge,never_ends")
+            appendLine("id,title,notes,due_at,all_day,priority,done,completed_at,checklist_json,created_at,sort_order,reminder_enabled,is_pinned,updated_at,stage,duration_minutes,recurrence,recur_after_days,nudge,never_ends,planned_day,planned_minute,planned_minutes")
             payload.tasks.forEach { t ->
                 appendLine(
                     listOf(
@@ -475,6 +481,9 @@ object DataExporter {
                         t.recurAfterDays ?: "",
                         t.nudge,
                         t.neverEnds,
+                        t.plannedDay?.let { java.time.LocalDate.ofEpochDay(it) } ?: "",
+                        t.plannedMinute ?: "",
+                        t.plannedMinutes ?: "",
                     ).joinToString(","),
                 )
             }
@@ -747,7 +756,10 @@ object DataExporter {
             ).let { t ->
                 val stage = if (o.has("stage")) o.optInt("stage", TaskStage.NEXT.ordinal) else TaskStage.NEXT.ordinal
                 val nudge = if (o.has("nudge")) o.optInt("nudge", NUDGE_NORMAL).coerceIn(NUDGE_QUIET, NUDGE_NORMAL) else if (t.reminderEnabled) NUDGE_NORMAL else NUDGE_QUIET
-                t.copy(stage = stageFor(t.done, stage), nudge = nudge)
+                val day = runCatching { java.time.LocalDate.parse(o.getString("plannedDay")).toEpochDay() }.getOrNull()
+                val minute = optIntOrNull(o, "plannedMinute")?.takeIf { it in 0 until 24 * 60 }
+                val planned = if (day == null || minute == null) t else t.copy(plannedDay = day, plannedMinute = minute, plannedMinutes = optIntOrNull(o, "plannedMinutes"), plannedRemind = o.optBoolean("plannedRemind", false))
+                planned.copy(stage = stageFor(t.done, stage), nudge = nudge)
             }
         }
 
@@ -824,6 +836,7 @@ object DataExporter {
                 minute = o.getInt("minute"),
                 durationMinutes = o.optInt("durationMinutes", 0),
                 extra = o.optBoolean("extra", false),
+                remind = o.optBoolean("remind", false),
             )
         }
 

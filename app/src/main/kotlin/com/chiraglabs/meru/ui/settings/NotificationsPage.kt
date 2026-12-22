@@ -236,7 +236,7 @@ fun NotificationsPage(onBack: () -> Unit) {
             val k = NotifKind.EVENING_PLAN
             SwitchRow(
                 title = k.title,
-                subtitle = if (on[k] != false && k in muted && allowed) "Muted in Android settings" else clockWords(evening, is24) + " · shape tomorrow in a minute",
+                subtitle = if (on[k] != false && k in muted && allowed) "Muted in Android settings" else clockWords(evening, is24) + " · plan tomorrow in a minute",
                 checked = on[k] != false,
                 divider = false,
             ) { toggle(k, it) }

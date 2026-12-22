@@ -188,6 +188,17 @@ fun TaskEditSheet(
 
                 Section("WHEN")
                 WhenPanel(d, today, is24) { d = it }
+                if (initial != null && !d.unplanned) TaskList.plannedRow(initial, com.chiraglabs.meru.ui.today.nowHere(), is24)?.let { (title, words) ->
+                    Spacer(Modifier.height(12.dp))
+                    Panel {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RowText(title, words, Modifier.weight(1f).semantics(mergeDescendants = true) {})
+                            IconButton(onClick = { d = d.copy(unplanned = true) }, modifier = Modifier.size(44.dp)) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear the planned time", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
 
                 Section("WHEN IT'S DONE")
                 Panel {

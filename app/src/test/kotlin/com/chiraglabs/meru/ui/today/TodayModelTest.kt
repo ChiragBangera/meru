@@ -41,14 +41,14 @@ class TodayModelTest {
         todayEffort = effort, hasHistory = false,
     )
 
-    private fun build(habits: List<Pair<HabitEntity, HabitRowUi>>, completions: List<CompletionEntity>, nowMinute: Int, tasks: List<TaskEntity> = emptyList(), pinned: Set<String> = emptySet()): TodayUi {
+    private fun build(habits: List<Pair<HabitEntity, HabitRowUi>>, completions: List<CompletionEntity>, nowMinute: Int, tasks: List<TaskEntity> = emptyList(), pinned: Set<String> = emptySet(), overlaps: Map<String, String> = emptyMap()): TodayUi {
         val hs = habits.map { it.first }
         val now = today + nowMinute * 60_000L
         val plans = HabitGroups.build(
             hs, PlanBook(moments, hs.map { planVersionOf(it, day(-10)) }, emptyList(), emptyList(), hs, zone),
             moments, completions, emptyList(), emptyList(), today, now, zone,
         )
-        return TodayModel.build(habits.map { it.second }, plans, moments, tasks, today, now, is24 = false, pinned = pinned, zone = zone)
+        return TodayModel.build(habits.map { it.second }, plans, moments, tasks, today, now, is24 = false, pinned = pinned, overlaps = overlaps, zone = zone)
     }
 
     private val meditate = habit(1, "Meditate", PlanKind.MOMENT, 0, coffee, TrackingMode.MINUTES, 20.0)
@@ -134,5 +134,57 @@ class TodayModelTest {
         assertEquals("1:20 pm", railClock(13 * 60 + 20, is24 = false))
         assertEquals("1:20", railClock(13 * 60 + 20, is24 = false, short = true))
         assertEquals("12:05", railClock(5, is24 = false, short = true))
+    }
+
+    // ── Planned times (PRD 4 phase A) ────────────────────────────────────
+
+    private val pack = TaskEntity(id = 31, title = "Pack", dueAt = day(1), allDay = true, durationMinutes = 30, plannedDay = monday.toEpochDay(), plannedMinute = 1335, plannedMinutes = 30)
+
+    @Test
+    fun `a planned task is on the rail at its planned time, with when it's due`() {
+        val ui = build(emptyList(), emptyList(), 1110, listOf(pack))
+        val item = ui.sections.flatMap { it.entries }.filterIsInstance<RailEntry.Item>().single().item
+        assertEquals(listOf<Any?>("t:31", 1335, "Task · 30 min · due tomorrow"), listOf(item.key, item.minute, item.line))
+        assertTrue(ui.dayBar.marks.any { it.minute == 1335 && it.square })
+        assertEquals("Task · 30 min", build(emptyList(), emptyList(), 1110, listOf(pack.copy(dueAt = null))).let { u -> (u.sections.flatMap { it.entries }.single() as RailEntry.Item).item.line })
+    }
+
+    @Test
+    fun `when the planned time has passed it is still open, until midnight`() {
+        assertEquals(listOf("t:31"), build(emptyList(), emptyList(), 1380, listOf(pack)).stillOpen.map { it.key })
+        val gone = build(emptyList(), emptyList(), 1380, listOf(pack.copy(plannedDay = monday.minusDays(1).toEpochDay())))
+        assertTrue(gone.stillOpen.isEmpty() && gone.allDay.isEmpty() && gone.sections.isEmpty())
+    }
+
+    @Test
+    fun `a weekly habit planned for today is on the rail, and without a plan it isn't on Today`() {
+        val guitar = habit(9, "Guitar", PlanKind.ANYTIME, tracking = TrackingMode.MINUTES, target = 45.0, unit = "min").copy(frequencyMode = FrequencyMode.WEEKLY.ordinal, timesPerWeek = 4)
+        fun ui(overrides: List<com.chiraglabs.meru.data.PlanOverrideEntity>): TodayUi {
+            val now = today + 1110 * 60_000L
+            val plans = HabitGroups.build(listOf(guitar), PlanBook(moments, listOf(planVersionOf(guitar, day(-10))), overrides, emptyList(), listOf(guitar), zone), moments, emptyList(), emptyList(), emptyList(), today, now, zone)
+            return TodayModel.build(listOf(row(guitar)), plans, moments, emptyList(), today, now, is24 = false, zone = zone)
+        }
+        assertTrue(ui(emptyList()).let { it.sections.isEmpty() && it.allDay.isEmpty() })
+        val put = ui(listOf(com.chiraglabs.meru.data.PlanOverrideEntity(habitId = 9, day = today, minute = 1185, durationMinutes = 45)))
+        val item = put.sections.flatMap { it.entries }.filterIsInstance<RailEntry.Item>().single().item
+        assertEquals("h:9" to 1185, item.key to item.minute)
+        assertTrue(put.dayBar.marks.any { it.minute == 1185 && !it.square })
+    }
+
+    @Test
+    fun `a planned thing under a meeting says so in its row`() {
+        val pack = TaskEntity(id = 7, title = "Pack", durationMinutes = 30, plannedDay = java.time.Instant.ofEpochMilli(today).atZone(zone).toLocalDate().toEpochDay(), plannedMinute = 1185, plannedMinutes = 30)
+        fun line(overlaps: Map<String, String>) = build(emptyList(), emptyList(), 1110, listOf(pack), overlaps = overlaps).sections.flatMap { it.entries }.filterIsInstance<RailEntry.Item>().single().item.line
+        assertEquals("Task · 30 min", line(emptyMap()))
+        assertEquals("Task · overlaps a busy time", line(mapOf("t:7" to "overlaps a busy time")))
+        assertEquals("Task · 30 min", line(mapOf("t:8" to "overlaps a busy time")))
+    }
+
+    @Test
+    fun `a task says how long it takes, or what its note says`() {
+        val t = TaskEntity(title = "Cook dinner", durationMinutes = 45)
+        assertEquals("Task · 45 min", TodayModel.taskLine(t))
+        assertEquals("Task · the good pan", TodayModel.taskLine(t.copy(notes = "the good pan\nand rice")))
+        assertEquals("Task", TodayModel.taskLine(t.copy(durationMinutes = null)))
     }
 }

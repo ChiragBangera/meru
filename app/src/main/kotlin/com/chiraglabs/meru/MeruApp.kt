@@ -40,6 +40,14 @@ class MeruApp : Application(), Configuration.Provider {
     val googleCalendar: com.chiraglabs.meru.calendar.GoogleCalendar by lazy {
         com.chiraglabs.meru.calendar.GoogleCalendar(this, com.chiraglabs.meru.calendar.CalendarChoices(noBackupFilesDir.resolve("google_calendars.json")))
     }
+    val planHours: com.chiraglabs.meru.plan.PlanHours by lazy { com.chiraglabs.meru.plan.PlanHours(noBackupFilesDir.resolve("plan.json")) }
+    val planDesk: com.chiraglabs.meru.plan.PlanDesk by lazy {
+        com.chiraglabs.meru.plan.PlanDesk(repository, googleCalendar, planHours, running = {
+            com.chiraglabs.meru.timer.TimerStateHolder.state.value?.let { t ->
+                com.chiraglabs.meru.plan.Running(t.habitId, t.habitTitle, t.limitSeconds?.let { ((it * 1000L - t.elapsed()).coerceAtLeast(0) / 60_000L).toInt() })
+            }
+        })
+    }
     /** Following a new calendar, from a link to a yes. Its steps outlast a rotation, but not Meru being closed. */
     val follow: com.chiraglabs.meru.ui.calendar.Follow by lazy {
         val look = com.chiraglabs.meru.calendar.FeedLook()
@@ -114,7 +122,7 @@ class MeruApp : Application(), Configuration.Provider {
         // tables' invalidations, so nothing is read until a reschedule runs.
         scope.launch {
             database.invalidationTracker
-                .createFlow("habits", "habit_completions", "tasks", emitInitialState = false)
+                .createFlow("habits", "habit_completions", "tasks", "plan_overrides", emitInitialState = false)
                 .debounce(1000)
                 .collect { notifications.rescheduleAll() }
         }

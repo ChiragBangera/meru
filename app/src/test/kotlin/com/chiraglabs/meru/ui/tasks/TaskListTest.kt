@@ -148,4 +148,53 @@ class TaskListTest {
         assertTrue(TaskSearch.search("rent", TaskSearch.Show.DONE, rows, logbook, today, false, zone).all { it.done })
         assertEquals(listOf("mom", "rent", "dentist"), TaskSearch.remember(listOf("rent", "dentist", "receipts"), "mom"))
     }
+
+    // ── Planned times (PRD 4 phase A) ────────────────────────────────────
+
+    private fun TaskUi.planned(day: LocalDate, minute: Int, minutes: Int = 30) = copy(task = task.copy(plannedDay = day.toEpochDay(), plannedMinute = minute, plannedMinutes = minutes))
+
+    @Test
+    fun `planned for today is under Today by its planned time, and a late one stays late`() {
+        val rows = listOf(
+            row(1, "Pack", at(today.plusDays(1)), allDay = true).planned(today, 1335),
+            row(2, "Cook dinner", at(today, 19)),
+            row(3, "Renew the pass", at(today.minusDays(2)), allDay = true).planned(today, 1140),
+            row(4, "Wrap gifts", at(today.plusDays(2)), allDay = true).planned(today.plusDays(1), 1140),
+            row(5, "Sort photos").planned(today.plusDays(1), 1300),
+            row(6, "Call the bank", at(today.plusDays(2)), allDay = true),
+            row(7, "Fix the bike").planned(today.minusDays(1), 600),
+        )
+        val s = sections(rows)
+        assertEquals(
+            listOf("overdue" to listOf(3L), "today" to listOf(2L, 1L), "upcoming" to listOf(4L, 5L, 6L), "someday" to listOf(7L)),
+            s.map { sec -> sec.key to sec.rows.map { it.task.id } },
+        )
+        assertEquals(1, TaskList.overdueCount(rows.map { it.task }, at(today, 12), zone))
+    }
+
+    @Test
+    fun `the words beside a planned task`() {
+        fun words(day: LocalDate, minute: Int, now: Int, minutes: Int = 30) = TaskList.plannedWords(row(1, "Pack").planned(day, minute, minutes).task, today.atTime(now / 60, now % 60), is24 = false)
+        assertEquals("Planned 10:15 pm", words(today, 1335, 1110))
+        assertEquals("Planned 10:15 pm", words(today, 1335, 1360))
+        assertEquals("Was planned for 10:15 pm", words(today, 1335, 1365))
+        assertEquals("Planned Wed 7 pm", words(today.plusDays(1), 1140, 1110))
+        assertEquals("Planned Wed, Oct 14 7 pm", words(today.plusDays(8), 1140, 1110))
+        assertEquals(null, words(today.minusDays(1), 1140, 1110))
+        assertEquals(null, TaskList.plannedWords(row(1, "Pack").task, today.atTime(9, 0), is24 = false))
+
+        fun page(day: LocalDate, minute: Int, now: Int, minutes: Int? = 30, due: Long? = 1L) = TaskList.plannedRow(row(1, "Pack", due).task.copy(plannedDay = day.toEpochDay(), plannedMinute = minute, plannedMinutes = minutes), today.atTime(now / 60, now % 60), is24 = false)
+        assertEquals("Planned for today, 10:15 pm" to "30 min. Doesn’t change when it’s due.", page(today, 1335, 1200))
+        assertEquals("Planned for " + today.plusDays(1).dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()) + ", 7 pm" to "30 min", page(today.plusDays(1), 1140, 1200, due = null))
+        assertEquals("Was planned for today, 10:15 pm" to "30 min. Doesn’t change when it’s due.", page(today, 1335, 1400))
+        assertEquals(null, TaskList.plannedRow(row(1, "Pack").task, today.atTime(9, 0), is24 = false))
+
+        fun due(due: Long?, allDay: Boolean = false) = TaskList.dueBesidePlan(row(1, "Pack", due, allDay).task, today, is24 = false, zone = zone)
+        assertEquals("Due Wed", due(at(today.plusDays(1)), allDay = true))
+        assertEquals("Due Wed 6 pm", due(at(today.plusDays(1), 18)))
+        assertEquals("Due today", due(at(today), allDay = true))
+        assertEquals("Due 6 pm", due(at(today, 18)))
+        assertEquals("Fri, Oct 2 · 4 days late", due(at(today.minusDays(4)), allDay = true))
+        assertEquals(null, due(null))
+    }
 }

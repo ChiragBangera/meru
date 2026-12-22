@@ -31,7 +31,7 @@ enum class NotifKind(
     OVERDUE("task_overdue", "Overdue digest", "Once at 7:00 when anything is late", NotificationManager.IMPORTANCE_DEFAULT),
     TIMER("focus_timer", "Focus timer", "The live card while a session runs · silent", NotificationManager.IMPORTANCE_LOW),
     TIMES_UP("focus_completion", "Time’s up", "Chime and a short buzz · set under Timer sound", NotificationManager.IMPORTANCE_HIGH),
-    EVENING_PLAN("plan_evening", "Evening plan", "Shape tomorrow in a minute", NotificationManager.IMPORTANCE_DEFAULT),
+    EVENING_PLAN("plan_evening", "Evening plan", "Plan tomorrow in a minute", NotificationManager.IMPORTANCE_DEFAULT),
     LOOK_BACK("plan_lookback", "Sunday look-back", "Sunday 6 pm · drift and next week’s focus, on Effort", NotificationManager.IMPORTANCE_DEFAULT),
     BACKUP("data_backup", "Backup problems", "Only after two failed nights in a row", NotificationManager.IMPORTANCE_DEFAULT),
 }

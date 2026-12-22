@@ -69,14 +69,14 @@ fun EventMark(color: Int, size: Dp = 12.dp) {
     })
 }
 
-/** The offer, or what's wrong with the calendars, under the buttons in Day, Week and Month. */
+/** The offer, or what's wrong with the calendars, under the buttons in Day, Week and Month. [onWithout]: a plan can be made anyway. */
 @Composable
-fun CalendarNotice(read: CalendarRead, chosen: Chosen, stretch: String, editor: CalendarEditor, choices: CalendarChoices, freeTime: Boolean = false, news: List<CalendarSource> = emptyList(), onNew: () -> Unit = {}, onConnect: () -> Unit, onRetry: () -> Unit) {
+fun CalendarNotice(read: CalendarRead, chosen: Chosen, stretch: String, editor: CalendarEditor, choices: CalendarChoices, freeTime: Boolean = false, news: List<CalendarSource> = emptyList(), onNew: () -> Unit = {}, onConnect: () -> Unit, onRetry: () -> Unit, onWithout: (() -> Unit)? = null) {
     val context = LocalContext.current
     // Calendars the phone wouldn't turn sync on for, until that's closed or they're on after all.
     var refused by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val startSync = rememberStartSync(editor) { refused = it; onRetry() }
-    val notice = noticeOf(read, chosen, stretch, freeTime, refused, news) ?: return
+    val notice = (if (onWithout != null) blindNotice(read, chosen, refused) else noticeOf(read, chosen, stretch, freeTime, refused, news)) ?: return
     val these = read.asleep.filter { it.state == Sleep.OFF }.map { it.key }
     fun act(act: NoticeAct) {
         when (act) {
@@ -91,33 +91,43 @@ fun CalendarNotice(read: CalendarRead, chosen: Chosen, stretch: String, editor: 
             NoticeAct.SHOW_NEW -> onNew()
             NoticeAct.CLOSE_NEW -> choices.stopExpecting()
             NoticeAct.CLOSE_REFUSED -> refused = emptyList()
+            NoticeAct.WITHOUT -> onWithout?.invoke()
             NoticeAct.CLOSE_WAIT -> { read.asleep.filter { it.state == Sleep.NOTHING }.forEach { choices.arrived(it.key) }; onRetry() }
         }
     }
     Notice(notice, ::act)
 }
 
+@Composable
+private fun Notice(notice: NoticeWords, act: (NoticeAct) -> Unit) = NoticeCard(
+    notice.title, notice.words, notice.color,
+    primary = notice.primary?.let { (what, label) -> label to { act(what) } },
+    secondary = notice.secondary?.let { (what, label) -> label to { act(what) } },
+    close = notice.close?.let { what -> (if (what == NoticeAct.CLOSE_OFFER || what == NoticeAct.CLOSE_NEW) "Not now" else "Close") to { act(what) } },
+)
+
+/** A card about the calendar: what is going on, and what can be done about it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Notice(notice: NoticeWords, act: (NoticeAct) -> Unit) {
+internal fun NoticeCard(title: String, words: String, color: Int?, primary: Pair<String, () -> Unit>?, secondary: Pair<String, () -> Unit>?, modifier: Modifier = Modifier, close: Pair<String, () -> Unit>? = null) {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(20.dp)
     Row(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).fillMaxWidth().elevation(Elevation.E1, shape).clip(shape).background(scheme.surface)
+        modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).fillMaxWidth().elevation(Elevation.E1, shape).clip(shape).background(scheme.surface)
             .padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),
     ) {
-        Box(Modifier.padding(top = 2.dp)) { EventMark(notice.color ?: scheme.onSurfaceVariant.toArgb(), 18.dp) }
+        Box(Modifier.padding(top = 2.dp)) { EventMark(color ?: scheme.onSurfaceVariant.toArgb(), 18.dp) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(notice.title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.ExtraBold), modifier = Modifier.semantics { heading() })
-            Text(notice.words, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp), color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-            if (notice.primary != null || notice.secondary != null) FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                notice.primary?.let { (what, label) -> SmallButton(label, filled = true) { act(what) } }
-                notice.secondary?.let { (what, label) -> SmallButton(label, filled = false) { act(what) } }
+            Text(title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.ExtraBold), modifier = Modifier.semantics { heading() })
+            Text(words, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp), color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+            if (primary != null || secondary != null) FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                primary?.let { (label, go) -> SmallButton(label, filled = true, onClick = go) }
+                secondary?.let { (label, go) -> SmallButton(label, filled = false, onClick = go) }
             }
         }
-        notice.close?.let { what ->
-            IconButton({ act(what) }, Modifier.offset(y = (-10).dp).size(44.dp)) { Icon(Icons.Rounded.Close, if (what == NoticeAct.CLOSE_OFFER || what == NoticeAct.CLOSE_NEW) "Not now" else "Close", Modifier.size(18.dp), tint = scheme.onSurfaceVariant) }
+        close?.let { (label, go) ->
+            IconButton(go, Modifier.offset(y = (-10).dp).size(44.dp)) { Icon(Icons.Rounded.Close, label, Modifier.size(18.dp), tint = scheme.onSurfaceVariant) }
         }
     }
 }

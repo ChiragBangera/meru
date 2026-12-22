@@ -362,7 +362,7 @@ fun MeruApp(
             // The focus screen is dark edge to edge and pads itself for the system bars.
             Box(Modifier.padding(if (isOnTimerScreen) PaddingValues(0.dp) else innerPadding)) {
             val isSettingsRoute = currentDestination?.route?.startsWith("settings") == true
-            // Plan tomorrow is a full page of its own (PlanTomorrow board: no dock).
+            // Planning a day is a full page of its own, without the dock.
             val isPlanDay = currentDestination?.route?.startsWith("planDay/") == true
             // Selecting tasks: the batch bar takes the dock's place (TaskBatch board).
             var tasksSelecting by remember { mutableStateOf(false) }
@@ -533,9 +533,10 @@ fun MeruApp(
                             "planDay/{day}",
                             arguments = listOf(androidx.navigation.navArgument("day") { type = androidx.navigation.NavType.LongType }),
                         ) { entry ->
-                            com.chiraglabs.meru.ui.calendar.PlanTomorrowScreen(
+                            com.chiraglabs.meru.ui.calendar.PlanDayScreen(
                                 day = entry.arguments?.getLong("day") ?: 0L,
                                 habitsVm = habitsVm,
+                                tasksVm = tasksVm,
                                 onClose = { navController.popBackStack() },
                                 onPlansChanged = { app.notifications.rescheduleAll() },
                             )

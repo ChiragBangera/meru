@@ -185,6 +185,8 @@ object HabitNotifier {
             if (done >= due) return
         }
         val id = NotificationScheduler.habitNotificationId(h.id, stepIndex, distributedIndex)
+        // Planned again for later today: over the card from before, this one would come without a sound.
+        if (kind == NotifKind.HABIT && !catchUp && !silent && d.book.overrideFor(h.id, d.today) != null) NotificationManagerCompat.from(context).cancel(id)
         val card = nudgeCard(context, d, h, id, stepIndex, distributedIndex, done, snoozed, justLogged = false)
         post(context, kind, id, card, silent = silent || quiet)
     }
@@ -220,7 +222,8 @@ object HabitNotifier {
         justLogged: Boolean,
         lastAmount: Double = 0.0,
     ): Card {
-        val anchor = anchorOf(h, d.moments, d.habits)
+        // Moved for one day, it no longer comes after anything.
+        val anchor = if (d.book.overrideFor(h.id, d.today) != null) null else anchorOf(h, d.moments, d.habits)
         val base = Intent().putExtra(X_HABIT, h.id).putExtra(X_NOTIF, id)
             .putExtra(X_STEP, stepIndex ?: -1).putExtra(X_DIST, distributedIndex ?: -1)
         fun act(action: String, label: String, extra: Intent.() -> Unit = {}) =
@@ -451,18 +454,22 @@ object HabitNotifier {
 
     // ── Tasks ────────────────────────────────────────────────────────────
 
-    suspend fun taskDue(context: Context, task: TaskEntity) {
+    /** For when it's due, or for the time it's [planned] at. */
+    suspend fun taskDue(context: Context, task: TaskEntity, planned: Boolean = false, catchUp: Boolean = false) {
         if (!NotifPrefs(context).isOn(NotifKind.TASK_DUE)) return
         val id = NotificationScheduler.taskNotificationId(task.id)
         val base = Intent().putExtra(X_TASKS, longArrayOf(task.id)).putExtra(X_NOTIF, id)
         val d = load(context)
+        // One card a task: over the one for its other time, this one would come without a sound.
+        if (!catchUp) NotificationManagerCompat.from(context).cancel(id)
         post(
             context, NotifKind.TASK_DUE, id,
             Card(
-                NotifWords.taskDue(task.title, task.notes),
-                listOf(
+                if (planned) NotifWords.taskPlanned(task.title, task.notes) else NotifWords.taskDue(task.title, task.notes),
+                // "Tomorrow" moves the due date, which a planned time never does.
+                listOfNotNull(
                     "Done" to broadcast(context, ACT_TASK_DONE, id, "done", Intent(base)),
-                    "Tomorrow" to broadcast(context, ACT_TASK_MOVE, id, "tomorrow", Intent(base).putExtra(X_TOMORROW, true)),
+                    ("Tomorrow" to broadcast(context, ACT_TASK_MOVE, id, "tomorrow", Intent(base).putExtra(X_TOMORROW, true))).takeIf { !planned },
                 ),
                 sub = "Tasks",
                 content = openTasks(context, id),

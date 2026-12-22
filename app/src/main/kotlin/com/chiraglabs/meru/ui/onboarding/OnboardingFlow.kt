@@ -758,7 +758,7 @@ private fun RemindScreen(vm: OnboardingViewModel, draft: OnboardDraft, onBack: (
             Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
             SwitchRow(
                 title = "Evening plan",
-                line = clockWords(evening, is24) + " · one minute to shape tomorrow",
+                line = clockWords(evening, is24) + " · one minute to plan tomorrow",
                 on = draft.eveningPlan,
                 onChange = vm::setEveningPlan,
             )
@@ -1003,7 +1003,7 @@ private fun DayRowView(row: DayRow, first: Boolean, last: Boolean) {
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Plan ${row.weekday}", style = body(14.5, 19, FontWeight.ExtraBold), color = ink)
-                    Text("One minute to shape tomorrow", style = body(12.0, 16), color = ink2)
+                    Text("One minute to plan tomorrow", style = body(12.0, 16), color = ink2)
                 }
             }
         }

@@ -11,10 +11,15 @@ data class HabitAlarmSpec(
     val fireAt: Long,
 )
 
+/** [planned]: for the time it's planned at, not for when it's due. */
 data class TaskAlarmSpec(
     val taskId: Long,
     val fireAt: Long,
+    val planned: Boolean = false,
 )
+
+/** What a one-day time does to today's reminders: [shift] takes a habit's own one along, [at] rings when the habit starts instead. */
+data class DayTimes(val shift: Map<Long, Int> = emptyMap(), val at: Map<Long, Int> = emptyMap())
 
 /**
  * A reminder whose time already passed today without the app posting it.
@@ -76,19 +81,27 @@ object ReminderPolicy {
         return Schedule.isDue(habit, completions, today)
     }
 
+    /** From today's one-day times. One set with "Remind me at these times" rings when it starts, in place of the habit's own reminder. */
+    fun dayTimes(habits: List<HabitEntity>, book: com.chiraglabs.meru.data.PlanBook, today: Long): DayTimes {
+        val moved = habits.mapNotNull { h -> book.overrideFor(h.id, today)?.let { h to it } }
+        return DayTimes(
+            shift = moved.filter { !it.second.remind }.mapNotNull { (h, put) -> book.plannedWindowFor(h, today)?.let { h.id to put.minute - it.startMinute } }.toMap(),
+            at = moved.filter { it.second.remind }.associate { (h, put) -> h.id to put.minute },
+        )
+    }
+
     /**
      * The alarms to arm for today: list of [HabitAlarmSpec] for every habit
      * and sub-task that has a reminder time, is still due, and whose fire time
-     * is in the future relative to [now]. [shiftMinutes] moves a habit's
-     * single reminder for today only: a "just today" move on the calendar
-     * takes its nudge with it.
+     * is in the future relative to [now]. [times] is what a one-day time does
+     * to them: a "just today" move on the calendar takes the nudge with it.
      */
     fun alarmsForToday(
         habits: List<HabitEntity>,
         completions: List<CompletionEntity>,
         today: Long,
         now: Long,
-        shiftMinutes: Map<Long, Int> = emptyMap(),
+        times: DayTimes = DayTimes(),
     ): List<HabitAlarmSpec> = buildList {
         for (habit in habits) {
             if (habit.deleted || habit.pausedAt != null || !Schedule.isScheduledOn(habit, today)) continue
@@ -102,7 +115,7 @@ object ReminderPolicy {
             if ((isTargetedCount || isMinutesPacing) && distConfig != null && distConfig.enabled) {
                 val currentVal = completions.filter { it.habitId == habit.id && it.day == today }.sumOf { it.value }
                 if (currentVal < habit.target) {
-                    val times = if (distConfig.customTimes.isNotEmpty()) {
+                    val doses = if (distConfig.customTimes.isNotEmpty()) {
                         distConfig.customTimes
                     } else {
                         com.chiraglabs.meru.data.calculateDistributedTimes(
@@ -112,20 +125,22 @@ object ReminderPolicy {
                             customIntervalMinutes = distConfig.intervalMinutes,
                         )
                     }
-                    for ((idx, minOfDay) in times.withIndex()) {
+                    for ((idx, minOfDay) in doses.withIndex()) {
                         val fireAt = today + minOfDay * 60_000L
                         if (fireAt > now) {
                             add(HabitAlarmSpec(habitId = habit.id, stepIndex = null, distributedIndex = idx, fireAt = fireAt))
                         }
                     }
+                    times.at[habit.id]?.takeIf { it !in doses && today + it * 60_000L > now }
+                        ?.let { add(HabitAlarmSpec(habitId = habit.id, fireAt = today + it * 60_000L)) }
                 }
             } else {
                 // 2. Standard single habit-level reminder
-                val mainMinutes = habit.reminderMinutes
-                if (mainMinutes != null && mainMinutes >= 0) {
+                val minute = times.at[habit.id]
+                    ?: habit.reminderMinutes?.takeIf { it >= 0 }?.let { (it + (times.shift[habit.id] ?: 0)).coerceIn(0, 24 * 60 - 1) }
+                if (minute != null) {
                     val isDue = if (habit.isAccumulating) true else Schedule.isDue(habit, completions, today)
                     if (isDue) {
-                        val minute = (mainMinutes + (shiftMinutes[habit.id] ?: 0)).coerceIn(0, 24 * 60 - 1)
                         val fireAt = today + minute * 60_000L
                         if (fireAt > now) {
                             add(HabitAlarmSpec(habitId = habit.id, stepIndex = null, distributedIndex = null, fireAt = fireAt))
@@ -162,7 +177,7 @@ object ReminderPolicy {
         completions: List<CompletionEntity>,
         today: Long,
         now: Long,
-        shiftMinutes: Map<Long, Int> = emptyMap(),
+        times: DayTimes = DayTimes(),
     ): List<HabitCatchUpSpec> = buildList {
         for (habit in habits) {
             if (habit.deleted || habit.pausedAt != null || !Schedule.isScheduledOn(habit, today)) continue
@@ -173,9 +188,10 @@ object ReminderPolicy {
             val isMinutes = habit.trackingMode == com.chiraglabs.meru.data.TrackingMode.MINUTES.ordinal
             val isPaced = (isTargetedCount || isMinutes) && distConfig?.enabled == true
 
-            val mainMinutes = habit.reminderMinutes
+            // A planned time that passed is not rung late: the plan has moved on.
+            val mainMinutes = habit.reminderMinutes.takeIf { habit.id !in times.at }
             if (!isPaced && mainMinutes != null && mainMinutes >= 0) {
-                val fireAt = today + (mainMinutes + (shiftMinutes[habit.id] ?: 0)).coerceIn(0, 24 * 60 - 1) * 60_000L
+                val fireAt = today + (mainMinutes + (times.shift[habit.id] ?: 0)).coerceIn(0, 24 * 60 - 1) * 60_000L
                 if (fireAt <= now && shouldPostAtFireTime(habit, completions, today)) {
                     add(HabitCatchUpSpec(habit))
                 }
@@ -223,8 +239,24 @@ object ReminderPolicy {
         }
     }
 
+    /** When it rings for the time it's planned at, or null. */
+    fun taskPlannedAt(
+        task: com.chiraglabs.meru.data.TaskEntity,
+        zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    ): Long? {
+        if (task.done || !task.plannedRemind || task.plannedDay == null || task.plannedMinute == null) return null
+        return java.time.LocalDate.ofEpochDay(task.plannedDay).atTime(task.plannedMinute / 60, task.plannedMinute % 60).atZone(zoneId).toInstant().toEpochMilli()
+    }
+
+    /** An alarm for a planned time went off: it's still planned for now, though Android may be late with it. */
+    fun shouldPostPlannedTask(
+        task: com.chiraglabs.meru.data.TaskEntity?,
+        now: Long,
+        zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    ): Boolean = task?.let { taskPlannedAt(it, zoneId) }?.let { now - it in -60_000L..60 * 60_000L } == true
+
     /**
-     * Finds task deadline alarms to schedule for upcoming deadlines.
+     * Finds the alarms to schedule for upcoming deadlines and planned times. At the same minute it rings once.
      */
     fun taskAlarmsForToday(
         tasks: List<com.chiraglabs.meru.data.TaskEntity>,
@@ -232,10 +264,10 @@ object ReminderPolicy {
         zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     ): List<TaskAlarmSpec> = buildList {
         for (task in tasks) {
-            val fireAt = taskFireAt(task, zoneId) ?: continue
-            if (fireAt > now) {
-                add(TaskAlarmSpec(taskId = task.id, fireAt = fireAt))
-            }
+            val due = taskFireAt(task, zoneId)?.takeIf { it > now }
+            val planned = taskPlannedAt(task, zoneId)?.takeIf { it > now && it != due }
+            if (due != null) add(TaskAlarmSpec(taskId = task.id, fireAt = due))
+            if (planned != null) add(TaskAlarmSpec(taskId = task.id, fireAt = planned, planned = true))
         }
     }
 }

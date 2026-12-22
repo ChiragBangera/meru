@@ -681,7 +681,7 @@ object MeruEngine {
         fun tomorrowLine(): TomorrowLine? {
             val w = i.tomorrowWords.ifEmpty { return null }
             val planned = i.nightWords.substringAfter(" · ", "").let { n -> if (n.isEmpty()) "" else " " + n.replaceFirstChar { c -> c.uppercase() } + "." }
-            val shape = MeruButton("Shape it", MeruAction.SHAPE_TOMORROW)
+            val shape = MeruButton("Plan it", MeruAction.SHAPE_TOMORROW)
             val at = w.indexOf(STARTS_WITH)
             if (at < 0) return TomorrowLine("$w.$planned", "", "", shape)
             val rest = w.substring(at + STARTS_WITH.length)

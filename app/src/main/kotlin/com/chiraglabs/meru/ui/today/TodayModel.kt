@@ -7,14 +7,18 @@ import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.Schedule
 import com.chiraglabs.meru.data.TaskEntity
+import com.chiraglabs.meru.data.TaskTime
 import com.chiraglabs.meru.data.TrackingMode
 import com.chiraglabs.meru.data.clockWords
+import com.chiraglabs.meru.data.timeOn
 import com.chiraglabs.meru.data.pacedDoses
+import com.chiraglabs.meru.ui.calendar.lengthWords
 import com.chiraglabs.meru.ui.habits.DialKind
 import com.chiraglabs.meru.ui.habits.HabitPlanInfo
 import com.chiraglabs.meru.ui.habits.HabitRowUi
 import com.chiraglabs.meru.ui.habits.durationWords
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 // Today (boards Main, TodayDark): everything planned for today on one rail by
@@ -163,6 +167,8 @@ object TodayModel {
         runningHabitId: Long? = null,
         /** Rows kept during this visit stay where they were until the next visit. */
         pinned: Set<String> = emptySet(),
+        /** What a planned thing is in the way of, by its key: "overlaps a busy time". */
+        overlaps: Map<String, String> = emptyMap(),
         zone: ZoneId = ZoneId.systemDefault(),
     ): TodayUi {
         val now = Instant.ofEpochMilli(nowMillis).atZone(zone).let { it.hour * 60 + it.minute }
@@ -184,7 +190,7 @@ object TodayModel {
             val state = info.today
             val weekly = h.frequencyMode == FrequencyMode.WEEKLY.ordinal || h.frequencyMode == FrequencyMode.MONTHLY.ordinal
             if (!h.isAccumulating) {
-                if (state == null || state == DayState.UNPLANNED || state == DayState.SKIPPED) continue
+                if (state == null || (state == DayState.UNPLANNED && !(weekly && info.put)) || state == DayState.SKIPPED) continue
                 // A weekly habit whose week is already met rests until Monday.
                 if (weekly && info.dial == DialKind.REST && !row.doneToday) continue
             }
@@ -226,7 +232,7 @@ object TodayModel {
             val placedDone = done && key !in pinned
             val lateNow = !done && end != null && end < now
             when {
-                h.isAccumulating || start == null || weekly ->
+                h.isAccumulating || start == null || (weekly && !info.put) ->
                     allDay += base.copy(minute = null, line = allDayLine(row, info, is24, now))
                 placedDone ->
                     earlier += base.copy(minute = keptAt ?: start, line = keptLine(row, base, keptAt ?: start, is24 = is24))
@@ -235,7 +241,7 @@ object TodayModel {
                 else ->
                     rail += base.copy(line = if (done) keptLine(row, base, keptAt ?: start, short = true) else railLine(row, info, is24))
             }
-            if (start != null && !h.isAccumulating && !weekly) {
+            if (start != null && !h.isAccumulating && (!weekly || info.put)) {
                 marks += DayMark(start, square = false, state = when {
                     done -> MarkState.KEPT
                     lateNow -> MarkState.LATE
@@ -244,12 +250,12 @@ object TodayModel {
             }
         }
 
+        val date = Instant.ofEpochMilli(today).atZone(zone).toLocalDate()
         for (t in tasks) {
-            val due = t.dueAt ?: continue
-            if (due !in today until tomorrow) continue
+            val time = t.timeOn(date, date, zone) ?: continue
             if (t.done && (t.completedAt ?: 0L) !in today until tomorrow) continue
             val key = "t:${t.id}"
-            val minute = if (t.allDay) null else minuteOf(due)
+            val minute = time.minute
             val base = TodayItem(
                 key = key,
                 kind = ItemKind.TASK,
@@ -258,7 +264,7 @@ object TodayModel {
                 minute = minute,
                 done = t.done,
                 onPlan = true,
-                line = taskLine(t),
+                line = if (time.planned) plannedLine(t, time, date, zone) else taskLine(t),
             )
             val doneAt = t.completedAt?.let(::minuteOf)
             when {
@@ -275,6 +281,10 @@ object TodayModel {
                 }, habit = null)
             }
         }
+
+        // What it overlaps matters more than the rest of its line, and the line is short.
+        fun with(line: String, more: String) = line.substringBefore(" · ").let { if (it.isBlank()) more.replaceFirstChar { c -> c.uppercase() } else "$it · $more" }
+        rail.replaceAll { item -> overlaps[item.key]?.takeIf { !item.done }?.let { item.copy(line = with(item.line, it), planLine = with(item.line, it)) } ?: item }
 
         // The featured card: what's due right now, else the next thing up.
         rail.sortWith(compareBy({ it.minute ?: Int.MAX_VALUE }, { it.title.lowercase() }))
@@ -439,8 +449,21 @@ object TodayModel {
     }
 
     /** "Task · ask about the trip dates": the first line of the notes, if any. */
-    fun taskLine(t: TaskEntity): String {
-        val note = t.notes.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
-        return if (note != null) "Task · $note" else "Task"
+    fun plannedLine(t: TaskEntity, time: TaskTime, today: LocalDate, zone: ZoneId): String {
+        val due = t.dueAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+        return listOfNotNull(
+            "Task",
+            time.minutes?.let(::lengthWords),
+            due?.let { d ->
+                when (d) {
+                    today -> "due today"
+                    today.plusDays(1) -> "due tomorrow"
+                    else -> "due " + d.format(java.time.format.DateTimeFormatter.ofPattern(if (kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(today, d)) < 7) "EEE" else "d MMM", java.util.Locale.getDefault()))
+                }
+            },
+        ).joinToString(" · ")
     }
+
+    fun taskLine(t: TaskEntity): String =
+        listOfNotNull("Task", t.notes.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: t.durationMinutes?.let(::lengthWords)).joinToString(" · ")
 }

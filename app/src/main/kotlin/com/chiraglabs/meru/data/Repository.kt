@@ -199,13 +199,15 @@ class Repository(
         var before: PlanOverrideEntity? = null
         runInTransaction {
             val dao = planDao ?: return@runInTransaction
-            before = dao.getPlanOverride(habit.id, day, extra = false)
+            val was = dao.getPlanOverride(habit.id, day, extra = false)
+            before = was
             val book = planBook.first()
-            if (book.plannedWindowFor(habit, day)?.startMinute == minute) {
+            if (was?.remind != true && book.plannedWindowFor(habit, day)?.startMinute == minute) {
                 dao.deletePlanOverride(habit.id, day, extra = false)
             } else {
                 dao.putPlanOverride(
-                    PlanOverrideEntity(habitId = habit.id, day = day, minute = minute.coerceIn(0, 24 * 60 - 1), durationMinutes = book.lengthMinutes(habit)),
+                    was?.copy(id = 0L, minute = minute.coerceIn(0, 24 * 60 - 1))
+                        ?: PlanOverrideEntity(habitId = habit.id, day = day, minute = minute.coerceIn(0, 24 * 60 - 1), durationMinutes = book.lengthMinutes(habit)),
                 )
             }
         }
@@ -295,10 +297,90 @@ class Repository(
             if (minute == null || book.plannedWindowFor(habit, day)?.startMinute == minute) {
                 dao.deletePlanOverride(id, day, extra = false)
             } else {
-                dao.putPlanOverride(PlanOverrideEntity(habitId = id, day = day, minute = minute, durationMinutes = book.lengthMinutes(habit)))
+                val was = dao.getPlanOverride(id, day, extra = false)
+                dao.putPlanOverride(was?.copy(id = 0L, minute = minute) ?: PlanOverrideEntity(habitId = id, day = day, minute = minute, durationMinutes = book.lengthMinutes(habit)))
             }
         }
     }
+
+    /**
+     * Stores a day's plan in one step: all of it, or nothing. A task that is done, or anything gone by now, is left
+     * out of the answer. [lengths]: how long a task takes, chosen while planning, for tasks that had none.
+     */
+    suspend fun setPlan(
+        day: java.time.LocalDate,
+        items: List<PlanItem>,
+        lengths: Map<Long, Int>,
+        remind: Boolean,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    ): SetPlan {
+        val stored = ArrayList<PlanItem>()
+        val changes = ArrayList<SetPlan.Change>()
+        val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        runInTransaction {
+            val dao = planDao ?: return@runInTransaction
+            for (item in items) {
+                val id = item.key.substringAfter(':').toLong()
+                val minute = item.minute.coerceIn(0, 24 * 60 - 1)
+                if (item.key.startsWith("t:")) {
+                    val was = taskDao.getById(id)?.takeIf { !it.done } ?: continue
+                    val now = was.copy(
+                        durationMinutes = lengths[id] ?: was.durationMinutes,
+                        plannedDay = day.toEpochDay(), plannedMinute = minute, plannedMinutes = item.minutes, plannedRemind = remind,
+                        updatedAt = System.currentTimeMillis(),
+                    )
+                    taskDao.upsert(now)
+                    changes += SetPlan.OfTask(was, now)
+                } else {
+                    if (habitDao.getById(id)?.deleted != false) continue
+                    val was = dao.getPlanOverride(id, start, extra = false)
+                    val now = PlanOverrideEntity(habitId = id, day = start, minute = minute, durationMinutes = item.minutes, remind = remind)
+                    dao.putPlanOverride(now)
+                    changes += SetPlan.OfHabit(was, now, doneOn(id, start))
+                }
+                stored += item
+            }
+        }
+        return SetPlan(day, stored, changes)
+    }
+
+    /** Undo for [setPlan]: each thing goes back to how it was, unless it was moved or done since. */
+    suspend fun undoPlan(set: SetPlan): Undone {
+        var back = 0
+        val stays = ArrayList<Stays>()
+        runInTransaction {
+            val dao = planDao ?: return@runInTransaction
+            for (change in set.changes) when (change) {
+                is SetPlan.OfTask -> {
+                    val (was, then) = change
+                    val now = taskDao.getById(was.id) ?: continue
+                    val same = now.plannedDay == then.plannedDay && now.plannedMinute == then.plannedMinute &&
+                        now.plannedMinutes == then.plannedMinutes && now.plannedRemind == then.plannedRemind
+                    if (now.done || !same) { stays += Stays(now.title, now.done); continue }
+                    taskDao.upsert(
+                        now.copy(
+                            durationMinutes = if (now.durationMinutes == then.durationMinutes) was.durationMinutes else now.durationMinutes,
+                            plannedDay = was.plannedDay, plannedMinute = was.plannedMinute, plannedMinutes = was.plannedMinutes, plannedRemind = was.plannedRemind,
+                            updatedAt = System.currentTimeMillis(),
+                        ),
+                    )
+                    back++
+                }
+                is SetPlan.OfHabit -> {
+                    val (was, then, done) = change
+                    val habit = habitDao.getById(then.habitId)?.takeIf { !it.deleted } ?: continue
+                    val did = doneOn(habit.id, then.day) != done
+                    if (did || dao.getPlanOverride(habit.id, then.day, extra = false)?.copy(id = 0L) != then) { stays += Stays(habit.title, did); continue }
+                    dao.deletePlanOverride(habit.id, then.day, extra = false)
+                    was?.let { dao.putPlanOverride(it) }
+                    back++
+                }
+            }
+        }
+        return Undone(back, stays)
+    }
+
+    private suspend fun doneOn(habitId: Long, day: Long): Double = habitDao.completionForDay(habitId, day)?.value ?: 0.0
 
     /** "Repeat today's plan": [from]'s one-day moves copied onto [to]; [to]'s own moves are replaced. */
     suspend fun repeatDayPlan(from: Long, to: Long) = runInTransaction {
@@ -441,6 +523,11 @@ class Repository(
                 done = false,
                 completedAt = null,
                 stage = TaskStage.NEXT.ordinal,
+                // The time was planned for the one that is done.
+                plannedDay = null,
+                plannedMinute = null,
+                plannedMinutes = null,
+                plannedRemind = false,
                 checklistJson = if (items.isEmpty()) done.checklistJson else encodeChecklist(items.map { it.copy(done = false, completedAt = null) }),
                 createdAt = now,
                 updatedAt = now,
@@ -752,7 +839,14 @@ class Repository(
         return t
     }
 
-    /** Undo for [placeTask] and [moveTask]: the date, priority and reminder as they were. */
+    /** Its planned time today or later goes to [minute]; when it's due stays. Returns the row as it was, for [restoreTaskPlacement]. */
+    suspend fun movePlannedTask(id: Long, minute: Int): TaskEntity? {
+        val t = taskDao.getById(id)?.takeIf { it.plannedDay != null } ?: return null
+        taskDao.upsert(t.copy(plannedMinute = minute.coerceIn(0, 24 * 60 - 1), updatedAt = System.currentTimeMillis()))
+        return t
+    }
+
+    /** Undo for [placeTask], [moveTask] and [movePlannedTask]: the date, planned time, priority and reminder as they were. */
     suspend fun restoreTaskPlacement(old: TaskEntity) {
         taskDao.getById(old.id)?.let {
             taskDao.upsert(
@@ -762,6 +856,10 @@ class Repository(
                     priority = old.priority,
                     reminderEnabled = old.reminderEnabled,
                     remindBefore = old.remindBefore,
+                    plannedDay = old.plannedDay,
+                    plannedMinute = old.plannedMinute,
+                    plannedMinutes = old.plannedMinutes,
+                    plannedRemind = old.plannedRemind,
                     updatedAt = System.currentTimeMillis(),
                 ),
             )

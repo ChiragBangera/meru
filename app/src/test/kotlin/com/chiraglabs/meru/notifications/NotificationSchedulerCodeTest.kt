@@ -18,6 +18,7 @@ class NotificationSchedulerCodeTest {
         for (id in ids) {
             assertTrue(seen.add(NotificationScheduler.alarmRequestCode(id)))
             assertTrue(seen.add(NotificationScheduler.taskAlarmRequestCode(id)))
+            assertTrue(seen.add(NotificationScheduler.taskAlarmRequestCode(id, planned = true)))
             assertTrue(seen.add(NotificationScheduler.timerAlarmRequestCode(id)))
             assertTrue(seen.add(NotificationScheduler.snoozeRequestCode(id)))
 

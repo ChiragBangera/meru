@@ -7,7 +7,7 @@ import com.chiraglabs.meru.ui.tasks.TaskList
 import com.chiraglabs.meru.settings.TaskSortMode
 import com.chiraglabs.meru.ui.tasks.TaskUi
 import com.chiraglabs.meru.ui.tasks.TaskWords
-import java.time.Instant
+import com.chiraglabs.meru.data.timeOn
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -60,30 +60,30 @@ data class TasksCard(
             fresh: Long? = null,
             zone: ZoneId = ZoneId.systemDefault(),
         ): TasksCard {
-            val byDue = TaskList.comparator(TaskSortMode.DUE_DATE)
+            val byDue = TaskList.comparator(TaskSortMode.DUE_DATE, today, zone)
             fun ui(t: TaskEntity) = TaskUi(t, overdue = TaskList.isOverdue(t, today, zone), dueToday = TaskList.bucket(t, today, zone) == DueBucket.TODAY)
-            fun date(t: TaskEntity) = t.dueAt?.let { Instant.ofEpochMilli(it).atZone(zone) }
-            fun time(t: TaskEntity) = date(t)?.takeIf { !t.allDay }?.let { TaskWords.clockFull(it.hour * 60 + it.minute, is24) }
+            fun date(t: TaskEntity) = TaskList.dayOf(t, today, zone)
+            fun time(t: TaskEntity) = date(t)?.let { t.timeOn(it, today, zone) }?.minute?.let { TaskWords.clockFull(it, is24) }
 
             val open = tasks.filter { !it.done && !it.neverEnds }.map(::ui).sortedWith(byDue).map { it.task }
             fun row(t: TaskEntity, sub: String) = TasksRow(t.id, t.title, if (t.id == fresh) "just added" else sub, list = false, done = t.done, fresh = t.id == fresh)
 
             val overdue = open.filter { TaskList.bucket(it, today, zone) == DueBucket.OVERDUE }
             val dueToday = open.filter { TaskList.bucket(it, today, zone) == DueBucket.TODAY }
-            val tomorrow = open.filter { date(it)?.toLocalDate() == today.plusDays(1) }
-            val upcoming = open.filter { TaskList.bucket(it, today, zone) == DueBucket.UPCOMING && date(it)?.toLocalDate() != today.plusDays(1) }
+            val tomorrow = open.filter { date(it) == today.plusDays(1) }
+            val upcoming = open.filter { TaskList.bucket(it, today, zone) == DueBucket.UPCOMING && date(it) != today.plusDays(1) }
             val someday = open.filter { TaskList.bucket(it, today, zone) == DueBucket.NO_DATE }
             val lists = tasks.filter { !it.done && it.neverEnds }.sortedWith(compareBy({ it.sortOrder }, { it.title.lowercase() }))
             val doneToday = tasks.filter { TaskList.doneOn(it, today, zone) }.sortedByDescending { it.completedAt ?: it.updatedAt }
 
             val sections = buildList {
-                if (overdue.isNotEmpty()) add(TasksSection("overdue", "OVERDUE", red = true, rows = overdue.map { row(it, past(date(it)!!.toLocalDate(), today)) }))
+                if (overdue.isNotEmpty()) add(TasksSection("overdue", "OVERDUE", red = true, rows = overdue.map { row(it, past(date(it)!!, today)) }))
                 if (dueToday.isNotEmpty()) add(TasksSection("today", "TODAY", red = false, rows = dueToday.map { row(it, time(it).orEmpty()) }))
                 if (tomorrow.isNotEmpty()) add(TasksSection("tomorrow", "TOMORROW", red = false, rows = tomorrow.map { row(it, time(it).orEmpty()) }))
                 if (upcoming.isNotEmpty()) {
                     add(
                         TasksSection("upcoming", "UPCOMING", red = false, rows = upcoming.map { t ->
-                            row(t, TaskWords.day(date(t)!!.toLocalDate(), today) + (time(t)?.let { ", $it" } ?: ""))
+                            row(t, TaskWords.day(date(t)!!, today) + (time(t)?.let { ", $it" } ?: ""))
                         }),
                     )
                 }
@@ -94,7 +94,7 @@ data class TasksCard(
             val n = dueToday.size
             val titleOverdue = n == 0 && overdue.isNotEmpty()
             // Today's were all ticked (and nothing's overdue): say so, like the Today widget's "All kept".
-            val allDone = n == 0 && overdue.isEmpty() && doneToday.any { d -> date(d)?.toLocalDate()?.isAfter(today) == false }
+            val allDone = n == 0 && overdue.isEmpty() && doneToday.any { d -> date(d)?.isAfter(today) == false }
             return TasksCard(
                 title = when {
                     titleOverdue -> "${overdue.size} overdue"

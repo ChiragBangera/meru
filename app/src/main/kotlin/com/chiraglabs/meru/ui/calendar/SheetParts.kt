@@ -69,6 +69,8 @@ internal object CalIcons {
     val Copy by lazy {
         stroke("CalCopy", "M11.5 9h6a2.5 2.5 0 0 1 2.5 2.5v6a2.5 2.5 0 0 1 -2.5 2.5h-6a2.5 2.5 0 0 1 -2.5 -2.5v-6a2.5 2.5 0 0 1 2.5 -2.5zM5.5 15A1.5 1.5 0 0 1 4 13.5v-8A1.5 1.5 0 0 1 5.5 4h8A1.5 1.5 0 0 1 15 5.5", 1.8f)
     }
+    val Lock by lazy { stroke("CalLock", "M7.5 11h9a2.5 2.5 0 0 1 2.5 2.5v4a2.5 2.5 0 0 1 -2.5 2.5h-9a2.5 2.5 0 0 1 -2.5 -2.5v-4a2.5 2.5 0 0 1 2.5 -2.5zM8 11V8a4 4 0 0 1 8 0v3", 2.2f) }
+    val Plan by lazy { stroke("CalPlan", "M7 5h10a3 3 0 0 1 3 3v9a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-9a3 3 0 0 1 3 -3zM4 10h16M8.5 3v4M15.5 3v4M9 15l2 2 4 -4", 2f) }
     val Right by lazy { stroke("CalRight", "M9.5 6L15 12l-5.5 6", 2f) }
 }
 

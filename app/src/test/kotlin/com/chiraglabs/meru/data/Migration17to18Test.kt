@@ -41,9 +41,9 @@ class Migration17to18Test {
     }
 
     @Test
-    fun `migration list chains 1 to 26 without gaps`() {
+    fun `migration list chains 1 to 27 without gaps`() {
         val steps = AppDatabase.ALL_MIGRATIONS.map { it.startVersion to it.endVersion }
-        assertEquals((1..25).map { it to it + 1 }, steps)
+        assertEquals((1..26).map { it to it + 1 }, steps)
     }
 
     @Test
@@ -117,15 +117,11 @@ class Migration17to18Test {
     @Test
     fun `a fresh install starts with the default moments`() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        context.deleteDatabase(AppDatabase.FILE_NAME)
-        val fresh = AppDatabase.get(context)
-        try {
+        withAppDatabase(context) { fresh ->
             assertEquals(
                 DEFAULT_MOMENTS.map { it.name },
                 kotlinx.coroutines.runBlocking { fresh.planDao().getMoments() }.map { it.name },
             )
-        } finally {
-            fresh.close()
         }
     }
 

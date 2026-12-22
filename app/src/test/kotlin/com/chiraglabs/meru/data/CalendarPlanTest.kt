@@ -63,6 +63,18 @@ class CalendarPlanTest {
     }
 
     @Test
+    fun `moving a planned habit keeps its length and its reminder`() = runBlocking {
+        val h = deepWork()
+        db.planDao().putPlanOverride(PlanOverrideEntity(habitId = h.id, day = today, minute = 1140, durationMinutes = 30, remind = true))
+        repo.moveForDay(h, today, 1200)
+        val moved = repo.planBook.first().overrideFor(h.id, today)!!
+        assertEquals(listOf<Any>(1200, 30, true), listOf(moved.minute, moved.durationMinutes, moved.remind))
+        repo.setDayPlan(today, mapOf(h.id to 1230))
+        val again = repo.planBook.first().overrideFor(h.id, today)!!
+        assertEquals(listOf<Any>(1230, 30, true), listOf(again.minute, again.durationMinutes, again.remind))
+    }
+
+    @Test
     fun `undo puts the earlier move back`() = runBlocking {
         val h = deepWork()
         repo.moveForDay(h, today, 615)
@@ -110,5 +122,21 @@ class CalendarPlanTest {
         assertEquals(645, repo.planBook.first().windowFor(h, tomorrow)!!.startMinute)
         repo.setDayPlan(tomorrow, mapOf(h.id to null))
         assertEquals(570, repo.planBook.first().windowFor(h, tomorrow)!!.startMinute)
+    }
+
+    @Test
+    fun `moving a planned task moves only the planned time, and undo puts it back`() = runBlocking {
+        val day = java.time.LocalDate.now(zone).toEpochDay()
+        val id = repo.saveTask(TaskEntity(title = "Pack", dueAt = tomorrow, allDay = true, reminderEnabled = true, plannedDay = day, plannedMinute = 1335, plannedMinutes = 30, plannedRemind = true))
+        val old = repo.movePlannedTask(id, 1200)!!
+        val moved = db.taskDao().getById(id)!!
+        assertEquals(listOf<Any?>(tomorrow, true, day, 1200, 30, true), listOf(moved.dueAt, moved.allDay, moved.plannedDay, moved.plannedMinute, moved.plannedMinutes, moved.plannedRemind))
+        repo.restoreTaskPlacement(old)
+        assertEquals(1335, db.taskDao().getById(id)!!.plannedMinute)
+        // Undo of a new due date still gives back what was planned.
+        val dated = repo.moveTask(id, today, today)!!
+        db.taskDao().upsert(db.taskDao().getById(id)!!.copy(plannedDay = null, plannedMinute = null))
+        repo.restoreTaskPlacement(dated)
+        assertEquals(1335, db.taskDao().getById(id)!!.plannedMinute)
     }
 }

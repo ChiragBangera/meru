@@ -50,7 +50,7 @@ class BackupNudgeTest {
         assertTrue(habits[1].endsWith(",2"))
         // Never ends follows nudge (Room v24).
         val tasks = csv.getValue("tasks.csv").lines()
-        assertTrue(tasks[0].endsWith(",nudge,never_ends"))
-        assertTrue(tasks[1].endsWith(",0,false"))
+        assertTrue(tasks[0].endsWith(",nudge,never_ends,planned_day,planned_minute,planned_minutes"))
+        assertTrue(tasks[1].endsWith(",0,false,,,"))
     }
 }

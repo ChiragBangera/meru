@@ -45,6 +45,8 @@ data class TaskDraft(
     val repeat: TaskRepeat? = null,
     /** When it's done › Never ends. Never set together with [repeat]. */
     val neverEnds: Boolean = false,
+    /** Its planned time was cleared. */
+    val unplanned: Boolean = false,
 ) {
     val allDay: Boolean get() = day != null && minute == null
 
@@ -87,7 +89,7 @@ data class TaskDraft(
             remindBefore = if (base != null && (base.remindBefore ?: 0) == rings) base.remindBefore else rings,
             checklistJson = json,
             neverEnds = neverEnds && repeat == null,
-        )
+        ).let { if (unplanned) it.copy(plannedDay = null, plannedMinute = null, plannedMinutes = null, plannedRemind = false) else it }
         return repeat?.applyTo(t) ?: t.copy(recurrence = null, recurAfterDays = null)
     }
 
@@ -98,6 +100,7 @@ data class TaskDraft(
         if (checklist != o.checklist || checklistOn != o.checklistOn) add("the checklist")
         if (day != o.day) add("the date")
         if (minute != o.minute) add("the time")
+        if (unplanned != o.unplanned) add("the planned time")
         if (repeat != o.repeat || neverEnds != o.neverEnds) add("when it's done")
         if (lead != o.lead) add("the reminder")
         if (priority != o.priority) add("the priority")

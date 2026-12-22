@@ -34,7 +34,9 @@ class ReminderReceiver : BroadcastReceiver() {
                 if (taskId <= 0L) return
                 async {
                     val task = com.chiraglabs.meru.data.AppDatabase.get(context).taskDao().getById(taskId)
-                    if (ReminderPolicy.shouldPostTaskAtFireTime(task)) HabitNotifier.taskDue(context, task!!)
+                    val planned = intent.getBooleanExtra(EXTRA_PLANNED, false)
+                    val post = if (planned) ReminderPolicy.shouldPostPlannedTask(task, System.currentTimeMillis()) else ReminderPolicy.shouldPostTaskAtFireTime(task)
+                    if (post) HabitNotifier.taskDue(context, task!!, planned)
                 }
             }
             ACTION_EVENT -> async { (context.applicationContext as com.chiraglabs.meru.MeruApp).eventRinger.check() }
@@ -73,6 +75,7 @@ class ReminderReceiver : BroadcastReceiver() {
     companion object {
         const val EXTRA_HABIT_ID = "extra_habit_id"
         const val EXTRA_TASK_ID = "extra_task_id"
+        const val EXTRA_PLANNED = "extra_planned"
         const val EXTRA_STEP_INDEX = "extra_step_index"
         const val EXTRA_DISTRIBUTED_INDEX = "extra_distributed_index"
 
