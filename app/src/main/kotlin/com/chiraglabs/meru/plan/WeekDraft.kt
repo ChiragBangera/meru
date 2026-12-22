@@ -5,8 +5,8 @@ import java.time.temporal.ChronoUnit
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-/** Where [key] should go: at [at], or to the first room between [after] and [before]. [from]: the day it's on now, when it's set already. */
-data class Put(val key: String, val to: LocalDate, val at: Int? = null, val after: Int = 0, val before: Int = DAY, val minutes: Int? = null, val from: LocalDate? = null)
+/** Where [key] should go: at [at], or to the room between [after] and [before] that is nearest [near], or the first. [from]: the day it's on now, when it's set already. */
+data class Put(val key: String, val to: LocalDate, val at: Int? = null, val after: Int = 0, val before: Int = DAY, val minutes: Int? = null, val from: LocalDate? = null, val near: Int? = null)
 
 /** Something that can't go where it was put: [with] is in the way, or the time has [passed], or that stretch has no room. [next]: where it would fit that day. */
 data class Miss(val put: Put, val title: String, val with: Taken?, val passed: Boolean, val next: Int?)
@@ -37,6 +37,9 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
     /** The day [key] has a time on: in this draft, or set before. */
     fun where(key: String): LocalDate? = placed.firstOrNull { it.second.key == key }?.first ?: days.firstOrNull { d -> d.there.any { it.key == key } }?.day?.date
 
+    /** When [key] starts on [on]: in this draft, or as it was set. */
+    fun start(key: String, on: LocalDate): Int? = day(on)?.let { d -> d.placed.firstOrNull { it.key == key }?.from ?: d.thing(key)?.at }
+
     /** Tasks Meru can't plan until it knows how long they take. */
     val unsized: List<Thing> get() = tasks().filter { t -> minutes(t) == null && days.none { t.key in it.out } }
 
@@ -46,10 +49,11 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
     val unfit: List<Unfit> by lazy {
         wants().filter { !it.done() }.groupBy { it.thing.key to it.day }.map { (_, all) ->
             val w = all.first()
-            val on = w.on.mapNotNull(::day)
+            val open = w.on.mapNotNull(::day).filter { d -> d.placed.none { it.key == w.thing.key } && w.thing.key !in d.out }
+            val on = open.ifEmpty { w.on.mapNotNull(::day) }
             val longest = on.maxOfOrNull { d -> d.open.maxOfOrNull { it.to - it.from } ?: 0 } ?: 0
             val left = on.maxOfOrNull { d -> LENGTHS.firstOrNull { d.room(w.thing.key, it) != null } ?: 0 } ?: 0
-            val why = if (w.minutes > longest) NoRoom.LONG else if (on.any { it.room(w.thing.key, w.minutes) != null }) NoRoom.OPEN else NoRoom.LEFT
+            val why = if (open.isEmpty()) NoRoom.DAYS else if (w.minutes > longest) NoRoom.LONG else if (on.any { it.room(w.thing.key, w.minutes) != null }) NoRoom.OPEN else NoRoom.LEFT
             Unfit(w.thing, w.minutes, why, if (why == NoRoom.LONG) longest else left, w.day, all.size)
         }
     }
@@ -71,7 +75,7 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
         val lost = ArrayList<Pair<Put, Int>>()
         for ((p, minutes) in all) {
             val d = w.day(p.to) ?: continue
-            val spot = p.at ?: room(p, minutes, p.after, p.before)
+            val spot = p.at ?: p.near?.let { nearest(it) { a, b -> room(p, minutes, maxOf(a, p.after), minOf(b, p.before)) } } ?: room(p, minutes, p.after, p.before)
             if (spot == null) lost += p to minutes else w = w.replace(d.hand(p.key, spot, minutes))
             waiting -= p.key
         }
@@ -111,7 +115,7 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
         val keys = fits.flatMap { (_, p) -> p.map { it.key } }.toSet()
         return WeekChecked(
             fits, all.flatMap { (date, _, c) -> c.held.map { date to it } },
-            went.filter { m -> m.key.startsWith("h:") && m.from != m.to && fits.any { (day, p) -> day == m.to && p.any { it.key == m.key } } }.map { it.key.substringAfter(':').toLong() to it.from }.distinct(),
+            went.filter { m -> m.key.startsWith("h:") && m.from != m.to && fits.any { (day, p) -> day == m.to && p.any { it.key == m.key } } && fits.none { (day, p) -> day == m.from && p.any { it.key == m.key } } }.map { it.key.substringAfter(':').toLong() to it.from }.distinct(),
             days.fold(emptyMap<String, Int>()) { a, d -> a + d.sizes }.filterKeys { it in keys && it.startsWith("t:") }.mapKeys { it.key.substringAfter(':').toLong() },
         )
     }
@@ -150,7 +154,7 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
         val by = facts.associateBy { it.day.date }
         return facts.map { f ->
             val gone = went.filter { it.from == f.day.date && it.from != it.to }.map { it.key }
-            val come = went.filter { it.to == f.day.date && it.from != it.to && f.things.none { t -> t.key == it.key } }
+            val come = went.filter { it.to == f.day.date && it.from != it.to && (it.key in gone || f.things.none { t -> t.key == it.key }) }
                 .mapNotNull { m -> by[m.from]?.things?.firstOrNull { it.key == m.key && it.at != null }?.copy(at = null, rank = Rank.LATER) }
             val own = day(f.day.date)?.placed.orEmpty().filter { p -> f.things.none { it.key == p.key } && come.none { it.key == p.key } && p.key.startsWith("t:") }
                 .mapNotNull { p -> facts.firstNotNullOfOrNull { o -> o.things.firstOrNull { it.key == p.key && it.at == null } }?.copy(rank = Rank.LATER) }
@@ -175,7 +179,8 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
     private operator fun contains(want: Want) = with(want) { done() }
     private fun Want.done(): Boolean = when {
         day != null -> day(day)!!.let { d -> d.placed.any { it.key == thing.key } || thing.key in d.out }
-        thing.goal != null -> days.count { d -> d.day.date in goalDays(thing) && (d.placed.any { it.key == thing.key } || thing.key in d.out) } > session
+        // What was set before and only got another time is already taken off the goal.
+        thing.goal != null -> days.count { d -> d.day.date in goalDays(thing) && (d.placed.any { it.key == thing.key && it.was == null } && went.none { it.key == thing.key && it.to == d.day.date } || thing.key in d.out) } > session
         else -> days.any { d -> d.placed.any { it.key == thing.key } || thing.key in d.out }
     }
 

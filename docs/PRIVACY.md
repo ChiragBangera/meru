@@ -1,7 +1,7 @@
 # Privacy policy: Meru and Meru Live
 
-Effective 20 December 2026. The part on Google Calendar in Meru was added on 22 December 2026
-and applies from the first release after 0.9.0. Meru and Meru Live are open source; the code
+Effective 20 December 2026. The parts on Google Calendar in Meru and on planning were added on 22 and
+23 December 2026 and apply from the first release after 0.9.0. Meru and Meru Live are open source; the code
 that does everything described here is in this repository.
 
 ## Meru
@@ -56,6 +56,10 @@ nothing: there are no accounts, no analytics, no ads and no servers of ours.
 - when you ask about, add or change an event, and only if you allowed it: the names, times,
   places and calendar names of the events Meru finds for that request. Nothing from your
   calendar is sent before you ask;
+- when you ask it to plan, or when you're free: the hours you work and when your day ends, the names,
+  lengths and times of the habits and tasks on those days, and the times that are free or busy. Events
+  count only if you allowed voice to use your calendar, and go as "busy" with their times, never their
+  names. If you didn't, your calendar isn't read for planning and Meru says it isn't counted;
 - the results of what Meru Live does for you (for example "2 glasses of water logged");
 - when you ask it to look something up, short excerpts of the pages it reads. When you ask for a
   calendar to follow, that includes public calendar links on those pages, never ones that look private.
@@ -85,6 +89,10 @@ and change the name, time, place and reminder of one, and you can undo that. For
 only see, it can set Meru's own reminder. It never deletes
 your events, changes repeating ones, or changes ones with guests. Turn it off with the same
 switch. The separate app never opens your calendar itself: it asks Meru, under Meru's switch.
+
+**Planning by voice:** Meru works out the free time and the suggestion on your phone. Your hours are
+kept in a small file on this phone that is not in a backup. Nothing gets a time until you say yes or tap,
+and you can undo it. Planned times stay in Meru and are never written to Google Calendar.
 
 **Your choices:** remove your keys in Settings → Talk to Meru (in the separate app, in its Settings), revoke permissions in
 Android settings, or uninstall the app. Nothing remains with us, because we never had it.

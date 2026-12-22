@@ -214,4 +214,9 @@ class WeekDraftTest {
         assertEquals(listOf("t:1" to Held.CLASH), checked.held.map { it.second.placed.key to it.second.why })
         assertEquals(setOf("t:2", "t:3"), checked.fits.flatMap { d -> d.second.map { it.key } }.toSet())
     }
+
+    @Test fun `a set session that gets another time doesn't count as one of those still to place`() {
+        val w = WeekDraft.make(facts(listOf(habit(1, 45.0, weekly = 3)), overrides = listOf(put(1, thursday, 1200, 45)), events = listOf(event(1, thursday, 1170, 1260))))
+        assertEquals("Thursday's, and the two that are left", 3, w.on("h:1").toSet().size)
+    }
 }

@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -130,7 +131,7 @@ fun rememberVoiceStart(voice: Voice, onSetUp: () -> Unit): (String?) -> Unit {
     val context = LocalContext.current
     fun allowed(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    var asked by remember { mutableStateOf<String?>(null) }
+    var asked by rememberSaveable { mutableStateOf<String?>(null) }
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         voice.permissionChanged()
         if (ok) voice.start() else voice.startTyping()

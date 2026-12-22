@@ -115,7 +115,7 @@ internal class TurnResults(
 
         fun record(name: String, args: JSONObject, result: JSONObject) {
             mealGuard.result(name, result)
-            if (name in EventActions.ALL) calendar = true
+            if (name in EventActions.ALL || result.optString("resolved_as") in EventActions.ALL) calendar = true
             val found = name == EventActions.FIND && (result.optJSONArray("events")?.length() ?: 0) > 0
             // A look for a change is the way to it, not an answer. Finding nothing is worth hearing.
             val offered = name == EventActions.FOLLOW && EventCard.of(result) != null

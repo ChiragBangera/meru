@@ -1,6 +1,6 @@
 # Ask Meru to plan: implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans, inline. Steps use checkbox (`- [ ]`) syntax.
+> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans, inline. Steps use checkbox (`- [x]`) syntax.
 
 **Goal:** Meru Live can say when someone is free, suggest a day or a week, move things when asked, and save or undo it.
 
@@ -37,7 +37,7 @@
 
 **Produces:** `data class DayPlan(val day: LocalDate, val items: List<PlanItem>)`, `Repository.setPlans(days: List<DayPlan>, cleared: List<Pair<String, LocalDate>>, lengths: Map<Long, Int>, remind: Boolean, zone): List<SetPlan>`, `Repository.undoPlans(sets: List<SetPlan>): Undone`, `SetPlan.Cleared(before: PlanOverrideEntity)`. `setPlan` and `undoPlan` call them.
 
-- [ ] Tests: two days saved and undone together; a habit moved from Tuesday to Thursday leaves Tuesday, and Undo brings it back; a failure in the second day saves nothing.
+- [x] Tests: two days saved and undone together; a habit moved from Tuesday to Thursday leaves Tuesday, and Undo brings it back; a failure in the second day saves nothing.
 
 ### Task 2: a draft for a week
 
@@ -45,7 +45,7 @@
 
 **Produces:** `WeekDraft.make(days: List<Facts>)`, `.move(key, to: LocalDate, at: Int?)`, `.placed: Map<LocalDate, List<Placed>>`, `.waiting`, `.leave(key)`, `.check(days: List<Facts>)`.
 
-- [ ] Tests: due tasks before their date and first; at most half full, then first that fits; goal sessions on different days with the right minutes; a move changes nothing else; nothing after the due date; the same week gives the same plan.
+- [x] Tests: due tasks before their date and first; at most half full, then first that fits; goal sessions on different days with the right minutes; a move changes nothing else; nothing after the due date; the same week gives the same plan.
 
 ### Task 3: the rules for a spoken plan
 
@@ -53,21 +53,21 @@
 
 **Produces:** `VoicePlan.call(args, heard): Outcome`, `.answer(id): Outcome`, `.close()`, `VoiceContract.PLAN = "plan"`.
 
-- [ ] Tests: every row of “When something is saved”, “What a move means”, “Your calendar” and “Hard cases”.
-- [ ] `update_task` on a planned task needs deadline words to change `due_date`; `update_habit` with `when` and a day needs “always” or the like.
+- [x] Tests: every row of “When something is saved”, “What a move means”, “Your calendar” and “Hard cases”.
+- [x] `update_task` on a planned task needs deadline words to change `due_date`; `update_habit` with `when` and a day needs “always” or the like.
 
 ### Task 4: Meru Live's side
 
 **Files:** `ActionCatalogue`, `VoiceInstructions`, `ActionResults`, `ActionEvidence`, `Tools`, `TurnResults`, `TalkBackRules`, `LiveSession`, `Conversation`, `LiveCall`, `EventCardView`; tests beside them
 
-- [ ] Tests: a suggestion is spoken with talk back off; a set plan is silent; “no” and a tap reach the plan; a bare yes can't do anything else while a suggestion is open; “plan tomorrow” may be asked about; logs keep counts; the size limit.
-- [ ] A whole conversation, scripted, through `Tools` and the real `VoiceActions`.
+- [x] Tests: a suggestion is spoken with talk back off; a set plan is silent; “no” and a tap reach the plan; a bare yes can't do anything else while a suggestion is open; “plan tomorrow” may be asked about; logs keep counts; the size limit.
+- [x] A whole conversation, scripted, through `Tools` and the real `VoiceActions`.
 
 ### Task 5: the planning page goes
 
 **Files:** remove `PlanDayScreen`, `PlanDayParts`, `PlanDay`, `PlanLines` and what only they use; modify `App`, `MainActivity`, `TodayScreen`, `CalendarScreen`, `HabitNotifier`, `YourDaySheet`, `PlanDaySheets` (hours and reminder stay)
 
-- [ ] Tests: the evening reminder with and without voice; “Find another time” moves one thing.
+- [x] Tests: the evening reminder with and without voice; “Find another time” moves one thing.
 
 ### Task 6: finish
 

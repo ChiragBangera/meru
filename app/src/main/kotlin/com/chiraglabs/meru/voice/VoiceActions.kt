@@ -602,7 +602,7 @@ class VoiceActions(
 
     private suspend fun updateHabit(a: JSONObject, spoken: String = ""): JSONObject {
         val h = habit(a.optString("habit")) ?: return miss!!
-        if (plan != null && a.optString("when").isNotBlank() && ONE_DAY.containsMatchIn(spoken.lowercase()) && !FOR_GOOD.containsMatchIn(spoken.lowercase())) {
+        if (plan != null && a.optString("when").isNotBlank() && a.optString("how_often").isBlank() && ONE_DAY.containsMatchIn(spoken.lowercase()) && !FOR_GOOD.containsMatchIn(spoken.lowercase())) {
             return err("they mean one day, and this changes ${h.title} for good. Use plan with do change")
         }
         var u = h
@@ -846,7 +846,8 @@ class VoiceActions(
             listOf(EventCard.Line(under.joinToString(" · "), task = true)), undo = true)
     }
 
-    private suspend fun updateTask(a: JSONObject, spoken: String): JSONObject {
+    private suspend fun updateTask(asked: JSONObject, spoken: String): JSONObject {
+        var a = asked
         val t = task(a.optString("task")) ?: return miss!!
         var u = t
         val changed = mutableListOf<String>()
@@ -854,8 +855,11 @@ class VoiceActions(
         val clearDue = a.optBoolean("clear_due", false)
         // Moving what is planned isn't moving its deadline.
         if (plan != null && t.plannedDay != null && t.plannedDay >= today.toEpochDay() && (a.has("due_date") || a.has("due_time")) && spoken.isNotBlank() && !DEADLINE.containsMatchIn(spoken.lowercase())) {
-            return err("${t.title} has a planned time, and moving that doesn't change its due date. Use plan with do change")
+            // What else they asked for still goes through, and the day it is due stays.
+            a = JSONObject(asked.toString()).apply { DUE.forEach(::remove) }
+            if (a.keys().asSequence().none { it != "task" && it != "said" }) return planned(t)
         }
+        val kept = a !== asked
         if (clearDue) {
             if (u.dueAt != null) {
                 u = u.copy(dueAt = null, allDay = false, reminderEnabled = false, remindBefore = null)
@@ -922,7 +926,7 @@ class VoiceActions(
             if (addTagNames.isNotEmpty() && addTagIds.any { it !in oldTags }) changed += "tagged ${addTagNames.joinToString(", ")}"
             if (removeTagNames.isNotEmpty() && removeTagIds.any { it in oldTags }) changed += "untagged ${removeTagNames.joinToString(", ")}"
         }
-        if (changed.isEmpty()) return err("nothing to change")
+        if (changed.isEmpty()) return if (kept) planned(t) else err("nothing to change")
         val fresh = db.taskDao().getById(t.id) ?: u
         val autoDone = fresh.done && !t.done
         remember("change ${t.title}") {
@@ -931,8 +935,11 @@ class VoiceActions(
             db.taskDao().upsert(t)
             if (tagsChanged) repo.setTagsForTask(t.id, oldTags)
         }
-        return ok("\"${fresh.title}\": ${changed.joinToString("; ")}." + if (autoDone) " The task is done." else "")
+        return ok("\"${fresh.title}\": ${changed.joinToString("; ")}." + (if (autoDone) " The task is done." else "") + if (kept) " Its planned time and due date are as they were." else "")
+            .apply { if (kept) put("next", "To move it to another day or time, use plan with do change") }
     }
+
+    private fun planned(t: TaskEntity) = err("${t.title} has a planned time, and moving that doesn't change its due date. Use plan with do change")
 
     private suspend fun deleteTask(ref: String): JSONObject {
         val t = task(ref) ?: return miss!!
@@ -1340,7 +1347,8 @@ class VoiceActions(
             "just", "finished", "made", "make", "got", "had", "have", "it", "this", "that", "with", "on", "in", "at",
         )
         private val ONE_DAY = Regex("""\b(today|tonight|tomorrow|this (morning|afternoon|evening)|just (this )?once|(on |this |next )(mon|tues|wednes|thurs|fri|satur|sun)day)\b""")
-        private val FOR_GOOD = Regex("""\b(always|from now on|every|usual|usually|normally|for good|permanently|daily|weekly|each|schedule|weekdays|weekends|(mon|tues|wednes|thurs|fri|satur|sun)days)\b""")
+        private val FOR_GOOD = Regex("""\b(always|from now on|every|usual|usually|normally|for good|permanently|daily|weekly|each|schedule|weekdays|weekends|starting|starts|(mon|tues|wednes|thurs|fri|satur|sun)days)\b""")
+        private val DUE = listOf("due_date", "due_time", "remind_before")
         private val DEADLINE = Regex("""\b(due|deadline|overdue|by|until|hand(ed)? in|submit(ted)?)\b""")
         /** Words about drinking that don't say which drink. */
         private val DRINKING = setOf("drink", "drinks", "drank", "drinking", "daily", "more", "another")

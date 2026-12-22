@@ -128,7 +128,7 @@ fun SettingsScreen(
     var showOffTimePicker by remember { mutableStateOf(false) }
     var soundsOpen by rememberSaveable { mutableStateOf(false) }
     var showYourDaySheet by remember { mutableStateOf(false) }
-    var showHours by remember { mutableStateOf(false) }
+    var showHours by rememberSaveable { mutableStateOf(false) }
     val planHours = (context.applicationContext as com.chiraglabs.meru.MeruApp).planHours
     val planning by planHours.state.collectAsStateWithLifecycle()
     var showTrimDialog by rememberSaveable { mutableStateOf(false) }

@@ -116,6 +116,21 @@ class PlanTurnTest {
         assertEquals(listOf("suggest"), meru.plans)
     }
 
+    @Test fun aYesToALaterQuestionIsNotForThePlan() {
+        session.sendText("Plan my evening"); call("plan", "do" to "suggest"); reply("Guitar at 7:45. Shall I set that?")
+        session.sendText("Do I have milk on my list?"); call("find", "query" to "milk"); reply("No. Shall I add it?")
+        session.sendText("Yes"); call("add_task", "title" to "Milk", "said" to "Do I have milk on my list?")
+        assertEquals(listOf("suggest"), meru.plans)
+    }
+
+    @Test fun aPlanSetThroughAnotherNameIsNotLogged() {
+        session.sendText("Plan my evening"); call("plan", "do" to "suggest"); reply("Shall I set that?")
+        ShadowLog.clear()
+        session.sendText("Okay"); call("complete_task", "task" to "t1", "said" to "Okay")
+        val log = ShadowLog.getLogs().joinToString("\n") { it.msg }
+        assertFalse(log, log.contains("7:45") || log.contains("Guitar"))
+    }
+
     @Test fun aTapSetsItWithOneUndo() {
         session.sendText("Plan my evening"); call("plan", "do" to "suggest"); reply("Guitar at 7:45. Shall I set that?")
         val r = tools.answer("p1")

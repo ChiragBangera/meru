@@ -141,4 +141,17 @@ class SaidWordsTest {
         assertFalse(said("Move the dentist to 4").pointsBack)
         assertFalse(said("Move my 2 o'clock to 4").pointsBack)
     }
+
+    @Test fun aPartOfTheDayBelongsToTheTimeBesideIt() {
+        val r = said("Move my morning run to Thursday at 7 in the evening")
+        assertTrue(r.allows(at(19)))
+        assertFalse(r.allows(at(7)))
+        assertTrue("a name", said("Move my morning standup to 4").allows(at(16)))
+        assertFalse(said("Move it to tomorrow morning at 9").allows(at(21)))
+        assertFalse(said("Move it to this evening, at 7").allows(at(7)))
+        val both = said("Add a call from 9 to 10 in the morning")
+        assertTrue(both.new.times.all { it.pm == false })
+        val apart = said("Add a call at 9 in the morning and lunch at 5 in the evening")
+        assertEquals(listOf(false, true), apart.new.times.map { it.pm })
+    }
 }

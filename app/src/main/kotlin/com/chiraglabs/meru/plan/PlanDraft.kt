@@ -57,8 +57,8 @@ data class Placed(
 /** [key] is at the same time as [with], or its time has passed when that's null. */
 data class Clash(val key: String, val with: Taken?)
 
-/** LONG: longer than any gap. LEFT: the gap it needs is used. OPEN: it would fit, in the time Meru leaves open. */
-enum class NoRoom { LONG, LEFT, OPEN }
+/** LONG: longer than any gap. LEFT: the gap it needs is used. OPEN: it would fit, in the time Meru leaves open. DAYS: once a day at most, and each day has it. */
+enum class NoRoom { LONG, LEFT, OPEN, DAYS }
 
 enum class Held { CLASH, PASSED, GONE }
 

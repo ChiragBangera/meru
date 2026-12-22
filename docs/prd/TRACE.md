@@ -155,3 +155,16 @@ On 22 Dec 2026 phase A moved PLN-R01 to PLN-R09, PLN-R12, PLN-E01 to PLN-E06, PL
 | PLN-R01, PLN-R04, PLN-R05, PLN-E06 | Building | `PlanDraftTest`, `PlanLinesTest`, `PlanWordsTest`. The week is phase B. |
 | PLN-R06, PLN-R07, PLN-R09 | Building | `PlanDayTest`, `SetPlanTest`. By voice is phase C. |
 | PLN-R12 | Building | The 25 drawings against the emulator, in light, dark, large text and 24-hour. The week and voice are still to draw. |
+
+## PRD 4 voice planning implementation record
+
+On 23 Dec 2026 planning became an ability of Meru Live. This moved PLN-R01, PLN-R04 to PLN-R07, PLN-R09 to PLN-R12, PLN-E06, PLN-E07, PLN-E09, PLN-E14 and PLN-E16 to Tested or Built. `PlanDayTest` and `PlanLinesTest`, named above, went with the page. What they proved about saving and calendars is in `VoicePlanTest`, `PlanDeskTest` and `SetPlanTest`.
+
+| ID | Status | Evidence |
+|---|---|---|
+| PLN-R01, PLN-R04, PLN-R11, PLN-E06, PLN-E07, PLN-E16 | Tested | `WeekDraftTest`, `PlanThingsTest`: a goal spread over Monday to Sunday, what's done and set taken off, what has no room named, one day changed and the rest kept. |
+| PLN-R05, PLN-R06, PLN-R07, PLN-R09, PLN-E09 | Tested | `VoicePlanTest`, `PlanTurnTest`: suggestion, change, a new yes, checking again before saving, Undo, by speech and by tap, through the same tools the model calls. |
+| PLN-R10, PLN-E14 | Tested | `VoicePlanTest`: with voice's calendar switch off nothing is read and nothing is said about it; no event name in any answer. `BrainTest` keeps the text sent each turn under its limit. |
+| PLN-E15 | Building | A plan is never written to Google: `SetPlanTest` saves in Meru only. That Meru says so and offers an event is part of P12 in the [roadmap](ROADMAP.md). |
+| PLN-R12 | Built | The voice card on an emulator with a stand-in for Gemini. The real Gemini is P12 in the [roadmap](ROADMAP.md). |
+| PLN-E10 | Tested | `PlanClashTest`, `PlanDeskTest`: “Find another time” moves only what the meeting landed on. |

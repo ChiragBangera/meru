@@ -1,6 +1,6 @@
 # Meru roadmap
 
-Last updated 22 Dec 2026
+Last updated 23 Dec 2026
 
 This is the one place to see what is planned, in what order, and where each piece stands.
 Everything here comes from the planning conversation of 21 Dec 2026. [TRACE.md](TRACE.md)
@@ -15,7 +15,7 @@ maps every point made that day to the requirement that covers it.
 | [PRD-1](PRD-1-voice-brain.md) | Voice brain: structure and safety | Product | Checking, ready | none | Waits for the release after the whole roadmap | One small update (nothing visible changes) |
 | [PRD-2](PRD-2-one-calendar.md) | One calendar | Product | All three phases merged | PRD-1, for its voice part only | A check with a real Google account and the real Gemini | Three updates (phases A, B, C) |
 | [PRD-3](PRD-3-calendar-feeds.md) | Calendar feeds | Product | Built and checked with made-up calendars | PRD-2 | Look at it on your phone (P7 to P10) | Two updates (phases A, B) |
-| [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | [Phase A](PRD-4A-plan-a-day-design.md), a day, built and checked. [Phase B](PRD-4B-plan-a-week-design.md), the week and goals, designed | PRD-1, PRD-2 | Approve phase B's screens and three choices | Three updates (phases A, B, C) |
+| [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | [Asked of Meru Live](PRD-4B-ask-meru-to-plan-design.md), built and checked with made-up data | PRD-1, PRD-2 | Try it with the real Gemini on your phone (P11, P12) | One update |
 | [PRD-5](PRD-5-notes.md) | Notes and other Google apps | Decision | Draft, needs your call | none | Your decision | Nothing to ship unless you choose to build notes |
 
 ## Order
@@ -134,7 +134,8 @@ data only, and nothing on a personal calendar is touched.
 | P8 | Turning a calendar's sync on from Meru brings its events to the phone | PRD-3 | The change is kept on an emulator, which has no Google account to sync with |
 | P9 | Google's ready-made link opens in the phone's browser, not in the Google Calendar app, and the new calendar arrives by itself | PRD-3 | You added one with it on 22 Dec, but where it opened wasn't noted. The emulator has no Google account, so Google's own question was never reached there |
 | P10 | The real Gemini looks for a calendar to follow, for a few everyday things, before it offers dates | PRD-3 | So far only a pretend Gemini and a made-up search |
-| P11 | Plan the rest of a real day: the free time matches your calendars, a reminder rings at a planned time, and Undo takes the plan back | PRD-4 | Tried only on an emulator with made-up things. Phones may hold reminders back longer than an emulator does |
+| P11 | A reminder rings at a planned time, and Undo takes the plan back | PRD-4 | Tried only on an emulator with made-up things. Phones may hold reminders back longer than an emulator does |
+| P12 | The real Gemini plans by voice: today, the week, “when am I free”, one move, yes, Undo. Then one ordinary task, one habit and one event, because the text it is given was shortened | PRD-4 | So far only a pretend Gemini |
 
 ## Not in these plans
 
@@ -191,3 +192,4 @@ Read the calendar decision first because it determines what the widget, feeds, L
 - 22 Dec 2026 — You approved PRD 4's approach and its six choices. Phase A, planning a day, is designed and drawn. You approved its screens and three choices, and the build has started.
 - 22 Dec 2026 — PRD 4 phase A is built and checked with made-up things: plan the rest of today, tomorrow or any day, change the draft, set it in one step, undo it, and be told when a meeting lands on it. A task keeps its due date. Not on Play.
 - 22 Dec 2026 — PRD 4 phase B, the week and its goals, is designed and drawn. You made it simpler: a plan is your week, Monday to Sunday. It waits for your approval, with three choices. Five mistakes in phase A were found on the way and are the first thing to fix. Not built.
+- 23 Dec 2026 — You made planning something Meru Live does when you ask, not a page to fill in. The drawn week was dropped, and the planning page from phase A was taken out. Asking for a day or a week, free time, moves and your hours by voice is built and checked with made-up data. Not on Play.

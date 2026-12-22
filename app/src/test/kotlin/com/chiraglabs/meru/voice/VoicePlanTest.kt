@@ -542,4 +542,202 @@ class VoicePlanTest {
         assertTrue(one.getString("error").contains("plan"))
         assertTrue(voice.call(VoiceContract.UPDATE_HABIT, JSONObject().put("habit", "h$guitar").put("when", "20:00"), listOf("From now on guitar is at eight, starting tonight")).getBoolean("ok"))
     }
+
+    // ── Several things in one sentence, and other finds of the review ────
+
+    @Test fun `a sentence that changes the suggestion and moves something else does both`() = runBlocking<Unit> {
+        evening()
+        val rent = task("Pay rent", 15, date.plusDays(20))
+        val both = args("change") { items(item("t$rent") { put("day", "2026-12-24"); put("time", "20:00") }, item("t$pack") { put("time", "19:45") }) }
+        plan(args("suggest"), "Plan my evening")
+        val r = plan(both, "Plan my evening", "Put pay rent on Thursday at 8 and packing at quarter to eight")
+        assertTrue(r.toString(), r.getBoolean("needs_answer"))
+        assertEquals(1200, row(rent).plannedMinute)
+        assertTrue(r.getString("say"), r.getString("say").contains("Pack at 7:45 pm") && r.getString("say").contains("Pay rent"))
+        plan(args("set"), "Put pay rent on Thursday at 8 and packing at quarter to eight", "Yes")
+        assertEquals(1185, row(pack).plannedMinute)
+        assertNotNull(put(guitar))
+    }
+
+    @Test fun `when half of a sentence can't be done, none of it is, and that is said`() = runBlocking<Unit> {
+        evening()
+        val rent = task("Pay rent", 15, date.plusDays(20))
+        plan(args("suggest"), "Plan my evening")
+        val r = plan(args("change") { items(item("t$pack") { put("time", "19:45") }, item("t$rent") { put("out", true) }) }, "Plan my evening", "Packing at quarter to eight, and take pay rent off")
+        assertTrue(r.toString(), r.getString("error").contains("Pay rent"))
+        plan(args("set"), "Set the plan")
+        assertEquals(1290, row(pack).plannedMinute)
+    }
+
+    @Test fun `when half of a sentence needs another time, that is asked first and the rest waits`() = runBlocking<Unit> {
+        evening()
+        val rent = task("Pay rent", 15, date.plusDays(20))
+        val words = "Pay rent at 9 and packing at quarter to eight"
+        plan(args("suggest"), "Plan my evening")
+        assertTrue(plan(args("change") { items(item("t$rent") { put("time", "21:00") }, item("t$pack") { put("time", "19:45") }) }, "Plan my evening", words).getString("say").contains("Pay rent would go to 9:30 pm"))
+        val r = plan(args("set"), words, "Yes")
+        assertEquals(1290 to null, row(rent).plannedMinute to row(pack).plannedMinute)
+        assertTrue(r.getString("say"), r.getString("say").contains("Pack at 7:45 pm"))
+        plan(args("set"), "Yes", "Yes please")
+        assertEquals(1185, row(pack).plannedMinute)
+    }
+
+    @Test fun `a task that is due at a time today can go to another day`() = runBlocking<Unit> {
+        val bank = repo.saveTask(TaskEntity(title = "Call the bank", dueAt = at(1260), allDay = false, durationMinutes = 30))
+        val r = plan(args("change") { items(item("t$bank") { put("day", "2026-12-23"); put("time", "19:00") }) }, "Move call the bank to tomorrow at 7")
+        assertTrue(r.toString(), r.getString("say").contains("7 pm"))
+        assertEquals(date.plusDays(1).toEpochDay() to 1140, row(bank).let { it.plannedDay to it.plannedMinute })
+        assertEquals(at(1260), row(bank).dueAt)
+    }
+
+    @Test fun `nothing is called changed when nothing was`() = runBlocking<Unit> {
+        val gym = habit("Gym", weekly = 1)
+        plan(args("change") { items(item("h$gym") { put("time", "19:45") }) }, "Gym at quarter to eight")
+        repo.addEffort(db.habitDao().getById(gym)!!, at(0), 45.0)
+        val r = plan(args("change") { items(item("h$gym") { put("day", "2026-12-24"); put("time", "19:45") }) }, "Move gym to Thursday at quarter to eight")
+        assertTrue(r.toString(), r.getString("error").contains("Gym"))
+        assertNull(put(gym, date.plusDays(2)))
+        assertNotNull(put(gym))
+    }
+
+    private suspend fun runs(vararg days: Pair<String, String>): Long = habit("Run", 30.0, weekly = 4).also { run ->
+        for ((day, name) in days) assertTrue(plan(args("change") { items(item("h$run") { put("day", day); put("time", "20:00") }) }, "Put a run at eight $name").getBoolean("ok"))
+    }
+
+    @Test fun `one session can take the place another one leaves`() = runBlocking<Unit> {
+        val run = runs("2026-12-23" to "tomorrow", "2026-12-24" to "Thursday")
+        val r = plan(args("change") { items(item("h$run") { put("on", "2026-12-24"); put("day", "2026-12-25") }, item("h$run") { put("on", "2026-12-23"); put("day", "2026-12-24") }) }, "Move Thursday's run to Friday and tomorrow's to Thursday")
+        assertTrue(r.toString(), r.getBoolean("ok"))
+        assertEquals("both keep their time", listOf(null, 1200, 1200), (1L..3L).map { put(run, date.plusDays(it))?.minute })
+        voice.call(VoiceContract.UNDO, JSONObject())
+        assertEquals(listOf(1200, 1200, null), (1L..3L).map { put(run, date.plusDays(it))?.minute })
+    }
+
+    @Test fun `a session isn't put over another one, and the one they name is the one that changes`() = runBlocking<Unit> {
+        val run = runs("2026-12-23" to "tomorrow", "2026-12-24" to "Thursday")
+        for (on in listOf("2026-12-23", null)) {
+            val r = plan(args("change") { items(item("h$run") { on?.let { put("on", it) }; put("day", "2026-12-24"); put("time", "21:00") }) }, if (on == null) "Move my run to Thursday at 9" else "Move tomorrow's run to Thursday at 9")
+            assertTrue(r.toString(), r.getString("error").contains("Thursday"))
+        }
+        assertTrue(plan(args("change") { items(item("h$run") { put("time", "21:00") }) }, "Push Thursday's run an hour later").getBoolean("ok"))
+        assertEquals(1200 to 1260, put(run, date.plusDays(1))!!.minute to put(run, date.plusDays(2))!!.minute)
+    }
+
+    @Test fun `only longer or shorter keeps the time it has`() = runBlocking<Unit> {
+        evening()
+        plan(args("change") { items(item("t$pack") { put("day", "2026-12-24"); put("time", "20:00") }) }, "Put packing on Thursday at 8")
+        plan(args("change") { items(item("t$pack") { put("day", "2026-12-24"); put("minutes", 60) }) }, "Make Thursday's packing an hour")
+        assertEquals(1200 to 60, row(pack).let { it.plannedMinute to it.plannedMinutes })
+        plan(args("suggest"), "Plan my evening")
+        val r = plan(args("change") { items(item("h$guitar") { put("day", "2026-12-22"); put("minutes", 30) }) }, "Plan my evening", "Make guitar 30 minutes today")
+        assertTrue(r.getString("say"), r.getString("say").contains("Guitar at 8 pm for 30 min"))
+    }
+
+    @Test fun `in a week, a habit isn't suggested on a day it doesn't have`() = runBlocking<Unit> {
+        val swim = repo.saveHabit(HabitEntity(title = "Swim", trackingMode = TrackingMode.MINUTES.ordinal, target = 30.0, planKind = PlanKind.ANYTIME.ordinal, createdAt = at(0, date.minusDays(9)),
+            frequencyMode = FrequencyMode.WEEKDAYS.ordinal, weekdays = "1,2,3,4,5"))
+        plan(args("suggest"), "Plan my week")
+        val r = plan(args("change") { items(item("h$swim") { put("day", "2026-12-26") }) }, "Plan my week", "Move swim to Saturday")
+        assertTrue(r.toString(), r.getString("error").contains("Swim"))
+        assertTrue("the suggestion is as it was", plan(args("set"), "Set the plan").getBoolean("changed"))
+    }
+
+    @Test fun `what is moved out of the suggestion to another day leaves it`() = runBlocking<Unit> {
+        val run = habit("Run", 45.0, weekly = 3); val bag = task("Pack", 30)
+        plan(args("suggest"), "Plan the rest of my day")
+        assertTrue(plan(args("change") { items(item("h$run") { put("day", "2026-12-23") }) }, "Plan the rest of my day", "Move the run to tomorrow evening").getBoolean("ok"))
+        plan(args("set"), "Set the plan")
+        assertNull(put(run))
+        assertNotNull(put(run, date.plusDays(1)))
+        assertNotNull(row(bag).plannedDay)
+    }
+
+    @Test fun `the part of the day is the one they move it to, not one in its name`() = runBlocking<Unit> {
+        val walk = habit("Evening walk", 30.0); val bag = task("Pack", 30)
+        val moved = plan(args("change") { items(item("h$walk") { put("day", "2026-12-26") }) }, "Move my evening walk to Saturday morning")
+        assertTrue(moved.toString(), moved.optBoolean("ok"))
+        assertTrue(moved.toString(), (put(walk, date.plusDays(4))?.minute ?: 999) < 720)
+        val both = plan(args("change") { items(item("h$walk") { put("day", "2026-12-22") }, item("t$bag") { put("day", "2026-12-26") }) }, "Walk this evening and packing on Saturday morning")
+        assertTrue(both.toString(), (put(walk)?.minute ?: 0) >= 1020 && (row(bag).plannedMinute ?: 999) < 720)
+    }
+
+    @Test fun `hours and times are heard the way people say them`() = runBlocking<Unit> {
+        for (words in listOf("I work 9 to 5 on weekdays and my day ends at 11", "I work nine to five, and my day ends at eleven")) {
+            val r = plan(args("hours") { put("work_start", "09:00"); put("work_end", "17:00"); put("day_ends", "23:00") }, words)
+            assertTrue(r.toString(), r.optBoolean("ok"))
+        }
+        evening()
+        assertTrue(plan(args("change") { items(item("h$guitar") { put("time", "19:45") }, item("t$pack") { put("time", "22:00") }) }, "Guitar at 7:45, packing at 10").optBoolean("ok"))
+        assertTrue(plan(args("change") { items(item("h$guitar") { put("time", "20:00") }, item("t$pack") { put("time", "22:00") }) }, "Guitar at 8, packing at 10").optBoolean("ok"))
+        assertTrue("half past isn't on the hour", plan(args("change") { items(item("t$pack") { put("time", "22:30") }) }, "Packing at 10").has("error"))
+    }
+
+    @Test fun `a full week's free time fits in one answer`() = runBlocking<Unit> {
+        repeat(12) { habit("A habit with quite a long name, number $it", 15.0) }
+        repeat(20) { task("A task with a really long name that goes on and on for a while, number $it", 30, date.plusDays(it % 6L)) }
+        plan(args("suggest"), "Plan my week"); plan(args("set"), "Plan my week", "Yes")
+        val r = plan(args("free"), "When am I free this week?")
+        assertFalse(r.toString(), r.has("error"))
+        assertTrue("${r.toString().length}", r.toString().length < 8_000)
+        assertTrue((0 until r.getJSONArray("days").length()).all { r.getJSONArray("days").getJSONObject(it).has("free") })
+    }
+
+    @Test fun `counting the calendar keeps what they asked for`() = runBlocking<Unit> {
+        evening()
+        suspend fun count(r: JSONObject) = voice.call(VoiceContract.ANSWER_EVENT, JSONObject().put("id", EventCard.of(r)!!.buttons.first { it.label == "Count my calendar" }.value))
+        calendar = PlanCalendar.OFF
+        val move = plan(args("change") { items(item("t$pack") { put("time", "19:00") }) }, "Put packing at 7")
+        phone.event(9, 1, "Call", at(1185), at(1245))
+        calendar = PlanCalendar.READY
+        val r = count(move)
+        assertTrue(r.toString(), r.getBoolean("needs_answer") && r.toString().contains("9:30 pm") && !r.toString().contains("Guitar at"))
+        plan(args("set"), "Put packing at 7", "Yes")
+        assertEquals(1290 to null, row(pack).plannedMinute to put(guitar))
+        voice.call(VoiceContract.UNDO, JSONObject())
+
+        phone.instances.removeAll { it.toString().contains("Call") }
+        calendar = PlanCalendar.OFF
+        plan(args("suggest"), "Plan my evening")
+        val changed = plan(args("change") { items(item("t$pack") { put("out", true) }, item("h$guitar") { put("time", "22:00") }) }, "Plan my evening", "Leave packing out, and guitar at 10")
+        calendar = PlanCalendar.READY
+        val again = count(changed)
+        assertTrue(again.getString("say"), again.getString("say").contains("Guitar at 10 pm") && !again.getString("say").contains("Pack at"))
+    }
+
+    @Test fun `with the switch turned off meanwhile, no calendar is called broken`() = runBlocking<Unit> {
+        evening()
+        plan(args("suggest"), "Plan my evening")
+        calendar = PlanCalendar.OFF
+        val r = plan(args("set"), "Plan my evening", "Yes")
+        assertTrue(r.getBoolean("needs_answer"))
+        assertFalse(r.toString(), r.toString().contains("be read"))
+        assertTrue(r.toString().contains("Google Calendar"))
+    }
+
+    @Test fun `when the week has too few days for a goal, that is the reason given`() = runBlocking<Unit> {
+        habit("Run", 30.0, weekly = 5)
+        now = date.plusDays(4).atTime(10, 0)
+        val say = plan(args("suggest"), "Plan my week").getString("say")
+        assertTrue(say, say.contains("3 more times") && say.contains("no more days"))
+        assertFalse(say, say.contains("there is room"))
+    }
+
+    @Test fun `other changes to a planned task go through in a sentence about tomorrow`() = runBlocking<Unit> {
+        evening()
+        plan(args("change") { items(item("t$pack") { put("time", "21:30") }) }, "Packing at 9:30")
+        val t = Talk()
+        t.say("Add socks to the packing list for tomorrow")
+        val r = t.call("update_task", JSONObject().put("task", "t$pack").put("add_checklist", JSONArray(listOf("Socks"))))
+        assertTrue(r.toString(), r.optBoolean("ok"))
+        assertTrue(row(pack).checklistJson.contains("Socks"))
+        val high = voice.call(VoiceContract.UPDATE_TASK, JSONObject().put("task", "t$pack").put("due_date", "2026-12-23").put("priority", "high"), listOf("Move packing to tomorrow and make it high priority"))
+        assertTrue(high.toString(), high.optBoolean("ok") && high.toString().contains("plan"))
+        assertEquals(at(0) to 2, row(pack).let { it.dueAt to it.priority })
+    }
+
+    @Test fun `a schedule for good isn't taken for one day`() = runBlocking<Unit> {
+        evening()
+        assertTrue(voice.call(VoiceContract.UPDATE_HABIT, JSONObject().put("habit", "h$guitar").put("when", "19:00").put("how_often", "Mon, Wed, Fri"), listOf("Put guitar on Monday, Wednesday and Friday at 7 pm")).optBoolean("ok"))
+        assertTrue(voice.call(VoiceContract.UPDATE_HABIT, JSONObject().put("habit", "h$guitar").put("when", "20:00"), listOf("Change guitar to 8 pm starting tomorrow")).optBoolean("ok"))
+    }
 }

@@ -37,24 +37,37 @@ internal class PlanAnswers(private val is24: () -> Boolean) {
     /** What's open and what's set, day by day. */
     fun free(seen: VoicePlan.Look, today: LocalDate, turnOn: String?): JSONObject {
         val say = if (!seen.sure) unsure(seen) else seen.facts.joinToString(" ") { f -> "${day(f.day.date, today).replaceFirstChar(Char::uppercase)}: ${open(f)}." }
-        val o = JSONObject().put("ok", true).put("changed", false).put("say", say)
-        if (!seen.sure) o.put("careful", CAREFUL)
-        if (seen.first.planning.hours == null) o.put("note", "Meru doesn't know when they work, so work isn't counted. Say so.")
-        o.put("days", JSONArray(seen.facts.map { day(it, null, seen.sure, today, ALL) }))
         val lines = seen.facts.flatMap { f ->
             val free = if (seen.sure) open(f).replaceFirstChar(Char::uppercase) else "Not counting your calendar"
             if (seen.facts.size == 1) listOf(Line(free)) else listOf(Line("${day(f.day.date, today).replaceFirstChar(Char::uppercase)} · $free"))
         }
         val card = if (turnOn != null) EventCard(Kind.ANSWER, "YOUR TIME", "Your calendar isn’t counted", listOf(Line("Voice can’t see Google Calendar yet, so Meru can’t say when you’re free.")), buttons = listOf(Button("Turn on", Act.TURN_ON, turnOn, main = true)))
         else EventCard(Kind.ANSWER, "YOUR TIME", if (seen.facts.size == 1) day(seen.facts[0].day.date, today).replaceFirstChar(Char::uppercase) else "Your days", if (seen.sure) lines else listOf(Line(cause(seen))))
-        return o.put(EventCard.KEY, card.json())
+        return fitting { most ->
+            val o = JSONObject().put("ok", true).put("changed", false).put("say", say)
+            if (!seen.sure) o.put("careful", CAREFUL)
+            if (seen.first.planning.hours == null) o.put("note", "Meru doesn't know when they work, so work isn't counted. Say so.")
+            o.put("days", JSONArray(seen.facts.map { day(it, null, seen.sure, today, most) })) to card
+        }
+    }
+
+    /** With as much in it as an answer holds: a very full week gets shorter until it fits, and says so. */
+    private fun fitting(build: (most: Int) -> Pair<JSONObject, EventCard>): JSONObject {
+        var last = JSONObject()
+        for (most in listOf(ALL, 12, 8, 5, 3, 2, 1)) {
+            val (o, card) = build(most)
+            val facts = o.toString().length
+            last = o.put(EventCard.KEY, card.json())
+            if (facts < MAX_FACTS && last.toString().length < MAX_ALL) return last
+        }
+        return last
     }
 
     fun askHours(): JSONObject = JSONObject().put("needs_answer", true).put("changed", false)
         .put("say", "Before the first plan: on which days and from when to when do they work, and when does their day end? Pass it on with do hours.")
         .put(EventCard.KEY, EventCard(Kind.ASK, "YOUR TURN", "When do you work, and when does your day end?", listOf(Line("Meru asks once and plans around it."))).json())
 
-    /** A suggestion, or what there is to say when nothing goes in. [again]: it was heard before, so only the times are said. A very full week gets shorter until it fits, and says so. */
+    /** A suggestion, or what there is to say when nothing goes in. [again]: it was heard before, so only the times are said. */
     fun suggestion(w: WeekDraft, seen: VoicePlan.Look, today: LocalDate, yes: String, no: String, turnOn: String?, first: String?, problems: List<String>, fix: Boolean, again: Boolean): JSONObject {
         val placed = w.placed
         val unsized = if (fix) emptyList() else w.unsized
@@ -67,8 +80,7 @@ internal class PlanAnswers(private val is24: () -> Boolean) {
             else -> "Shall I set that?"
         }
         val stuck = w.stuck.map { (d, t) -> "${t.title} at ${clock(t.at!!)} is in the way of something and fits nowhere else ${onDay(d, today)}." }
-        var last = JSONObject()
-        for (most in listOf(ALL, 12, 8, 5, 3, 2, 1)) {
+        return fitting { most ->
             val o = JSONObject().put("changed", false)
             if (asks != null) o.put("needs_answer", true) else o.put("ok", true)
             val times = if (fix && first != null) null else said(w, seen, today, most, again)
@@ -87,19 +99,20 @@ internal class PlanAnswers(private val is24: () -> Boolean) {
                 asks != null -> EventCard(Kind.ASK, "YOUR TURN", asks)
                 else -> EventCard(Kind.ANSWER, "YOUR PLAN", nothing.orEmpty().removeSuffix("."), missing(emptyList(), w.stuck.map { it.second.title } + unfit.map { it.thing.title }) + seen.facts.filter { seen.sure }.take(7).map { f -> Line("${day(f.day.date, today).replaceFirstChar(Char::uppercase)} · ${open(f)}") })
             }
-            val facts = o.toString().length
-            last = o.put(EventCard.KEY, card.json())
-            if (facts < MAX_FACTS && last.toString().length < MAX_ALL) return last
+            o to card
         }
-        return last
     }
+
+    /** The times of a suggestion that waits, in one breath. */
+    fun brief(w: WeekDraft, today: LocalDate): String =
+        if (w.placed.size > 6) "${w.placed.size} things" else w.placed.joinToString(", ") { (d, p) -> "${w.thing(p.key)?.title} at ${clock(p.from)}" + if (d == today) "" else " ${onDay(d, today)}" }
 
     fun closed() = EventCard(Kind.FAIL, "NOT CHANGED", "That suggestion has closed. Ask Meru again")
 
-    /** A calendar that could be read when it was suggested can't be now. */
-    fun unsure(yes: String, no: String): JSONObject = JSONObject().put("needs_answer", true).put("changed", false)
-        .put("say", "A calendar can't be read right now, so something may be there already. Nothing is set yet. Set it anyway?")
-        .put(EventCard.KEY, EventCard(Kind.ASK, "YOUR TURN", "A calendar can’t be read right now", listOf(Line("Something may be there already. Nothing is set yet.")), buttons = listOf(Button("Set it anyway", Act.ANSWER, yes, main = true), Button("Not now", Act.ANSWER, no))).json())
+    /** A calendar that counted when it was suggested doesn't now: it can't be read, or they turned voice's switch off. */
+    fun unsure(seen: VoicePlan.Look, yes: String, no: String): JSONObject = JSONObject().put("needs_answer", true).put("changed", false)
+        .put("say", (if (seen.counted) "A calendar can't be read right now" else "Google Calendar isn't counted now, because voice isn't allowed to see it") + ", so something may be there already. Nothing is set yet. Set it anyway?")
+        .put(EventCard.KEY, EventCard(Kind.ASK, "YOUR TURN", if (seen.counted) "A calendar can’t be read right now" else "Your Google Calendar isn’t counted", listOf(Line("Something may be there already. Nothing is set yet.")), buttons = listOf(Button("Set it anyway", Act.ANSWER, yes, main = true), Button("Not now", Act.ANSWER, no))).json())
 
     /** What was stored after a yes, and what wasn't and why. */
     fun set(fits: List<Pair<LocalDate, List<Placed>>>, held: List<Pair<LocalDate, HeldBack>>, title: (String) -> String, today: LocalDate, behind: String?): JSONObject {
@@ -221,6 +234,7 @@ internal class PlanAnswers(private val is24: () -> Boolean) {
     private fun noRoom(u: Unfit, sure: Boolean): String {
         val what = "${u.thing.title} needs ${lengthWords(u.minutes)}" + if (u.times > 1) ", ${u.times} more times" else ""
         return when {
+            u.why == NoRoom.DAYS -> "$what; there are no more days for it in this plan."
             u.why == NoRoom.OPEN -> "$what; there is room, but Meru leaves some time open."
             !sure || u.gap == 0 -> "$what; there is no room left."
             u.why == NoRoom.LONG -> "$what; the longest gap is ${lengthWords(u.gap)}."

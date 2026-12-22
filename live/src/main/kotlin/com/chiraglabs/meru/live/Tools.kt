@@ -67,10 +67,11 @@ class Tools(
         // Said here because the model may think a task was all there was to find.
         if (name == "find" && events.calendar) result.put("note", "Their Google Calendar wasn't searched: that is find_events.")
         val action = result.optString("resolved_as", name)
+        // After any other answer, "yes" is about that one. The suggestion itself stays with Meru.
+        if (action != PlanActions.NAME && !result.has("error")) plan.overtaken()
         // Looking at free time asks nothing and changes nothing: an open question stays open.
         if (name in Brain.WRITES && !(action == PlanActions.NAME && !result.optBoolean("needs_answer") && !Brain.changed(name, result))) {
             if (action !in EventActions.ALL && Brain.changed(name, result)) events.moved()
-            if (action != PlanActions.NAME && !result.has("error")) plan.overtaken()
             logQuestion = when {
                 !result.optBoolean("needs_answer") || action !in setOf("log", "check_habit", "add_habit") -> null
                 action == "add_habit" || logQuestion == LogQuestion.CREATION ||
@@ -151,7 +152,9 @@ class Tools(
         if (name in setOf("add_task", "update_task", "add_events")) {
             relativeDay(heard().lastOrNull().orEmpty())?.let { day ->
                 when (name) {
-                    "add_task", "update_task" -> args.put("due_date", day.toString())
+                    "add_task" -> args.put("due_date", day.toString())
+                    // "Add socks to tomorrow's packing list" isn't about when it is due.
+                    "update_task" -> if (args.has("due_date") || args.has("due_time") || args.keys().asSequence().none { it != "task" && it != "said" }) args.put("due_date", day.toString())
                     "add_events" -> if (args.optString("from_list").isBlank()) {
                         val events = args.optJSONArray("events")
                         if (events != null) for (i in 0 until events.length()) {
