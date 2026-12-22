@@ -40,4 +40,15 @@ class CalendarChoicesTest {
         file.writeText("{\"calendars\":[{\"key\"")
         assertTrue(CalendarChoices(file).state.value.calendars.isEmpty())
     }
+
+    @Test fun newEventsKeepTheirCalendarWhileItsShown() {
+        val file = folder.root.resolve("target.json")
+        val work = Choice("a\nwork", "Work", false); val family = Choice("a\nfamily", "Family", false)
+        CalendarChoices(file).apply { save(listOf(work, family)); aim(family.key) }
+        assertEquals(family.key, CalendarChoices(file).state.value.target)
+        CalendarChoices(file).apply { save(listOf(work, family.copy(busyOnly = true))) }
+        assertEquals(family.key, CalendarChoices(file).state.value.target)
+        CalendarChoices(file).apply { save(listOf(work)) }
+        assertEquals("not another one instead", null, CalendarChoices(file).state.value.target)
+    }
 }
