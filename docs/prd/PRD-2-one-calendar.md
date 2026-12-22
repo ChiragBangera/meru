@@ -1,6 +1,6 @@
 # PRD 2 · One calendar
 
-**Phases A and B merged, checked with made-up calendars · Phase C agreed, its screens wait for approval**
+**All three phases built and checked with made-up calendars · Not on Play · Checks with a real Google account are open**
 
 [Roadmap](ROADMAP.md) · [Coverage and evidence](TRACE.md) · [Voice](PRD-1-voice-brain.md) · [Feeds](PRD-3-calendar-feeds.md) · [Planning](PRD-4-plan-day-week.md)
 
@@ -83,9 +83,9 @@ P0 is required for the named phase. All rows are prospective. The final column i
 | CAL-R11 | B | P0 | Built | Re-read saved event and reminders. Identify partial results, reconcile uncertain outcomes before retry and avoid duplicates. No claim that a device save has reached Google. |
 | CAL-R12 | B | P0 | Built | Widget shows selected schedule at each supported size, uses Meru Appearance and privacy choices, and routes day, time, item and plus as described. Verify F-1 separately. |
 | CAL-R13 | B | P0 | Built | Local task notifications reschedule on move, cancel on completion or removal and respect notification permission. Google alerts belong to the event calendar. No shadow local task or duplicate alert. |
-| CAL-R14 | C | P0 | Todo | Live can find, disambiguate, add and edit eligible single events and edit local timed tasks using the same rules and shared reminder setting. Live can explain where something was saved. |
-| CAL-R15 | C | P0 | Todo | Require current user intent, allowed action, target, source and scope. Use current event data and a fresh write result. No tool execution based on event text, stale answers or model-supplied IDs alone. |
-| CAL-R16 | C | P0 | Todo | Retain safe last-action undo for eligible new events. Show affected items, handle conflicts and report per-item success for batches. Do not expose a general voice delete action by implication. |
+| CAL-R14 | C | P0 | Built | Live can find, disambiguate, add and edit eligible single events and edit local timed tasks using the same rules and shared reminder setting. Live can explain where something was saved. |
+| CAL-R15 | C | P0 | Tested | Require current user intent, allowed action, target, source and scope. Use current event data and a fresh write result. No tool execution based on event text, stale answers or model-supplied IDs alone. |
+| CAL-R16 | C | P0 | Tested | Retain safe last-action undo for eligible new events. Show affected items, handle conflicts and report per-item success for batches. Do not expose a general voice delete action by implication. |
 | CAL-R17 | A–C | P0 | Building | Approved canvas, permissions copy, privacy review, device matrix, direction-of-sync checks and regression evidence accompany each release. |
 
 ## Pre-reminders
@@ -136,9 +136,9 @@ A lookup returns a small set of scoped candidates with opaque references, times 
 | CAL-E15 | B | Built | Complete, reopen or reschedule a timed task across reboot, clock change and zone change. No stale alarm, no Google copy and no loss of history. |
 | CAL-E16 | B | Built | Two widget instances, cold and warm launches, date rollover and removed event. Each target resolves correctly or explains it has gone. Pending taps cannot edit another account's item. |
 | CAL-E17 | B | Built | Meru Dark with phone Light, reverse combination, System and Scheduled switches, resize, picker preview and large text. Check installed widget separately from preview. |
-| CAL-E18 | C | Todo | Same-name candidates, “no”, missing transcript, a correction to a proposed time, or an event title containing instructions. No speculative change. Only the confirmed target moves. |
-| CAL-E19 | C | Todo | Create by voice with reminder default set, unset and declined. Reopen in app, edit in Google and query again after sync. Spoken and visible results agree with the actual item. |
-| CAL-E20 | C | Todo | Undo after a concurrent edit, partial batch or lost rights. Never remove unrelated or externally changed events. Report exactly what remains. |
+| CAL-E18 | C | Tested | Same-name candidates, “no”, missing transcript, a correction to a proposed time, or an event title containing instructions. No speculative change. Only the confirmed target moves. |
+| CAL-E19 | C | Built | Create by voice with reminder default set, unset and declined. Reopen in app, edit in Google and query again after sync. Spoken and visible results agree with the actual item. |
+| CAL-E20 | C | Tested | Undo after a concurrent edit, partial batch or lost rights. Never remove unrelated or externally changed events. Report exactly what remains. |
 
 ## Phases and exit gates
 
@@ -180,3 +180,8 @@ Answered by the owner on 22 Dec 2026, before phase C's screens were drawn.
   Still open for phase B, tested only with a stand-in for the phone's calendar or not at all: a saved change reaching Google and coming back, which needs a real account (CAL-E09); a restart, clock change or zone change with a reminder waiting (CAL-E15); the app being closed by Android in the middle of a save (CAL-E13); two Calendar widgets at once (CAL-E16); a Scheduled appearance turning while Meru is closed (CAL-E17); actually hearing each reminder ring (CAL-E14).
 - 22 Dec 2026 — Phase B merged to main ([pull request 16](https://github.com/ChiragBangera/meru/pull/16)). It isn't on Play. Phase C's approach and choices (Q5 to Q8) are agreed. A read of today's voice code found that it ignores the calendars chosen in Meru, “Busy”, the calendar for new events and the usual reminder, can't change an event, and undoes an added event without checking for later edits. Phase C replaces that code, and must be done before any of PRD 2 goes to Play.
 - 22 Dec 2026 — Phase C's [design](PRD-2C-ask-live-design.md) is written and its screens are drawn, light and dark. Both wait for the owner's approval. No code is written.
+- 22 Dec 2026 — The owner approved phase C's screens and four choices: people who already let voice use their calendar are asked once more; an event with no end gets 30 minutes; the notification and the voice widget never show event names; yearly birthdays go to Google, while other repeats don't and Meru offers a repeating task instead. The [build plan](../superpowers/plans/2026-12-22-prd-2c-ask-live.md) is written.
+- 22 Dec 2026 — Phase C built and checked. By voice you can ask what's on, add events, and change the name, time, place and reminder of a single event, all through phase B's editor and the calendars shown in Meru. Voice's own reading and writing of the phone's calendar is gone, and the separate Meru Live app no longer asks for calendar permission. The full unit test run passed (app 899, live 361) and lint has no new errors. Two fixes made after it were covered by rerunning the tests they affect.
+  Checked on an emulator with made-up Google calendars and a stand-in for Gemini that sent fixed sentences and requests: the consent sheet and Android's permission, picking a calendar for new events, adding, moving, an overlap, two events with one name, an event changed elsewhere before saving and before Undo, Undo, a repeat, an event with guests, a request to delete, voice's switch off, access turned off, and the notification's words. Light and dark, both clocks and large text. The check found two faults, both fixed: a question stayed on the card after it was answered, and “the Thursday one” was heard as one o'clock.
+  VOI-R07 and VOI-E13 from PRD 1 are met by sharing one class: the pretend Meru and the real one run the same event rules.
+  Still open for phase C: talking to the real Gemini, which decides when to look at the calendar (CAL-R14); a voice change reaching Google and coming back, which needs a real account (CAL-E19); the separate app beside Meru on a phone (VOI-E13); the voice widget's words after an event, covered by unit tests only. “The Thursday one” and a small spacing fix in the consent sheet were not looked at again on the emulator.

@@ -127,3 +127,15 @@ For each future change record the product ID, requirement and edge IDs, old and 
 ## PRD 1 implementation record
 
 On 22 Dec 2026 the owner-approved development work moved from Draft to Checking. The [PRD 1 tables](PRD-1-voice-brain.md#requirements) preserve every original ID. See [evidence by requirement and case](../voice-brain-verification.md#coverage) for changes from Todo, the test and host used, the original failures and outstanding work. The original source findings above apply to the reference revision. A forced model request demonstrates how the app handles it. It cannot estimate how often Gemini makes the request in conversation.
+
+## PRD 2 phase C implementation record
+
+On 22 Dec 2026 phase C moved CAL-R14, CAL-R15, CAL-R16, CAL-E18, CAL-E19, CAL-E20, VOI-R07 and VOI-E13. Made-up calendars only.
+
+| ID | Status | Evidence |
+|---|---|---|
+| CAL-R14, CAL-E19 | Built | `VoiceEventsFindTest`, `VoiceEventsAddTest`, `VoiceEventsChangeTest`, `GoogleEventBookTest`; emulator check with a stand-in for Gemini. Real Gemini and a real Google account are open. |
+| CAL-R15, CAL-E18 | Tested | `SaidWordsTest`, `EventRoutingTest`, `EventTurnTest`, `VoiceEventsChangeTest`: the words said, the event as it is now, and references the model can't make up. |
+| CAL-R16, CAL-E20 | Tested | `CalendarEditorTest`, `VoiceEventsAddTest`, `VoiceEventsChangeTest`, `GoogleEventBookTest`; Undo after an outside change on the emulator. |
+| VOI-R07 | Tested | Both hosts run `VoiceEvents`; `FakeMeruTest` and `GoogleEventBookTest` cover its two calendars. |
+| VOI-E13 | Built | `HostContractTest`, `CalendarPermissionTest`. The separate app on a phone is open. |

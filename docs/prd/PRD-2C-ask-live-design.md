@@ -1,6 +1,6 @@
 # PRD 2 · Phase C design: ask Live about your calendar
 
-**Approved by the owner on 22 Dec 2026, with the screens. Being built.**
+**Approved by the owner on 22 Dec 2026, with the screens. Built.**
 
 [PRD 2](PRD-2-one-calendar.md) holds the requirements (CAL-R14 to R17, CAL-E18 to E20, and VOI-R07 and VOI-E13 from PRD 1) and the owner's choices Q5 to Q8. This page says how they are met.
 
@@ -213,7 +213,7 @@ Each becomes a test on `VoiceEvents` with the pretend calendar. Those marked ★
 - **English first.** Checks on words are written for English, like the ones Live has now. In another language Meru asks more often.
 - **A task wins over an event.** If the model finds a task that fits, it may never look at the calendar. `find` will remind it that the calendar wasn't searched, but this depends on the model. The receipt names what was changed, and Undo works.
 - **Morning or afternoon.** “At 4:30” is the model's guess, as today. The receipt shows it.
-- **Longer tool list.** Two more actions are sent with every turn, which costs a little more on the person's own key. It will be measured once and written here.
+- **Longer tool list.** Two more actions are sent with every turn, which costs a little more on the person's own key. Measured on 22 Dec 2026: the two add about 1,100 characters to a list of 11,400, and the calendar lines about 300 to instructions of 3,300. That is roughly a tenth more, and none of it is calendar content.
 - **Real Google sync** still needs a real account to prove, as in phases A and B.
 
 ## Order of work
