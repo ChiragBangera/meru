@@ -185,6 +185,15 @@ class EventRemindersTest {
         assertEquals(listOf(10, 5), listOf(first, second).map { kept.of(it)?.lead })
     }
 
+    @Test fun soDoesEachDayOfOneRepeatedOnListedDates() {
+        weekly()
+        phone.instances.replaceAll { it + (Instances.RRULE to null) + (Instances.RDATE to "20270103T040000Z") }
+        val kept = EventReminders(file)
+        val (first, second) = google.read(at("00:00"), nextWeek + 1).events
+        kept.set(first, 10)
+        assertNull(kept.of(second))
+    }
+
     @Test fun changingHowLongBeforeKeepsTheTimeItWasSetFor() {
         val kept = EventReminders(file)
         kept.put(r.copy(set = at("19:00")))

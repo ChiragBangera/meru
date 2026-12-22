@@ -1,17 +1,18 @@
 package com.chiraglabs.meru.voice
 
+import com.chiraglabs.meru.calendar.Access
 import com.chiraglabs.meru.calendar.CalEvent
 import com.chiraglabs.meru.calendar.CalendarEditor
 import com.chiraglabs.meru.calendar.CalendarSource
 import com.chiraglabs.meru.calendar.EventDraft
 import com.chiraglabs.meru.calendar.EventEdit
 import com.chiraglabs.meru.calendar.EventNow
+import com.chiraglabs.meru.calendar.EventReminders
 import com.chiraglabs.meru.calendar.GoogleCalendar
 import com.chiraglabs.meru.calendar.Hold
 import com.chiraglabs.meru.calendar.Saved
 import com.chiraglabs.meru.calendar.Undone
 import com.chiraglabs.meru.calendar.Why
-import com.chiraglabs.meru.calendar.Access
 import com.chiraglabs.meru.data.Lead
 import com.chiraglabs.meru.data.clockWords
 import com.chiraglabs.meru.live.Back
@@ -43,6 +44,10 @@ import java.util.Locale
 class GoogleEventBook(
     private val google: GoogleCalendar,
     private val editor: CalendarEditor,
+    /** Meru's own, for events that can only be seen. */
+    private val reminders: EventReminders,
+    /** Whether a reminder would be heard. */
+    private val mayRing: () -> Boolean,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     /** Voice's own switch: [BookState.OFF], [BookState.ASK_AGAIN], or on. */
     private val voice: () -> BookState,
@@ -53,7 +58,7 @@ class GoogleEventBook(
         else -> BookState.READY
     }
 
-    private fun place(s: CalendarSource) = BookPlace(s.key, s.name, s.account, s.color)
+    private fun place(s: CalendarSource) = BookPlace(s.key, s.name, s.account, s.color, s.followed)
 
     override fun shown(): List<BookPlace> {
         val here = google.sources()
@@ -68,7 +73,7 @@ class GoogleEventBook(
         val read = google.read(from, until)
         return BookRead(
             read.events.map { e -> BookEvent(e.id, e.title, e.begin, e.end, e.allDay, e.place, place(e.source), repeatWords(e.rule, e.firstDate(zone())), e.busyOnly, e.free) },
-            read.missing, lost = read.access == Access.OFF,
+            read.missing, read.asleep.filter { it.takesUp }.map { it.name }, read.asleep.filter { !it.takesUp }.map { it.name }, lost = read.access == Access.OFF,
         )
     }
 
@@ -76,21 +81,21 @@ class GoogleEventBook(
     private fun event(e: BookEvent): CalEvent? {
         val choice = google.choices.state.value.calendars.firstOrNull { it.key == e.calendar.key } ?: return null
         val source = google.sources().firstOrNull { it.key == choice.key } ?: return null
-        return CalEvent(e.id, e.begin, e.end, e.allDay, e.title, e.place, null, e.free, source, choice.busyOnly || source.sharedAsBusy)
+        return CalEvent(e.id, e.begin, e.end, e.allDay, e.title, e.place, e.repeats, e.free, source, choice.busyOnly || source.sharedAsBusy)
     }
 
-    private fun now(n: EventNow) = BookNow(
+    private fun now(e: CalEvent, n: EventNow) = BookNow(
         n.title.ifBlank { UNTITLED }, n.place, n.begin, n.end, n.allDay, n.lead, n.guests,
         when (n.hold) {
             Hold.NONE -> BookHold.NONE; Hold.REPEATS -> BookHold.REPEATS; Hold.GUESTS -> BookHold.GUESTS; Hold.OTHERS -> BookHold.OTHERS
             Hold.SEE_ONLY -> BookHold.SEE_ONLY; Hold.BUSY -> BookHold.BUSY; Hold.LONG -> BookHold.LONG; Hold.UNREAD -> BookHold.UNREAD
-        }, token = n,
+        }, token = n, ours = reminders.of(e.copy(begin = n.begin))?.lead ?: Lead.NONE,
     )
 
     override fun look(event: BookEvent): BookNow? {
         // Hidden since it was looked up: it isn't voice's to read any more, and that isn't "deleted".
         val e = event(event) ?: return BookNow(event.title, event.place, event.begin, event.end, event.allDay, Lead.NONE, hold = BookHold.UNREAD)
-        return editor.open(e)?.let(::now)
+        return editor.open(e)?.let { now(e, it) }
     }
 
     override fun add(place: BookPlace, draft: BookDraft): Booked {
@@ -131,12 +136,20 @@ class GoogleEventBook(
                 val now = editor.open(e)
                 (now != null && editor.change(e, now, edit(now)) is Saved.Done).also { if (it) after = editor.open(e) }
             }
-            is Saved.Changed -> Booked.Changed(now(saved.now))
-            is Saved.Held -> Booked.Held(now(saved.now))
+            is Saved.Changed -> Booked.Changed(now(e, saved.now))
+            is Saved.Held -> Booked.Held(now(e, saved.now))
             Saved.Gone -> Booked.Gone
             is Saved.Refused -> Booked.Refused(why(saved.why))
             is Saved.Unsure -> Booked.Refused(BookWhy.UNCLEAR)
         }
+    }
+
+    override fun remind(event: BookEvent, lead: Int): Booked {
+        val e = event(event) ?: return Booked.Refused(BookWhy.CALENDAR)
+        if (lead >= 0 && !mayRing()) return Booked.Refused(BookWhy.QUIET)
+        val before = reminders.of(e)?.lead ?: Lead.NONE
+        reminders.set(e, lead)
+        return Booked.Done { reminders.set(e, before); Back.DONE }
     }
 
     private fun back(u: Undone) = when (u) { Undone.DONE -> Back.DONE; Undone.GONE -> Back.GONE; Undone.CHANGED -> Back.CHANGED; Undone.NO_ANSWER -> Back.NO_ANSWER }

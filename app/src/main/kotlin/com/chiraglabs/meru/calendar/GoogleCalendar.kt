@@ -232,7 +232,7 @@ class GoogleCalendar(
         val busyOnly = onlyBusy || source.sharedAsBusy
         val columns = listOf(
             Instances.EVENT_ID, Instances.BEGIN, Instances.END, Instances.ALL_DAY, Instances.STATUS, Instances.SELF_ATTENDEE_STATUS,
-            Instances.AVAILABILITY, Instances.RRULE,
+            Instances.AVAILABILITY, Instances.RRULE, Instances.RDATE,
             // "Only Busy" doesn't read the title and hide it: it never asks.
         ) + if (busyOnly) emptyList() else listOf(Instances.TITLE, Instances.EVENT_LOCATION)
         val first = Instant.ofEpochMilli(from).atZone(zone).toLocalDate()
@@ -242,8 +242,10 @@ class GoogleCalendar(
                 c.rows {
                     val event = CalEvent(
                         id = c.getLong(0), begin = c.getLong(1), end = c.getLong(2), allDay = c.getInt(3) == 1,
-                        title = if (busyOnly) "Busy" else c.getString(8).orEmpty().ifBlank { "(No title)" },
-                        place = if (busyOnly) "" else c.getString(9).orEmpty(), rule = c.getString(7),
+                        title = if (busyOnly) "Busy" else c.getString(9).orEmpty().ifBlank { "(No title)" },
+                        place = if (busyOnly) "" else c.getString(10).orEmpty(),
+                        // Some repeat on dates listed one by one, without a rule.
+                        rule = c.getString(7)?.ifBlank { null } ?: "RDATE".takeIf { !c.getString(8).isNullOrBlank() },
                         free = !takesUp || c.getInt(6) == Instances.AVAILABILITY_FREE, source = source, busyOnly = busyOnly,
                     )
                     val cancelled = !c.isNull(4) && c.getInt(4) == Instances.STATUS_CANCELED

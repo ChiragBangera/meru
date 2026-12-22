@@ -241,7 +241,7 @@ private fun Inside(voice: Voice, state: Voice.State, onSheet: (EventCard.Button)
         error != null -> "Couldn't do that" to InkSaffron.DangerDark
         card != null -> card.kicker to when (card.kind) {
             EventCard.Kind.DONE -> kept
-            EventCard.Kind.ASK -> Focus.SaffronLight
+            EventCard.Kind.ASK, EventCard.Kind.ANSWER -> Focus.SaffronLight
             EventCard.Kind.FAIL -> InkSaffron.DangerDark
         }
         state == Voice.State.Saved -> "Done" to kept

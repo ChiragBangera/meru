@@ -3,10 +3,13 @@ package com.chiraglabs.meru.voice
 import android.text.format.DateFormat
 import com.chiraglabs.meru.MeruApp
 import com.chiraglabs.meru.live.MeruPort
+import com.chiraglabs.meru.notifications.NotifChannels
+import com.chiraglabs.meru.notifications.NotifKind
+import com.chiraglabs.meru.notifications.NotifPrefs
+import kotlin.random.Random
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
-import kotlin.random.Random
 
 /**
  * Meru Live inside Meru: voice calls Meru's actions directly, in the same app. No door, no
@@ -29,7 +32,7 @@ class LocalMeru(app: MeruApp) : MeruPort {
 internal fun voiceActions(app: MeruApp) = VoiceActions(
     app.repository, app.database, timer = AppVoiceTimer(app),
     usual = { app.settings.remindBefore.first() },
-    book = GoogleEventBook(app.googleCalendar, app.calendarEditor) { VoiceCalendar.state(app) },
+    book = GoogleEventBook(app.googleCalendar, app.calendarEditor, app.eventReminders, { NotifChannels.allowedBySystem(app, NotifKind.TASK_DUE) && runBlocking { NotifPrefs(app).isOn(NotifKind.TASK_DUE) } }) { VoiceCalendar.state(app) },
     is24 = { DateFormat.is24HourFormat(app) },
     firstRef = Random.nextInt(100, 900),
 )

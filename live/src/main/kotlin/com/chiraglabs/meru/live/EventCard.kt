@@ -13,7 +13,8 @@ data class EventCard(
     /** For places others can see, like the lock screen: no names in it. */
     val notice: String? = null,
 ) {
-    enum class Kind { DONE, ASK, FAIL }
+    /** ANSWER: something to know and maybe tap; nothing was asked for or changed. */
+    enum class Kind { DONE, ASK, FAIL, ANSWER }
 
     /** [color]: an event's calendar. [task]: Meru's square. [old]: shown as "was", struck through. */
     data class Line(val text: String, val color: Int? = null, val task: Boolean = false, val strong: Boolean = false, val old: Boolean = false)

@@ -9,7 +9,7 @@ import java.util.Locale
 
 /** A calendar in memory, for the pretend Meru and the tests. What can go wrong on a phone can be switched on here. */
 class PretendEventBook(private val zone: ZoneId, private val onChange: () -> Unit = {}) : EventBook {
-    class Row(var event: BookEvent, var lead: Int = NO_REMINDER, var guests: Int = 0, var hold: BookHold = BookHold.NONE, val yearly: Boolean = false)
+    class Row(var event: BookEvent, var lead: Int = NO_REMINDER, var guests: Int = 0, var hold: BookHold = BookHold.NONE, val yearly: Boolean = false, var ours: Int = NO_REMINDER)
 
     var state = BookState.READY
     val calendars = mutableListOf(BookPlace("sam@example.com\nwork", "Work", "sam@example.com", 0xFF3366CC.toInt()))
@@ -19,6 +19,11 @@ class PretendEventBook(private val zone: ZoneId, private val onChange: () -> Uni
     val rows = mutableListOf<Row>()
     /** Names of calendars that can't be read. */
     val unread = mutableSetOf<String>()
+    /** Names of calendars that aren't syncing; [stale] ones leave the time free. */
+    val asleep = mutableSetOf<String>()
+    val stale = mutableSetOf<String>()
+    /** Notifications are off. */
+    var quiet = false
     var refuseAdd: (BookDraft) -> Boolean = { false }
     /** The save works and its answer is lost: looking says so [blind] times. */
     var loseAnswer = false
@@ -51,11 +56,11 @@ class PretendEventBook(private val zone: ZoneId, private val onChange: () -> Uni
     override fun read(from: Long, until: Long): BookRead {
         looked += from..until
         if (state != BookState.READY) return BookRead(emptyList(), lost = true)
-        return BookRead(rows.map { it.event }.filter { it.begin < until && it.end > from && it.calendar.name !in unread && it.calendar in calendars }.sortedBy { it.begin }, unread.toList())
+        return BookRead(rows.map { it.event }.filter { it.begin < until && it.end > from && it.calendar.name !in unread && it.calendar in calendars }.sortedBy { it.begin }, unread.toList(), asleep.toList(), stale.toList())
     }
 
     private fun row(id: Long) = rows.firstOrNull { it.event.id == id }
-    private fun now(r: Row) = r.event.let { BookNow(it.title, it.place, it.begin, it.end, it.allDay, r.lead, r.guests, if (r.guests > 0) BookHold.GUESTS else r.hold) }
+    private fun now(r: Row) = r.event.let { BookNow(it.title, it.place, it.begin, it.end, it.allDay, r.lead, r.guests, if (r.guests > 0) BookHold.GUESTS else r.hold, ours = r.ours) }
     override fun look(event: BookEvent) = row(event.id)?.let(::now)
 
     override fun add(place: BookPlace, draft: BookDraft): Booked {
@@ -84,6 +89,14 @@ class PretendEventBook(private val zone: ZoneId, private val onChange: () -> Uni
         row !in rows -> Back.GONE
         now(row).copy(lead = 0) != saved.copy(lead = 0) -> Back.CHANGED
         else -> { back(); onChange(); Back.DONE }
+    }
+
+    override fun remind(event: BookEvent, lead: Int): Booked {
+        val row = row(event.id) ?: return Booked.Gone
+        if (quiet && lead != NO_REMINDER) return Booked.Refused(BookWhy.QUIET)
+        val before = row.ours
+        row.ours = lead; onChange()
+        return Booked.Done { row.ours = before; onChange(); Back.DONE }
     }
 
     override fun change(event: BookEvent, was: BookNow, to: BookEdit): Booked {

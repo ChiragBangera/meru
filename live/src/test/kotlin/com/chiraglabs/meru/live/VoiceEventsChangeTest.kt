@@ -339,4 +339,92 @@ class VoiceEventsChangeTest {
         rig.change("move it to 5", "event" to e, "start_time" to "17:00")
         assertEquals(22 to "17:00", start("Client call"))
     }
+
+    // An event that can only be seen: Meru rings for it, and the calendar stays as it is
+
+    private val football by lazy { rig.book.calendars.add(BookPlace("sam@example.com\nfootball", "Football", "sam@example.com", 0xFF117755.toInt(), followed = true)); rig.book.calendars.last() }
+    private fun game(repeats: String? = null) = rig.event("City v Spurs", 26, 20, length = 120, calendar = football, repeats = repeats, hold = BookHold.SEE_ONLY)
+    private fun remind(lead: Int = 10, heard: String = "remind me ten minutes before the city v spurs game") = rig.change(heard, "event" to rig.ref("spurs"), "remind_before" to lead)
+
+    @Test fun aReminderForOneThatCanOnlyBeSeenIsMerus() {
+        val row = game(); val writes = rig.book.writes
+        val r = remind()
+        assertEquals(10, row.ours)
+        assertEquals("the calendar is left alone", writes, rig.book.writes)
+        assertEquals("REMINDER SET", r.card.kicker)
+        assertEquals("City v Spurs, Sat 20:00", r.card.line)
+        assertEquals(listOf("Football · 10 min before, at 19:50", "Meru rings. Your calendar isn’t changed."), r.card.texts)
+        assertEquals(football.color, r.card.subs.first().color)
+        assertTrue(r.card.undo)
+        assertEquals("nothing private on the lock screen", "Reminder set", r.card.notice)
+        assertEquals("Undone. No reminder for City v Spurs", rig.undo().card.line)
+        assertEquals(NO_REMINDER, row.ours)
+    }
+
+    @Test fun oneSetBeforeIsChangedAndUndoGivesItBack() {
+        val row = game(); row.ours = 30
+        remind()
+        assertEquals(10, row.ours)
+        assertEquals("Undone. City v Spurs is back to 30 min before", rig.undo().card.line)
+        assertEquals(30, row.ours)
+        assertTrue(remind(30, "remind me thirty minutes before city v spurs").say.contains("already"))
+    }
+
+    @Test fun oneSetBeforeIsTakenAway() {
+        val row = game(); row.ours = 10
+        val r = remind(NO_REMINDER, "remove the reminder for city v spurs")
+        assertEquals(NO_REMINDER, row.ours)
+        assertEquals("REMINDER OFF", r.card.kicker)
+        assertEquals(listOf("Football · no reminder"), r.card.texts)
+    }
+
+    @Test fun whereGoogleRingsAlreadyMeruDoesnt() {
+        val row = game(); row.lead = 15
+        assertEquals("Google already reminds you 15 min before, at 19:45. Nothing changed.", remind().say)
+        assertEquals(NO_REMINDER, row.ours)
+    }
+
+    @Test fun aReminderThatWouldNeverBeHeardIsntSet() {
+        val row = game(); rig.book.quiet = true
+        val r = remind()
+        assertEquals("Notifications are off for Meru, so nothing would ring", r.card.line)
+        assertEquals(NO_REMINDER, row.ours)
+    }
+
+    @Test fun tooLateForThatRingsAtTheStartAndNeverAfterIt() {
+        val row = game()
+        rig.now = rig.at(26, 19, 55)
+        assertEquals("Football · when it starts, at 20:00", remind().card.texts.first())
+        assertEquals(0, row.ours)
+        row.ours = NO_REMINDER
+        rig.now = rig.at(26, 20, 5)
+        assertEquals("City v Spurs has already started, so nothing would ring", remind().card.line)
+        assertEquals(NO_REMINDER, row.ours)
+    }
+
+    @Test fun oneDayOfARepeatingOneCanGetAReminder() {
+        val row = game(repeats = "Every Saturday")
+        assertEquals("REMINDER SET", remind().card.kicker)
+        assertEquals(10, row.ours)
+    }
+
+    @Test fun movingAFollowedOneSaysWhereItsTimesComeFrom() {
+        val row = game()
+        val r = rig.change("move city v spurs to nine", "event" to rig.ref("spurs"), "start_time" to "21:00", "remind_before" to 10)
+        assertEquals("You can see Football but not change it", r.card.line)
+        assertEquals(listOf("Its times come from the link it follows."), r.card.texts)
+        assertEquals(NO_REMINDER, row.ours)
+    }
+
+    @Test fun anAllDayOneCantRingBefore() {
+        val row = rig.allDay("Match weekend", rig.today.plusDays(4)); row.hold = BookHold.SEE_ONLY
+        assertTrue(rig.change("remind me ten minutes before match weekend", "event" to rig.ref("weekend"), "remind_before" to 10).error.contains("all-day"))
+    }
+
+    @Test fun withACalendarAsleepNoOverlapIsClaimed() {
+        rig.event("Dentist", 23, 9); rig.event("Client call", 23, 11)
+        rig.book.calendar("Family"); rig.book.asleep += "Family"
+        val r = rig.change("move the dentist to eleven", "event" to rig.ref("dentist"), "start_time" to "11:00")
+        assertTrue(r.card.texts.none { "Overlaps" in it })
+    }
 }

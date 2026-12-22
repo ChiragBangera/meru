@@ -126,7 +126,7 @@ internal object ActionCatalogue {
                 if (has(EventActions.FIND)) {
                     put(fn(EventActions.FIND, "Look in their Google Calendar, by words or days. Only when they ask about it or want an event changed.",
                         JSONObject().put("words", str("From its name or place")).put("from", str("YYYY-MM-DD")).put("to", str("YYYY-MM-DD"))))
-                    put(fn(EventActions.CHANGE, "Change one event: only what they said. Find it first.",
+                    put(fn(EventActions.CHANGE, "Change one event, or its reminder: only what they said. Find it first.",
                         JSONObject().put("event", str("From find_events")).put("title", str("New name")).put("date", str("YYYY-MM-DD"))
                             .put("start_time", str("HH:MM")).put("end_time", end).put("minutes", length).put("place", place)
                             .put("remind_before", remindBefore).put("delete", bool("true if they want it gone")),

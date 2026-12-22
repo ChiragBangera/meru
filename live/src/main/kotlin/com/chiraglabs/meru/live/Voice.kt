@@ -154,7 +154,7 @@ class Voice private constructor(context: Context) {
                 EventCard.Kind.DONE -> Phase.Done
                 EventCard.Kind.ASK -> Phase.Asking
                 EventCard.Kind.FAIL -> Phase.Muted
-                null -> now
+                EventCard.Kind.ANSWER, null -> now
             }
             else -> now
         }
