@@ -2,7 +2,7 @@
 
 **Planning record · 21 Dec 2026 · PRD 1 verification added 22 Dec 2026**
 
-[Roadmap and status rules](ROADMAP.md) · [1 Voice](PRD-1-voice-brain.md) · [2 Calendar](PRD-2-one-calendar.md) · [3 Feeds](PRD-3-calendar-feeds.md) · [4 Planning](PRD-4-plan-day-week.md) · [5 Notes](PRD-5-notes.md)
+[Roadmap and status rules](ROADMAP.md) · [1 Voice](PRD-1-voice-brain.md) · [2 Calendar](PRD-2-one-calendar.md) · [3 Feeds](PRD-3-calendar-feeds.md) · [4 Planning](PRD-4-plan-day-week.md)
 
 ## Reading the record
 
@@ -27,7 +27,7 @@ Every requirement and edge case has its own status in its product document. This
 | 3 · [Consent evidence](PRD-1-voice-brain.md) | The owner settled the need for repetition. The proposed threshold is two independent failures of the same full-path check in at least three fresh trials. | Requiring a naturally generated attempt as well would extend evaluation. Keep forced attempts, natural attempts and saved changes separate in either case. |
 | 4 · [Who refreshes feeds](PRD-3-calendar-feeds.md) | Google manages the subscription. Meru helps find, add and verify it. | A phone-managed reader needs a separate decision about background networking, storage, cross-device limits and refresh frequency. |
 | 5 · [Who finds time](PRD-4-plan-day-week.md) | Decided 22 Dec 2026: Meru works out the free time and makes the plan on the phone. Voice changes it. | Allowing wider model proposals would require additional disclosure and rejection of invalid times. Local validation before saving remains essential. |
-| 6 · [Notes](PRD-5-notes.md) | Keep current local capture. Consider sharing first if transfer becomes important. | A notes library needs search, editing, recovery, history and a design of its own. |
+| 6 · Notes | Dropped by the owner on 23 Dec 2026. Meru's own notes stay as they are. | None. |
 
 ## Calendar, tasks, habits and reminders
 
@@ -74,6 +74,8 @@ Every requirement and edge case has its own status in its product document. This
 | Expanded data shared with Gemini | Requested scope decision. Minimize fields, review Title and Busy permissions, retention and disclosure before release. | PLN-R10, CAL-R06 | PLN-E14, CAL-E08 |
 
 ## Notes and Google products
+
+Dropped by the owner on 23 Dec 2026. The rows below keep what was asked that day. The `NTE` requirements are closed, not planned.
 
 | Conversation point | Disposition and interpretation | Requirements | Proof cases |
 |---|---|---|---|

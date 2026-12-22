@@ -16,7 +16,7 @@ maps every point made that day to the requirement that covers it.
 | [PRD-2](PRD-2-one-calendar.md) | One calendar | Product | All three phases merged | PRD-1, for its voice part only | A check with a real Google account and the real Gemini | Three updates (phases A, B, C) |
 | [PRD-3](PRD-3-calendar-feeds.md) | Calendar feeds | Product | Built and checked with made-up calendars | PRD-2 | Look at it on your phone (P7 to P10) | Two updates (phases A, B) |
 | [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | [Asked of Meru Live](PRD-4B-ask-meru-to-plan-design.md), built and checked with made-up data | PRD-1, PRD-2 | Try it with the real Gemini on your phone (P11, P12) | One update |
-| [PRD-5](PRD-5-notes.md) | Notes and other Google apps | Decision | Draft, needs your call | none | Your decision | Nothing to ship unless you choose to build notes |
+| PRD-5 | Notes and other Google apps | Decision | Dropped by you, 23 Dec 2026 | none | None | Nothing |
 
 ## Order
 
@@ -105,7 +105,6 @@ These are the project's standing rules, saved before today:
    where you tapped, and the widget gets a + button. (PRD-2)
 6. Google Calendar only. Apple is out.
 7. Google Keep can't be connected: its API works only for company (Workspace) accounts.
-   ([PRD-5](PRD-5-notes.md))
 8. The two voice gaps are tested first, and fixed only when the tests show them failing.
    ([PRD-1](PRD-1-voice-brain.md))
 9. Every PRD lists its edge cases, and isn't done until each one is tested.
@@ -115,7 +114,6 @@ These are the project's standing rules, saved before today:
 | # | Question | My pick | Where |
 |---|---|---|---|
 | 3 | The yes-check already fails every time on "no, don't add that". Fix it now, or only if an eval shows Gemini actually trying to add after a no? | Fix now: the fix is small | PRD-1 Q1 |
-| 6 | Notes: no notes product for now, or build notes into Meru? | None for now | PRD-5 Q1 |
 
 ## Waiting for the phone
 
@@ -162,12 +160,12 @@ Read the calendar decision first because it determines what the widget, feeds, L
 | [1 · Voice](PRD-1-voice-brain.md) | 12 requirements, 15 cases | Confirm the repeated-failure protocol and provider boundary. | Distinguish predicate, action and storage results. Verify both hosts, scripted adapter, real provider and no regressions before phase C. |
 | [3 · Feeds](PRD-3-calendar-feeds.md) | 10 requirements, 12 cases | Choose Google-managed or native refresh and the import scope. | Verify existing feeds, subscription return, changed seasons, cancellations and explicit snapshot handling. |
 | [4 · Planning](PRD-4-plan-day-week.md) | 12 requirements, 17 cases | Confirm local availability, sharing limits and what a plan may reserve. | Demonstrate exact day and week arithmetic, revised plans, explicit approval, actual saved changes and safe undo. |
-| [5 · Notes](PRD-5-notes.md) | 8 requirements, 9 cases including conditional options | Decide whether current capture is enough, sharing is useful or a library is needed. | Written decision first. Only selected feature work enters the design and release process. |
+| 5 · Notes | 8 requirements, 9 cases | Dropped by the owner on 23 Dec 2026. | None. |
 
 ### Clarifications that govern the drafts
 
 - **Roadmap question 3** retains the earlier immediate-fix recommendation for context. The owner's instruction to test repeatedly first governs both voice concerns. Matching a word in a habit-creation check does not establish that the whole app wrote a record after a refusal. See [PRD 1](PRD-1-voice-brain.md) for the proposed evidence threshold.
-- **Roadmap question 6** remains open. Questions 4 and 5 were answered on 22 Dec 2026: Google follows links and Meru helps, and Meru makes the plan while voice changes it. The recommendations in each draft give a reviewable default. Agreement on one calendar and local-only tasks and habits stands.
+- **Roadmap question 6** is closed: the owner dropped notes on 23 Dec 2026. Questions 4 and 5 were answered on 22 Dec 2026: Google follows links and Meru helps, and Meru makes the plan while voice changes it. The recommendations in each draft give a reviewable default. Agreement on one calendar and local-only tasks and habits stands.
 - **Calendar access** means access to selected Google calendars available through Android. Provider permissions, calendar rights, visibility and account sync are separate. Seeing a Google subscription on the web does not prove the device has it. Calendar access for the app cannot silently authorize more sharing with Live.
 - **Shared permission risk** can affect phase A even before voice features ship. Establish the privacy boundary first. Coordinate with PRD 1 if this requires shared work. No phase may expose newly readable titles to an existing voice session by accident.
 - **Design and delivery** follow approval. The detailed PRDs describe work and expected outcomes. The design canvases and test-first build plans are later deliverables. A scheduled phase is neither a release date nor a completed feature.
@@ -193,3 +191,4 @@ Read the calendar decision first because it determines what the widget, feeds, L
 - 22 Dec 2026 — PRD 4 phase A is built and checked with made-up things: plan the rest of today, tomorrow or any day, change the draft, set it in one step, undo it, and be told when a meeting lands on it. A task keeps its due date. Not on Play.
 - 22 Dec 2026 — PRD 4 phase B, the week and its goals, is designed and drawn. You made it simpler: a plan is your week, Monday to Sunday. It waits for your approval, with three choices. Five mistakes in phase A were found on the way and are the first thing to fix. Not built.
 - 23 Dec 2026 — You made planning something Meru Live does when you ask, not a page to fill in. The drawn week was dropped, and the planning page from phase A was taken out. Asking for a day or a week, free time, moves and your hours by voice is built and checked with made-up data. Not on Play.
+- 23 Dec 2026 — You dropped PRD 5, notes and other Google apps. Meru's own notes stay as they are. PRD 4 is the last one to build.
