@@ -26,9 +26,8 @@ flowchart TB
   tools --> web["WebActions"] --> lookup["WebSearch"]
   lookup --> sites["Tavily, Wikipedia and allowed pages"]
   lookup --> extract["PageExtractor"] --> model["Gemini text model"]
-  tools --> events["EventActions"] --> stage["EventDesk"]
-  events --> port
-  events --> calendar["CalendarStore"]
+  tools --> events["EventActions"] --> port
+  actions --> rules["VoiceEvents"] --> book["GoogleEventBook"] --> phone["Google Calendar on the phone"]
 ```
 
 - The built-in app creates a [LocalMeru](../app/src/main/kotlin/com/chiraglabs/meru/voice/LocalMeru.kt) per call. It invokes the same [VoiceActions](../app/src/main/kotlin/com/chiraglabs/meru/voice/VoiceActions.kt) and timer integration as the standalone path, directly in the app.
@@ -81,12 +80,12 @@ The screen and service still start a `LiveSession` with the same public construc
 | Model contract | `Brain` delegates to `VoiceInstructions`, `ActionCatalogue`, `ActionNames` and `ActionResults`. `Claims` and `Numbers` check assertions independently of the provider. |
 | Dispatch | `Tools` coordinates pending answers and routing. `ActionEvidence` checks words and lookup provenance. `RepeatActions` handles same-sentence duplicates and the echo window. |
 | Lookup | `WebActions` validates URLs and preserves source rows. `WebSearch` fetches pages. `GeminiPageExtractor` implements the separate text-only `PageExtractor` contract. `Grounding` checks dates and times against the original source. |
-| Event preparation | `FoundLists` retains lookup rows by reference. `EventPreparation` validates dates, reminders and duplicates. Real sessions use `StagedEvents` without constructing simulated habits or tasks. The fake uses the same preparation with its own state. |
-| Delivery and undo | `EventActions` dispatches to Meru tasks or the permitted phone calendar. `ActionUndo` routes receipt and voice undo to the original writer, including associated reminder tasks and the staged event. |
+| Event preparation | `FoundLists` retains lookup rows by reference. `EventPreparation` validates dates, reminders and duplicates. The pretend Meru answers events with the same `VoiceEvents` rules over `PretendEventBook`, a made-up calendar. |
+| Delivery and undo | `EventActions` says from the words whether an event is for Google Calendar or a Meru task, and asks Meru. In Meru, `VoiceEvents` holds the rules for finding, adding and changing events, and `GoogleEventBook` does it through the same editor as Meru's own screens, behind voice's own switch. Everything Meru saves is in one list there, so one Undo covers habits, tasks and events. `Tools` itself has no way to the calendar. |
 
 ## Evidence and effects
 
-1. Resolve short names such as `timer` to the existing action. Preserve the advertised action list, the known-name check and destination checks separately. For example, the simulation can edit staged events. A real session does not advertise an event edit.
+1. Resolve short names such as `timer` to the existing action. Preserve the advertised action list, the known-name check and destination checks separately. For example, an older Meru doesn’t offer `find_events`, so a session with it never advertises that action.
 2. For writes, compare the latest request, short answers and overlap with recent words. Web page text cannot grant permission. A lookup restricts which requests can follow it. Short answers such as “nine am” can resolve a pending reminder question.
 3. Free-standing habit creation also requires a current request. A refusal, missing current words or an unbound “yes” cannot authorize creation. For log conversion, Meru owns the pending topic, expiry and selection. The provider's description alone cannot supply the missing answer. This targeted correction does not remove every use of the legacy `said` fallback on other paths.
 4. Validate IDs and data at the destination. Return a receipt for the actual outcome. Duplicates, failures and partial changes must stay distinguishable from a new save. A tap on Undo is its own request and does not reinterpret the previous sentence.

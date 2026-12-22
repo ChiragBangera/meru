@@ -132,6 +132,11 @@ fun rememberCalendarConnect(google: GoogleCalendar, changed: Boolean = false): (
     }
 }
 
+/** Under the calendars to show: whether voice can use them too. */
+internal fun voiceNote(on: Boolean) =
+    if (on) "Voice can use the calendars you show here. Its switch is in Settings, under Talk to Meru."
+    else "Voice has its own switch in Settings, under Talk to Meru. Showing calendars here doesn’t let it see them."
+
 /** "Close", "Not now": the quiet way out under a sheet's main button. */
 @Composable
 fun QuietButton(label: String, onClick: () -> Unit) {
@@ -208,7 +213,7 @@ private fun ColumnScope.ChooseSheetBody(sources: List<CalendarSource>, before: I
             }
         }
         Text(
-            "Meru Live has its own switch in Settings, under Voice. Turning these on doesn’t let it see them.",
+            voiceNote(VoiceCalendar.on(LocalContext.current)),
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 18.sp), color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 14.dp),
         )

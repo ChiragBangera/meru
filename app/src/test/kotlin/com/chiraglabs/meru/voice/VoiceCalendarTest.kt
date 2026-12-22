@@ -48,4 +48,14 @@ class VoiceCalendarTest {
         assertTrue(VoiceCalendar.on(app))
         assertFalse(VoiceCalendar.permitted(app))
     }
+
+    @Test fun meruItselfAsksForTheCalendar() {
+        val asked = app.packageManager.getPackageInfo(app.packageName, android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions!!.toList()
+        assertTrue(asked.toString(), asked.containsAll(both.toList()))
+    }
+
+    @Test fun theChooserSaysWhatVoiceCanSee() {
+        assertTrue(com.chiraglabs.meru.ui.calendar.voiceNote(true).startsWith("Voice can use the calendars you show here"))
+        assertTrue(com.chiraglabs.meru.ui.calendar.voiceNote(false).contains("doesn’t let it see them"))
+    }
 }

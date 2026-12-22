@@ -73,6 +73,8 @@ class Voice private constructor(context: Context) {
     fun preview() = call.preview()
     fun undo() = call.undo()
     fun choose(choice: EventCard.Choice) = call.answer(choice.id)
+    /** "Turn on" was answered with yes in Meru's sheet: do what was asked before it. */
+    fun carryOn(button: EventCard.Button) = call.answer(button.value)
     /** A button's tap. True when it was for the voice session; the rest open something ([openFor]) or a sheet of Meru's. */
     fun press(button: EventCard.Button): Boolean {
         when (button.act) {

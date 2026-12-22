@@ -19,7 +19,7 @@ calendar and shows them beside your habits and tasks. It keeps no copy: events a
 backed up, logged or sent anywhere. Only which calendars you chose (their names and accounts)
 is remembered, on this phone. The Calendar widget shows events on your home screen, if you add it.
 Meru writes to your calendar only when you add, change, move or undo an event yourself, and
-Google then syncs it as usual. None of this lets Meru Live see your events; that is a separate
+Google then syncs it as usual. None of this lets voice see your events; that is a separate
 switch.
 Stop at any time in Settings → Google Calendar.
 
@@ -36,8 +36,10 @@ nothing: there are no accounts, no analytics, no ads and no servers of ours.
 
 **Sent to Google (Gemini API), with your own API key, during a session:**
 - your voice (streamed while the microphone is on) or the text you type;
-- a short summary of your day in Meru (habits, tasks and their progress) and, if you
-  allowed it, the titles and times of your phone calendar's events for the next 7 days;
+- a short summary of your day in Meru (habits, tasks and their progress);
+- when you ask about, add or change an event, and only if you allowed it: the names, times,
+  places and calendar names of the events Meru finds for that request. Nothing from your
+  calendar is sent before you ask;
 - the results of what Meru Live does for you (for example "2 glasses of water logged");
 - when you ask it to look something up, short excerpts of the pages it reads.
 
@@ -52,14 +54,18 @@ you ask Meru Live to look up. Tavily's terms: <https://www.tavily.com/terms>.
   belong to;
 - the conversation, which is kept in memory for the current session and not saved;
 - what a session saves. The widget and the notification show it for a few seconds, for example
-  "Lunch checked off at 13:00". They never show what you said.
+  "Lunch checked off at 13:00". They never show what you said, and for events they only say
+  "Added to your calendar" or "Event changed", without a name.
 
 **Microphone:** used only during a session you start, from the app or its widget. A
 notification shows while a session runs, with a button to end it.
 
-**Phone calendar:** off until you allow it in Settings, under Voice. Then Meru Live reads the
-next 7 days and adds the events you ask for. In Meru, turn it off with the same switch; in the
-separate app, in its Settings or Android's app settings.
+**Google Calendar by voice:** off until you turn it on in Meru, in Settings → Talk to Meru. If
+you allowed it before voice could also change events, you are asked once more. Voice sees only
+the calendars you show in Meru, and a calendar shown as "Busy" stays "Busy". It can add events
+and change the name, time, place and reminder of one, and you can undo that. It never deletes
+your events, changes repeating ones, or changes ones with guests. Turn it off with the same
+switch. The separate app never opens your calendar itself: it asks Meru, under Meru's switch.
 
 **Your choices:** remove your keys in Settings → Talk to Meru (in the separate app, in its Settings), revoke permissions in
 Android settings, or uninstall the app. Nothing remains with us, because we never had it.

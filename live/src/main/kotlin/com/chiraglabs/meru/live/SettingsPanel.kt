@@ -47,7 +47,6 @@ internal fun SettingsPanel(call: LiveCall, start: Boolean, close: () -> Unit) {
         OutlinedTextField(tavily, { tavily = it }, Modifier.fillMaxWidth(), enabled = ready, singleLine = true,
             label = { Text("Tavily key for web search (optional)") }, visualTransformation = PasswordVisualTransformation())
         TextButton(onClick = { browser.openUri("https://app.tavily.com") }) { Text("Get a free Tavily key (1,000 searches a month)") }
-        CalendarRow()
         Choices("Voice", options.voice, listOf("Kore", "Zephyr", "Puck", "Charon", "Aoede")) { options = options.copy(voice = it) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
@@ -101,24 +100,6 @@ private fun <T> Choices(title: String, chosen: T, values: List<T>, label: (T) ->
     Text(title)
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         values.forEach { option -> FilterChip(option == chosen, { select(option) }, { Text(label(option)) }) }
-    }
-}
-
-/** The phone's calendar: off until the user allows it; then Meru Live reads it and can add to it. */
-@Composable
-private fun CalendarRow() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var on by remember { mutableStateOf(LiveCalendar.on(context)) }
-    val ask = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
-    ) { LiveCalendar.set(context, LiveCalendar.permitted(context)); on = LiveCalendar.on(context) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Phone calendar")
-            Note(if (on) "Meru Live reads it and can add events to it." else "Off. Events go to Meru as tasks.")
-        }
-        if (on) TextButton(onClick = { LiveCalendar.set(context, false); on = false }) { Text("Turn off") }
-        else TextButton(onClick = { ask.launch(LiveCalendar.permissions) }) { Text("Allow") }
     }
 }
 
