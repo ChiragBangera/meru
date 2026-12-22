@@ -150,4 +150,18 @@ class TaskDraftTest {
         assertEquals(Lead.NONE, lead(15, at6.copy(remind = false)))
         assertEquals("no time, no reminder", Lead.NONE, lead(15, QuickState(text = "Call")))
     }
+
+    @Test
+    fun `saving a task keeps its planned time, and the cross clears it`() {
+        val planned = TaskEntity(id = 4, title = "Pack", plannedDay = 20_809, plannedMinute = 1335, plannedMinutes = 30, plannedRemind = true)
+        val d = TaskDraft.of(planned, emptySet())
+        val saved = d.copy(title = "Pack the bag", priority = 2).toTask(planned)
+        assertEquals(listOf(20_809L, 1335, 30, true), listOf(saved.plannedDay, saved.plannedMinute, saved.plannedMinutes, saved.plannedRemind))
+        val cleared = d.copy(unplanned = true)
+        assertEquals(listOf("the planned time"), cleared.changesFrom(d))
+        assertEquals(planned.copy(plannedDay = null, plannedMinute = null, plannedMinutes = null, plannedRemind = false).plannedDay, cleared.toTask(planned).plannedDay)
+        assertEquals(null, cleared.toTask(planned).plannedMinute)
+        assertEquals(null, cleared.toTask(planned).plannedMinutes)
+        assertEquals(false, cleared.toTask(planned).plannedRemind)
+    }
 }

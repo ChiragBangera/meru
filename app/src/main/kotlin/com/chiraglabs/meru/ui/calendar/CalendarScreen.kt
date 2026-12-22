@@ -37,6 +37,8 @@ import com.chiraglabs.meru.data.Schedule
 import com.chiraglabs.meru.data.TaskEntity
 import com.chiraglabs.meru.data.clockWords
 import com.chiraglabs.meru.data.plannedFor
+import com.chiraglabs.meru.plan.PlanClash
+import com.chiraglabs.meru.plan.What
 import com.chiraglabs.meru.ui.components.MeruFab
 import com.chiraglabs.meru.ui.components.MeruSegmented
 import com.chiraglabs.meru.ui.components.MeruSnackbarHost
@@ -165,6 +167,8 @@ fun CalendarScreen(
     val events = shownMonth.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli().let { first ->
         rememberEvents(google, CalendarModel.plusDays(first, -7), CalendarModel.plusDays(first, 45), retry)
     }
+    // What a meeting may have landed on, on the day shown.
+    val planSeen = rememberDaySeen(CalendarModel.localDate(selected).takeIf { view == CalView.DAY && selected >= today }, habitsVm)
     // While a block is dragged the FAB steps aside for "Let go at …".
     var dragging by remember { mutableStateOf(false) }
 
@@ -286,6 +290,12 @@ fun CalendarScreen(
         overlapping(moved, CalendarModel.day(live, scores, book, moments, tasks, day, today, nowMillis, is24, google = read).blocks)
     }
 
+    /** Dropped on a meeting on purpose: no card about that. */
+    fun keepOver(day: Long, key: String, from: Int, to: Int) {
+        val seen = planSeen?.takeIf { it.facts.day.date == CalendarModel.localDate(day) } ?: return
+        if (seen.facts.day.taken.any { it.what == What.EVENT && it.from < to && it.to > from }) app.planHours.keep(seen.facts.day.date, key)
+    }
+
     fun letGo(b: DayBlock, minute: Int) {
         val e = b.event
         val t = b.task
@@ -296,6 +306,7 @@ fun CalendarScreen(
             t != null -> scope.launch {
                 val planned = t.plannedFor(CalendarModel.localDate(today)) == CalendarModel.localDate(selected)
                 val old = (if (planned) repo.movePlannedTask(t.id, minute) else repo.moveTask(t.id, clockMoment(selected, minute), System.currentTimeMillis())) ?: return@launch
+                if (planned) keepOver(selected, "t:${t.id}", minute, minute + b.to - b.from)
                 undoable("${t.title} moved to ${clockWords(minute, is24)}") { repo.restoreTaskPlacement(old) }
             }
             e != null -> {
@@ -434,7 +445,8 @@ fun CalendarScreen(
             }
             val layers = @Composable {
                 Column {
-                    LayerRow(hidden, events = events.access == Access.ON, onChange = { hidden = it })
+                    LayerRow(hidden, events = events.access == Access.ON, onChange = { hidden = it }, onPlan = if (view == CalView.DAY && selected >= today) ({ onPlanDay(selected) }) else null)
+                    planSeen?.let { PlanClash.of(it, is24) }?.let { c -> ClashCard(c, onAgain = { onPlanDay(selected) }, onKeep = { app.planHours.keep(CalendarModel.localDate(selected), c.key) }) }
                     CalendarNotice(
                         events, chosen,
                         stretch = when (view) {
@@ -683,6 +695,7 @@ fun CalendarScreen(
                             undoable("${h.title} planned at ${clockWords(ask.minute, is24)}", "From now on") { repo.undoPlanChange(old, today, before) }
                         } else {
                             val before = repo.moveForDay(h, ask.day, ask.minute)
+                            keepOver(ask.day, "h:${h.id}", ask.minute, ask.minute + ask.block.to - ask.block.from)
                             onPlansChanged()
                             undoable("${h.title} moved to ${clockWords(ask.minute, is24)}", if (ask.day == today) "Today only" else "That day only") {
                                 repo.restoreDayPlan(h.id, ask.day, before)

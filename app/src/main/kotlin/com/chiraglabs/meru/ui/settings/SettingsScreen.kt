@@ -236,7 +236,7 @@ fun SettingsScreen(
             )
             AppRow(
                 title = "Evening plan",
-                subtitle = "A minute to shape tomorrow",
+                subtitle = "A minute to plan tomorrow",
                 value = clockWords(eveningMinute, is24Hour),
                 valueMono = true,
                 onClick = { pickEvening = true },

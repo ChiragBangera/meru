@@ -50,7 +50,7 @@ data class ChangeRow(
     val strength: Int? = null,
 )
 
-/** Day 13: "Wednesday starts with [Meditate] after coffee, 6:30. 8 planned." and Shape it. */
+/** Day 13: "Wednesday starts with [Meditate] after coffee, 6:30. 8 planned." and Plan it. */
 data class TomorrowLine(val before: String, val bold: String, val after: String, val shape: MeruButton)
 
 enum class DotState { KEPT, OPEN, NOW, MISSED }

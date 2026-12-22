@@ -122,4 +122,9 @@ class NotifWordsTest {
         assertEquals(CardWords("An event started at 8 pm", "Football"), said(com.chiraglabs.meru.calendar.News.Started(null, eight, null), "2026-12-26T20:30"))
         assertEquals(CardWords("The event you set this for is gone", "It was at 8 pm · Football"), said(com.chiraglabs.meru.calendar.News.Gone(eight), "2026-12-26T19:50"))
     }
+
+    @Test
+    fun `the evening notification plans a day by its name`() {
+        assertEquals("Plan Wednesday", NotifWords.eveningPlan("Wednesday").title)
+    }
 }

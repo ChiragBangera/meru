@@ -41,14 +41,14 @@ class TodayModelTest {
         todayEffort = effort, hasHistory = false,
     )
 
-    private fun build(habits: List<Pair<HabitEntity, HabitRowUi>>, completions: List<CompletionEntity>, nowMinute: Int, tasks: List<TaskEntity> = emptyList(), pinned: Set<String> = emptySet()): TodayUi {
+    private fun build(habits: List<Pair<HabitEntity, HabitRowUi>>, completions: List<CompletionEntity>, nowMinute: Int, tasks: List<TaskEntity> = emptyList(), pinned: Set<String> = emptySet(), overlaps: Map<String, String> = emptyMap()): TodayUi {
         val hs = habits.map { it.first }
         val now = today + nowMinute * 60_000L
         val plans = HabitGroups.build(
             hs, PlanBook(moments, hs.map { planVersionOf(it, day(-10)) }, emptyList(), emptyList(), hs, zone),
             moments, completions, emptyList(), emptyList(), today, now, zone,
         )
-        return TodayModel.build(habits.map { it.second }, plans, moments, tasks, today, now, is24 = false, pinned = pinned, zone = zone)
+        return TodayModel.build(habits.map { it.second }, plans, moments, tasks, today, now, is24 = false, pinned = pinned, overlaps = overlaps, zone = zone)
     }
 
     private val meditate = habit(1, "Meditate", PlanKind.MOMENT, 0, coffee, TrackingMode.MINUTES, 20.0)
@@ -169,5 +169,14 @@ class TodayModelTest {
         val item = put.sections.flatMap { it.entries }.filterIsInstance<RailEntry.Item>().single().item
         assertEquals("h:9" to 1185, item.key to item.minute)
         assertTrue(put.dayBar.marks.any { it.minute == 1185 && !it.square })
+    }
+
+    @Test
+    fun `a planned thing under a meeting says so in its row`() {
+        val pack = TaskEntity(id = 7, title = "Pack", durationMinutes = 30, plannedDay = java.time.Instant.ofEpochMilli(today).atZone(zone).toLocalDate().toEpochDay(), plannedMinute = 1185, plannedMinutes = 30)
+        fun line(overlaps: Map<String, String>) = build(emptyList(), emptyList(), 1110, listOf(pack), overlaps = overlaps).sections.flatMap { it.entries }.filterIsInstance<RailEntry.Item>().single().item.line
+        assertEquals("Task · 30 min", line(emptyMap()))
+        assertEquals("Task · 30 min · overlaps a busy time", line(mapOf("t:7" to "overlaps a busy time")))
+        assertEquals("Task · 30 min", line(mapOf("t:8" to "overlaps a busy time")))
     }
 }

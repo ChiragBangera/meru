@@ -258,6 +258,18 @@ object TaskList {
         }
     }
 
+    /** On its own page: when it's planned for, and that this isn't when it's due. */
+    fun plannedRow(t: TaskEntity, now: LocalDateTime, is24: Boolean): Pair<String, String>? {
+        val today = now.toLocalDate()
+        val day = t.plannedFor(today) ?: return null
+        val minute = t.plannedMinute ?: return null
+        val over = day == today && now.hour * 60 + now.minute >= minute + (t.plannedMinutes ?: 0)
+        val on = if (day == today) "today" else com.chiraglabs.meru.plan.PlanWords.name(day, today)
+        val length = t.plannedMinutes?.let { com.chiraglabs.meru.ui.calendar.lengthWords(it) }
+        return (if (over) "Was planned" else "Planned") + " for $on, ${clockWords(minute, is24)}" to
+            if (t.dueAt == null) length.orEmpty() else listOfNotNull(length?.let { "$it." }, "Doesn’t change when it’s due.").joinToString(" ")
+    }
+
     /** When it's due, beside its planned time: "Due Wed", "Due 6 pm", "Fri, Oct 2 · 4 days late". Null without a date. */
     fun dueBesidePlan(t: TaskEntity, today: LocalDate, is24: Boolean, zone: ZoneId = ZoneId.systemDefault()): String? {
         if (t.dueAt == null) return null

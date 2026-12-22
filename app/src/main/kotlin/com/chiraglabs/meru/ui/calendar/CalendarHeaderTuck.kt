@@ -113,36 +113,50 @@ fun SmallTop(title: String, words: String, previous: String, next: String, onPre
     }
 }
 
-/** Habits · Tasks · Events: what's on the calendar, and the switch for each. Events only while calendars are on. */
+/**
+ * Habits · Tasks · Events: what's on the calendar, and the switch for each. Events only while calendars are on.
+ * [onPlan] is the way to planning the day shown, at the end of the row.
+ */
 @Composable
-fun LayerRow(hidden: Set<Layer>, events: Boolean, onChange: (Set<Layer>) -> Unit, modifier: Modifier = Modifier) {
+fun LayerRow(hidden: Set<Layer>, events: Boolean, onChange: (Set<Layer>) -> Unit, modifier: Modifier = Modifier, onPlan: (() -> Unit)? = null) {
     val scheme = MaterialTheme.colorScheme
-    Row(modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Layer.entries.filter { it != Layer.EVENTS || events }.forEach { layer ->
-            val shown = layer !in hidden
-            val shape = RoundedCornerShape(16.dp)
-            Box(
-                Modifier.heightIn(min = 44.dp)
-                    .toggleable(shown, role = Role.Checkbox) { onChange(if (it) hidden - layer else hidden + layer) }
-                    .semantics { stateDescription = if (shown) "shown" else "hidden" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(
-                    Modifier.heightIn(min = 32.dp).clip(shape).background(if (shown) scheme.surface else Color.Transparent).border(1.dp, scheme.outline, shape).padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+    Row(modifier.fillMaxWidth().padding(end = if (onPlan != null) 20.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = if (onPlan != null) 8.dp else 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Layer.entries.filter { it != Layer.EVENTS || events }.forEach { layer ->
+                val shown = layer !in hidden
+                val shape = RoundedCornerShape(16.dp)
+                Box(
+                    Modifier.heightIn(min = 44.dp)
+                        .toggleable(shown, role = Role.Checkbox) { onChange(if (it) hidden - layer else hidden + layer) }
+                        .semantics { stateDescription = if (shown) "shown" else "hidden" },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    when (layer) {
-                        Layer.HABITS -> Box(Modifier.size(10.dp).clip(CircleShape).background(if (isDarkScheme) Color(0xFFB0ADFB) else Color(0xFF716CBB)))
-                        Layer.TASKS -> ItemMark(ItemLook.TASK, null, itemPaint(ItemLook.TASK, null), size = 10.dp)
-                        Layer.EVENTS -> EventMark(scheme.onSurfaceVariant.toArgb(), 11.dp)
+                    Row(
+                        Modifier.heightIn(min = 32.dp).clip(shape).background(if (shown) scheme.surface else Color.Transparent).border(1.dp, scheme.outline, shape).padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        when (layer) {
+                            Layer.HABITS -> Box(Modifier.size(10.dp).clip(CircleShape).background(if (isDarkScheme) Color(0xFFB0ADFB) else Color(0xFF716CBB)))
+                            Layer.TASKS -> ItemMark(ItemLook.TASK, null, itemPaint(ItemLook.TASK, null), size = 10.dp)
+                            Layer.EVENTS -> EventMark(scheme.onSurfaceVariant.toArgb(), 11.dp)
+                        }
+                        Text(
+                            layer.label,
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold, textDecoration = if (shown) null else TextDecoration.LineThrough),
+                            color = if (shown) scheme.onSurface else Roles.ink3,
+                        )
                     }
-                    Text(
-                        layer.label,
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold, textDecoration = if (shown) null else TextDecoration.LineThrough),
-                        color = if (shown) scheme.onSurface else Roles.ink3,
-                    )
                 }
+            }
+        }
+        if (onPlan != null) Box(Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClickLabel = "Plan this day", onClick = onPlan), contentAlignment = Alignment.Center) {
+            Row(
+                Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(16.dp)).background(scheme.onSurface).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Icon(CalIcons.Plan, null, tint = scheme.background, modifier = Modifier.size(15.dp))
+                Text("Plan", style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold), color = scheme.background)
             }
         }
     }

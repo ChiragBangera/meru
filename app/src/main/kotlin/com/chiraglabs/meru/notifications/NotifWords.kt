@@ -120,8 +120,8 @@ object NotifWords {
 
     // ── Evening plan ─────────────────────────────────────────────────────
 
-    /** "Shape Wednesday" · "One minute: check tomorrow’s moments". */
-    fun eveningPlan(weekday: String): CardWords = CardWords("Shape $weekday", "One minute: check tomorrow’s moments")
+    /** "Plan Wednesday" · "One minute: check tomorrow’s moments". */
+    fun eveningPlan(weekday: String): CardWords = CardWords("Plan $weekday", "One minute: check tomorrow’s moments")
 
     /**
      * Sunday look-back (NotifCatalog): the week's on-plan share, then the one

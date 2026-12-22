@@ -166,6 +166,8 @@ object TodayModel {
         runningHabitId: Long? = null,
         /** Rows kept during this visit stay where they were until the next visit. */
         pinned: Set<String> = emptySet(),
+        /** What a planned thing is in the way of, by its key: "overlaps a busy time". */
+        overlaps: Map<String, String> = emptyMap(),
         zone: ZoneId = ZoneId.systemDefault(),
     ): TodayUi {
         val now = Instant.ofEpochMilli(nowMillis).atZone(zone).let { it.hour * 60 + it.minute }
@@ -278,6 +280,9 @@ object TodayModel {
                 }, habit = null)
             }
         }
+
+        fun with(line: String, more: String) = if (line.isBlank()) more.replaceFirstChar { it.uppercase() } else "$line · $more"
+        rail.replaceAll { item -> overlaps[item.key]?.takeIf { !item.done }?.let { item.copy(line = with(item.line, it), planLine = with(item.planLine, it)) } ?: item }
 
         // The featured card: what's due right now, else the next thing up.
         rail.sortWith(compareBy({ it.minute ?: Int.MAX_VALUE }, { it.title.lowercase() }))

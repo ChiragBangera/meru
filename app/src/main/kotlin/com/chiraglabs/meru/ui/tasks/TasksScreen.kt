@@ -886,7 +886,16 @@ internal fun TaskListRow(
                         if (t.priority == 2 && !done) {
                             Icon(TaskIcons.Flag, "High priority", tint = danger, modifier = Modifier.size(11.dp))
                         }
-                        Text(TaskList.dueWords(t, today, is24), style = meta, color = if (row.overdue) danger else ink2)
+                        val planned = if (done) null else TaskList.plannedWords(t, com.chiraglabs.meru.ui.today.nowHere(), is24)
+                        if (planned == null) {
+                            Text(TaskList.dueWords(t, today, is24), style = meta, color = if (row.overdue) danger else ink2)
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(com.chiraglabs.meru.ui.calendar.CalIcons.Plan, null, tint = ink2, modifier = Modifier.size(12.dp))
+                                Text(planned, style = meta, color = ink2)
+                            }
+                            TaskList.dueBesidePlan(t, today, is24)?.let { Text(it, style = meta, color = if (row.overdue) danger else ink2) }
+                        }
                     }
                     TaskList.repeatWords(t)?.let { words ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {

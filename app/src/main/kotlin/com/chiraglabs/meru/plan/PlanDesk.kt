@@ -12,7 +12,7 @@ import com.chiraglabs.meru.data.Repository
 import com.chiraglabs.meru.data.SetPlan
 import com.chiraglabs.meru.data.TaskEntity
 import com.chiraglabs.meru.data.Undone
-import com.chiraglabs.meru.ui.today.devNow
+import com.chiraglabs.meru.ui.today.nowHere
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -48,7 +47,7 @@ class PlanDesk(
     val hours: PlanHours,
     private val zone: ZoneId? = null,
     private val running: () -> Running?,
-    val now: () -> LocalDateTime = { (devNow()?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDateTime() } ?: LocalDateTime.now()) },
+    val now: () -> LocalDateTime = ::nowHere,
 ) {
     private val here get() = zone ?: ZoneId.systemDefault()
 

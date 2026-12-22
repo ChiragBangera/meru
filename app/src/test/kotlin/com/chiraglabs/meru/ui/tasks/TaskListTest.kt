@@ -183,6 +183,12 @@ class TaskListTest {
         assertEquals(null, words(today.minusDays(1), 1140, 1110))
         assertEquals(null, TaskList.plannedWords(row(1, "Pack").task, today.atTime(9, 0), is24 = false))
 
+        fun page(day: LocalDate, minute: Int, now: Int, minutes: Int? = 30, due: Long? = 1L) = TaskList.plannedRow(row(1, "Pack", due).task.copy(plannedDay = day.toEpochDay(), plannedMinute = minute, plannedMinutes = minutes), today.atTime(now / 60, now % 60), is24 = false)
+        assertEquals("Planned for today, 10:15 pm" to "30 min. Doesn’t change when it’s due.", page(today, 1335, 1200))
+        assertEquals("Planned for " + today.plusDays(1).dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()) + ", 7 pm" to "30 min", page(today.plusDays(1), 1140, 1200, due = null))
+        assertEquals("Was planned for today, 10:15 pm" to "30 min. Doesn’t change when it’s due.", page(today, 1335, 1400))
+        assertEquals(null, TaskList.plannedRow(row(1, "Pack").task, today.atTime(9, 0), is24 = false))
+
         fun due(due: Long?, allDay: Boolean = false) = TaskList.dueBesidePlan(row(1, "Pack", due, allDay).task, today, is24 = false, zone = zone)
         assertEquals("Due Wed", due(at(today.plusDays(1)), allDay = true))
         assertEquals("Due Wed 6 pm", due(at(today.plusDays(1), 18)))

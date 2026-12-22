@@ -200,6 +200,15 @@ object PlanWords {
         }
     }
 
+    /** On Today, about the rest of it. Null when there is nothing that could be planned. */
+    fun today(seen: DaySeen): String? {
+        val waiting = seen.facts.waiting
+        val known = seen.planning.hours != null && seen.facts.sure
+        val free = seen.facts.day.minutes
+        if (waiting == 0 || known && free == 0) return null
+        return listOfNotNull("${leftWords(free)} free".takeIf { known }, if (waiting == 1) "1 thing has no time" else "$waiting things have no time").joinToString(" · ")
+    }
+
     /** When there is nothing to suggest: a title and why. */
     fun nothing(d: PlanDraft, now: LocalDateTime): Pair<String, String> {
         val today = now.toLocalDate()
