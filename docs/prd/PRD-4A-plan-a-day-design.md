@@ -1,6 +1,6 @@
 # PRD 4 · Phase A design: plan a day
 
-**Approved by the owner on 22 Dec 2026: the 25 screens, each light and dark, and all three choices below.**
+**Approved by the owner on 22 Dec 2026: the 25 screens, each light and dark, and all three choices below.** How it is built: [build plan](../superpowers/plans/2026-12-22-prd-4a-plan-a-day.md).
 
 [PRD 4](PRD-4-plan-day-week.md) holds the requirements and choices Q1 to Q6, all approved on 22 Dec 2026. This page says how phase A meets them. The week is phase B and voice is phase C.
 
