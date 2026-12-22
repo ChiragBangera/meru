@@ -1,6 +1,6 @@
 # PRD 3 · Phase A design: calendars you already follow
 
-**Drawn on 22 Dec 2026. Waits for the owner's approval, with the screens. Nothing is built.**
+**Approved by the owner on 22 Dec 2026, with the screens and all four choices. No app code is written yet. One part has to change first, see the next section.**
 
 [PRD 3](PRD-3-calendar-feeds.md) holds the requirements and the owner's choices Q1 to Q5. This page says how phase A meets them. Following a new calendar is phase B.
 
@@ -11,6 +11,25 @@
 - **A race doesn't take up your time** unless you say so. It still shows.
 - **A race can ring.** Meru keeps a small reminder that follows the race when its time changes.
 - **No copy.** Meru still stores no titles or places. A reminder keeps only which event it is for and when.
+
+## Found before building: what Android won't tell Meru
+
+Read in Android's own source on 22 Dec 2026 ([ContentService](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/services/core/java/com/android/server/content/ContentService.java), AccountManagerService). Not tried on a device.
+
+Calendar permission does not give an app access to the Google *account*. Without that access:
+
+| The design says | What Android does |
+|---|---|
+| Read the account's own sync switch | Always answers "off", with no error. Trusting it would show "Calendar sync is off" to everyone |
+| "Ask again" and "Ask Google again" | Silently ignored |
+| Read the whole phone's sync switch | Works, with `READ_SYNC_SETTINGS` |
+| Turn one calendar on | Not affected by this check. Still to be tried on a device |
+
+**Proposed change, for the owner to approve:**
+
+- The "account off" notice appears only when sync is off for the whole phone: "Sync is off on this phone".
+- "Ask again" and "Ask Google again" become "Open Google Calendar".
+- Meru can't see that a single account's sync is off, and the "A calendar is missing?" sheet says where to look instead.
 
 ## What today's code does
 

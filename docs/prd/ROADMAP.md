@@ -14,7 +14,7 @@ maps every point made that day to the requirement that covers it.
 | F-2 | The 2×2 voice widget splits "1 pm" over two lines | Bug fix | Fixed | none | Look once on your phone | With PRD-2 phase B |
 | [PRD-1](PRD-1-voice-brain.md) | Voice brain: structure and safety | Product | Checking, ready | none | Waits for the release after the whole roadmap | One small update (nothing visible changes) |
 | [PRD-2](PRD-2-one-calendar.md) | One calendar | Product | All three phases merged | PRD-1, for its voice part only | A check with a real Google account and the real Gemini | Three updates (phases A, B, C) |
-| [PRD-3](PRD-3-calendar-feeds.md) | Calendar feeds | Product | Approach approved, phase A being designed | PRD-2 | Your approval of phase A's screens | Two updates (phases A, B) |
+| [PRD-3](PRD-3-calendar-feeds.md) | Calendar feeds | Product | Phase A approved, not built yet | PRD-2 | Your approval of phase A's screens | Two updates (phases A, B) |
 | [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | Draft | PRD-1, PRD-2 | Your approval | After PRD-3 |
 | [PRD-5](PRD-5-notes.md) | Notes and other Google apps | Decision | Draft, needs your call | none | Your decision | Nothing to ship unless you choose to build notes |
 
