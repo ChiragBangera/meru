@@ -127,7 +127,7 @@ class Follow(
     /** They don't want the new one in Meru. */
     fun notNow() { google.choices.stopExpecting(); close() }
 
-    fun computer(inside: FollowStep.Inside) { expect(inside.name); go(FollowStep.Computer(inside.link)) }
+    fun computer(inside: FollowStep.Inside) { expect(inside.name); away = null; go(FollowStep.Computer(inside.link)) }
     fun computer(link: FeedLink) = go(FollowStep.Computer(link))
 }
 

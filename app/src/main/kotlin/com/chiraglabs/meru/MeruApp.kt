@@ -40,6 +40,11 @@ class MeruApp : Application(), Configuration.Provider {
     val googleCalendar: com.chiraglabs.meru.calendar.GoogleCalendar by lazy {
         com.chiraglabs.meru.calendar.GoogleCalendar(this, com.chiraglabs.meru.calendar.CalendarChoices(noBackupFilesDir.resolve("google_calendars.json")))
     }
+    /** Following a new calendar, from a link to a yes. Its steps outlast a rotation, but not Meru being closed. */
+    val follow: com.chiraglabs.meru.ui.calendar.Follow by lazy {
+        val look = com.chiraglabs.meru.calendar.FeedLook()
+        com.chiraglabs.meru.ui.calendar.Follow(googleCalendar, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), open = look::open)
+    }
     val calendarEditor: com.chiraglabs.meru.calendar.CalendarEditor by lazy { com.chiraglabs.meru.calendar.CalendarEditor(this, googleCalendar) }
     val eventReminders: com.chiraglabs.meru.calendar.EventReminders by lazy {
         com.chiraglabs.meru.calendar.EventReminders(noBackupFilesDir.resolve("event_reminders.json"))

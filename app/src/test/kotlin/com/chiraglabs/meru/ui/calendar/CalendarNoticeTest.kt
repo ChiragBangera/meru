@@ -83,4 +83,21 @@ class CalendarNoticeTest {
         assertEquals("See Google Calendar here", noticeOf(CalendarRead(Access.NONE), Chosen(), "Today", true, emptyList())!!.title)
         assertNull(noticeOf(CalendarRead(Access.NONE), Chosen(offerClosed = true), "Today", true, emptyList()))
     }
+
+    private fun new(name: String) = com.chiraglabs.meru.calendar.CalendarSource(9, "k$name", "name@gmail.com", name, 0x123456, canEdit = false, syncOn = true)
+
+    @Test fun aNewCalendarIsHere() {
+        val read = CalendarRead(Access.ON)
+        val n = noticeOf(read, chosen, "Today", true, emptyList(), listOf(new("Riverside Theatre")))!!
+        assertEquals("Riverside Theatre is here" to "The calendar you added in Google.", n.title to n.words)
+        assertEquals(NoticeAct.SHOW_NEW to "Show it", n.primary)
+        assertNull(n.secondary)
+        assertEquals(NoticeAct.CLOSE_NEW, n.close)
+        assertEquals(0x123456, n.color)
+        val two = noticeOf(read, chosen, "Today", true, emptyList(), listOf(new("Riverside Theatre"), new("Holidays")))!!
+        assertEquals("2 new calendars are here" to "One of them may be the one you added in Google.", two.title to two.words)
+        assertEquals("Show them", two.primary!!.second)
+        assertEquals("missing meetings matter more", "Family isn’t syncing", noticeOf(CalendarRead(Access.ON, asleep = listOf(family(Sleep.OFF))), chosen, "Today", true, emptyList(), listOf(new("Holidays")))!!.title)
+        assertEquals("but not the offer", "Holidays is here", noticeOf(CalendarRead(Access.NONE), Chosen(), "Today", true, emptyList(), listOf(new("Holidays")))!!.title)
+    }
 }

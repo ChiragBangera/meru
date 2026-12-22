@@ -161,7 +161,7 @@ private fun someWords(names: List<String>) = when {
     else -> names.dropLast(1).joinToString(", ") + " and " + names.last()
 }
 
-enum class NoticeAct { CONNECT, RETRY, STOP_ALL, STOP_THESE, SYNC, ANDROID, GOOGLE, CLOSE_OFFER, CLOSE_REFUSED, CLOSE_WAIT }
+enum class NoticeAct { CONNECT, RETRY, STOP_ALL, STOP_THESE, SYNC, ANDROID, GOOGLE, CLOSE_OFFER, CLOSE_REFUSED, CLOSE_WAIT, SHOW_NEW, CLOSE_NEW }
 
 /** The one notice under the buttons: its words, its buttons, and what its cross does. */
 data class NoticeWords(
@@ -170,13 +170,16 @@ data class NoticeWords(
     val primary: Pair<NoticeAct, String>? = null,
     val secondary: Pair<NoticeAct, String>? = null,
     val close: NoticeAct? = null,
+    /** Its calendar's own colour, when it's about one. */
+    val color: Int? = null,
 )
 
 /**
  * What's wrong with the calendars, the worst first, or the offer to show them. [freeTime]: this
- * view says when the person is free. [refused]: the ones the phone wouldn't turn sync on for.
+ * view says when the person is free. [refused]: the ones the phone wouldn't turn sync on for. [news]: what
+ * arrived since the person went to add one in Google.
  */
-fun noticeOf(read: CalendarRead, chosen: Chosen, stretch: String, freeTime: Boolean, refused: List<String>): NoticeWords? {
+fun noticeOf(read: CalendarRead, chosen: Chosen, stretch: String, freeTime: Boolean, refused: List<String>, news: List<CalendarSource> = emptyList()): NoticeWords? {
     fun these(state: Sleep) = read.asleep.filter { it.state == state }
     val hidden = if (freeTime && read.blind) ", so free time is hidden." else "."
     val phone = these(Sleep.PHONE)
@@ -202,6 +205,11 @@ fun noticeOf(read: CalendarRead, chosen: Chosen, stretch: String, freeTime: Bool
             if (off.size == 1) "${off.single().name} isn’t syncing" else "${off.size} calendars aren’t syncing",
             if (off.any { it.takesUp }) "$stretch may be missing meetings$hidden" else "New events and changes won’t arrive.",
             NoticeAct.SYNC to "Turn on sync", NoticeAct.STOP_THESE to "Stop showing",
+        )
+        news.isNotEmpty() -> NoticeWords(
+            if (news.size == 1) "${news.single().name} is here" else "${news.size} new calendars are here",
+            if (news.size == 1) "The calendar you added in Google." else "One of them may be the one you added in Google.",
+            NoticeAct.SHOW_NEW to if (news.size == 1) "Show it" else "Show them", close = NoticeAct.CLOSE_NEW, color = news.singleOrNull()?.color,
         )
         nothing.isNotEmpty() -> NoticeWords(
             "Nothing from ${someWords(nothing.map { it.name })} yet", "Google may still be sending it, or it’s empty.",

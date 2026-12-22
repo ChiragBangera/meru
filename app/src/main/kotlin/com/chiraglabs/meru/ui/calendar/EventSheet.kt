@@ -137,7 +137,7 @@ private fun MeruReminder(event: CalEvent, read: EventNow?, is24: Boolean) {
 }
 
 @Composable
-private fun Detail(name: String, lines: List<Pair<String, String>>, first: Boolean = false) {
+internal fun Detail(name: String, lines: List<Pair<String, String>>, first: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     if (!first) HorizontalDivider(color = scheme.outlineVariant)
     val said: @Composable () -> Unit = {

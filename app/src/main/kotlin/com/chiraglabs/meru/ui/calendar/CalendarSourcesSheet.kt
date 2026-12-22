@@ -141,7 +141,11 @@ fun rememberCalendarConnect(google: GoogleCalendar, changed: Boolean = false): (
                 onNotNow = { google.choices.save(emptyList()); open = false },
                 onDismiss = { open = false },
             )
-            else -> ChooseSheet(app, found, chosen.calendars, onSynced = { visit++ }, onSave = { google.choices.save(it); open = false }, onDismiss = { open = false })
+            else -> ChooseSheet(
+                app, found, chosen.calendars, onSynced = { visit++ }, onSave = { google.choices.save(it); open = false },
+                // What was already switched here isn't lost on the way to a new one.
+                onFollow = { if (it != chosen.calendars) google.choices.save(it); open = false; app.follow.open() }, onDismiss = { open = false },
+            )
         }
     }
     return {
@@ -205,7 +209,7 @@ private fun NoAccountSheet(onSettings: () -> Unit, onNotNow: () -> Unit, onDismi
 
 /** A calendar's row in the chooser, with what it opens to under it. */
 @Composable
-private fun SourceRow(source: CalendarSource, choice: Choice?, opened: Boolean, reminders: Int, refused: Boolean, google: GoogleCalendar, onOpen: () -> Unit, onChange: (Choice?) -> Unit, onSync: () -> Unit) {
+private fun SourceRow(source: CalendarSource, choice: Choice?, opened: Boolean, reminders: Int, refused: Boolean, google: GoogleCalendar, onOpen: () -> Unit, onChange: (Choice?) -> Unit, onSync: () -> Unit, onStop: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val side = if (largeText()) 14.dp else 42.dp
     fun turn(yes: Boolean) = onChange(if (yes) Choice(source.key, source.name, false) else null)
@@ -228,7 +232,17 @@ private fun SourceRow(source: CalendarSource, choice: Choice?, opened: Boolean, 
     }
     if (choice == null) return
     if (!source.syncOn) Row(Modifier.padding(start = side, end = 14.dp, bottom = 12.dp)) { SmallButton("Turn on sync", filled = false, onClick = onSync) }
-    if (opened) Column(Modifier.padding(start = side, end = 14.dp, bottom = 14.dp)) {
+    if (opened) {
+        SourceChoices(source, choice, google, about = true, onChange)
+        if (source.followed) QuietLink("Stop following", Modifier.padding(start = side - 10.dp, bottom = 6.dp), onStop)
+    }
+}
+
+/** What an opened calendar can be set to. [about]: with how far its events go, or why it has no name. */
+@Composable
+internal fun SourceChoices(source: CalendarSource, choice: Choice, google: GoogleCalendar, about: Boolean, onChange: (Choice) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.padding(start = if (largeText()) 14.dp else 42.dp, end = 14.dp, bottom = 14.dp)) {
         // Someone who shares only when they're busy shares no titles to choose.
         if (!source.sharedAsBusy) MeruSegmented(
             options = listOf(false, true), selectedOption = choice.busyOnly, onSelect = { onChange(choice.copy(busyOnly = it)) },
@@ -248,7 +262,10 @@ private fun SourceRow(source: CalendarSource, choice: Choice?, opened: Boolean, 
             Spacer(Modifier.width(12.dp))
             MeruSwitch(choice.takesUp, null)
         }
-        if (source.followed) {
+        if (about && source.nameless) {
+            HorizontalDivider(Modifier.padding(vertical = 10.dp), color = scheme.outlineVariant)
+            SheetWords("It came without a name, so Meru shows its site. You can name it in Google Calendar on a computer.", size = 12f)
+        } else if (about && source.followed) {
             // Not a word about it until the phone has answered.
             val coverage by produceState<String?>(null, source) { value = withContext(Dispatchers.IO) { coverageWords(google.coverage(source), LocalDate.now()) } }
             coverage?.let {
@@ -259,10 +276,20 @@ private fun SourceRow(source: CalendarSource, choice: Choice?, opened: Boolean, 
     }
 }
 
+/** A quiet way on from under a list. */
+@Composable
+private fun QuietLink(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Row(
+    modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 10.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+) {
+    Text(label, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.ExtraBold))
+    Icon(CalIcons.Right, null, Modifier.size(16.dp), tint = Roles.ink3)
+}
+
 @Composable
 private fun ColumnScope.ChooseSheetBody(
     sources: List<CalendarSource>, before: Int, picked: Map<String, Choice>, reminders: Map<String, Int>, refused: List<String>, google: GoogleCalendar,
-    onChange: (Map<String, Choice>) -> Unit, onSync: (String) -> Unit, onMissing: () -> Unit, onSave: () -> Unit,
+    onChange: (Map<String, Choice>) -> Unit, onSync: (String) -> Unit, onStop: (CalendarSource) -> Unit, onFollow: () -> Unit, onMissing: () -> Unit, onSave: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
@@ -281,29 +308,26 @@ private fun ColumnScope.ChooseSheetBody(
                     SourceRow(
                         source, picked[key], opened == key, reminders[key] ?: 0, key in refused, google,
                         onOpen = { opened = key.takeIf { it != opened } },
-                        onChange = { onChange(if (it == null) picked - key else picked + (key to it)) }, onSync = { onSync(key) },
+                        onChange = { onChange(if (it == null) picked - key else picked + (key to it)) }, onSync = { onSync(key) }, onStop = { onStop(source) },
                     )
                 }
             }
         }
-        Row(
-            Modifier.padding(start = 12.dp, top = 6.dp).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onMissing).heightIn(min = 48.dp).padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text("A calendar is missing?", style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.ExtraBold))
-            Icon(CalIcons.Right, null, Modifier.size(16.dp), tint = Roles.ink3)
-        }
+        QuietLink("Follow a new calendar", Modifier.padding(start = 12.dp, top = 6.dp), onFollow)
+        QuietLink("A calendar is missing?", Modifier.padding(start = 12.dp), onMissing)
         SheetWords(voiceNote(VoiceCalendar.on(LocalContext.current)), Modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp), size = 12.5f)
     }
     PrimaryButton(showWords(picked.size, before), onSave, Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp), enabled = picked.isNotEmpty() || before > 0)
 }
 
 @Composable
-private fun ChooseSheet(app: MeruApp, sources: List<CalendarSource>, before: List<Choice>, onSynced: () -> Unit, onSave: (List<Choice>) -> Unit, onDismiss: () -> Unit) {
+private fun ChooseSheet(app: MeruApp, sources: List<CalendarSource>, before: List<Choice>, onSynced: () -> Unit, onSave: (List<Choice>) -> Unit, onFollow: (List<Choice>) -> Unit, onDismiss: () -> Unit) {
     // Nothing is ticked for the person.
     var picked by remember { mutableStateOf(before.filter { c -> sources.any { it.key == c.key } }.associateBy { it.key }) }
     var refused by remember { mutableStateOf(emptyList<String>()) }
     var missing by rememberSaveable { mutableStateOf(false) }
+    var stopping by remember { mutableStateOf<CalendarSource?>(null) }
+    fun all() = sources.mapNotNull { s -> picked[s.key]?.copy(name = s.name) }
     val kept by app.eventReminders.state.collectAsStateWithLifecycle()
     val reminders = remember(kept) { app.eventReminders.counts() }
     // A calendar removed while this is open can't stay ticked.
@@ -312,8 +336,12 @@ private fun ChooseSheet(app: MeruApp, sources: List<CalendarSource>, before: Lis
     MeruSheet(onDismissRequest = onDismiss) {
         ChooseSheetBody(
             sources, before.size, picked, reminders, refused, app.googleCalendar,
-            onChange = { picked = it }, onSync = { startSync(listOf(it)) }, onMissing = { missing = true },
-        ) { onSave(sources.mapNotNull { s -> picked[s.key]?.copy(name = s.name) }) }
+            onChange = { picked = it }, onSync = { startSync(listOf(it)) }, onStop = { stopping = it }, onFollow = { onFollow(all()) }, onMissing = { missing = true },
+        ) { onSave(all()) }
+    }
+    // "Hide it" is a yes already: it doesn't wait for the list's own button.
+    stopping?.let { s ->
+        StopFollowingSheet(s, onHide = { app.googleCalendar.choices.run { save(state.value.calendars.filter { it.key != s.key }) }; picked = picked - s.key; stopping = null }, onDismiss = { stopping = null })
     }
     if (missing) MissingSheet(sources, app.googleCalendar.phoneSyncs()) { missing = false }
 }
