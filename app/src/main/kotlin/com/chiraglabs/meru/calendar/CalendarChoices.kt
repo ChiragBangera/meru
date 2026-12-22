@@ -7,8 +7,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** A calendar the person picked. [name] is only for saying which one can't be read. */
-data class Choice(val key: String, val name: String, val busyOnly: Boolean)
+/**
+ * A calendar the person picked. [name] is only for saying which one can't be read.
+ * [takesTime] is null until they set it.
+ */
+data class Choice(val key: String, val name: String, val busyOnly: Boolean, val takesTime: Boolean? = null) {
+    /** Whether Meru plans around its events. A race you follow leaves your time free unless you say otherwise. */
+    val takesUp get() = takesTime ?: !followsLink(key)
+}
 
 /** [target]: where new events go, once the person has picked it. Always one of the shown calendars. */
 data class Chosen(val calendars: List<Choice> = emptyList(), val offerClosed: Boolean = false, val target: String? = null)
@@ -31,7 +37,7 @@ class CalendarChoices(private val file: File) {
         now.value = next
         val json = JSONObject().put("offerClosed", next.offerClosed).put("target", next.target).put(
             "calendars",
-            JSONArray().apply { next.calendars.forEach { put(JSONObject().put("key", it.key).put("name", it.name).put("busyOnly", it.busyOnly)) } },
+            JSONArray().apply { next.calendars.forEach { put(JSONObject().put("key", it.key).put("name", it.name).put("busyOnly", it.busyOnly).put("takesTime", it.takesTime)) } },
         ).toString()
         runCatching {
             val fresh = File(file.parentFile, "${file.name}.tmp")
@@ -44,7 +50,7 @@ class CalendarChoices(private val file: File) {
         val o = JSONObject(file.readText())
         val a = o.getJSONArray("calendars")
         Chosen(
-            List(a.length()) { i -> a.getJSONObject(i).let { Choice(it.getString("key"), it.getString("name"), it.getBoolean("busyOnly")) } },
+            List(a.length()) { i -> a.getJSONObject(i).let { Choice(it.getString("key"), it.getString("name"), it.getBoolean("busyOnly"), if (it.has("takesTime")) it.getBoolean("takesTime") else null) } },
             o.optBoolean("offerClosed"),
             if (o.isNull("target")) null else o.optString("target"),
         )

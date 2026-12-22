@@ -33,9 +33,11 @@ data class CalendarRead(
     val gone: Boolean = false,
     /** These days are still being read, or are left over from the days shown before. */
     val loading: Boolean = false,
+    /** Something that takes up the person's time may be missing here. */
+    val blind: Boolean = missing.isNotEmpty(),
 ) {
-    /** Nothing chosen is missing, so an empty stretch really is free. */
-    val complete get() = access != Access.OFF && missing.isEmpty() && !loading
+    /** Nothing that takes up time is missing, so an empty stretch really is free. */
+    val complete get() = access != Access.OFF && !blind && !loading
 }
 
 /**
@@ -62,15 +64,16 @@ class GoogleCalendar(
         val events = ArrayList<CalEvent>()
         val missing = ArrayList<String>()
         var gone = false
+        var blind = false
         for (choice in chosen) {
             val source = here.firstOrNull { it.key == choice.key }
             if (source == null) gone = true
-            val found = source?.let { events(it, choice.busyOnly, from, until) }
-            if (found == null) missing += choice.name else events += found
+            val found = source?.let { events(it, choice.busyOnly, from, until, choice.takesUp) }
+            if (found == null) { missing += choice.name; blind = blind || choice.takesUp } else events += found
         }
         // Permission can go while this runs: then nothing read is shown.
         if (!allowed()) return CalendarRead(Access.OFF)
-        return CalendarRead(Access.ON, events.sortedWith(compareBy({ it.begin }, { it.title.lowercase() }, { it.key })), missing, gone)
+        return CalendarRead(Access.ON, events.sortedWith(compareBy({ it.begin }, { it.title.lowercase() }, { it.key })), missing, gone, blind = blind)
     }
 
     /** False once the event is deleted or moved. A read that fails proves neither, so it counts as there. */
@@ -112,7 +115,7 @@ class GoogleCalendar(
     }
 
     /** Null when the phone couldn't say. */
-    private fun events(source: CalendarSource, onlyBusy: Boolean, from: Long, until: Long): List<CalEvent>? {
+    private fun events(source: CalendarSource, onlyBusy: Boolean, from: Long, until: Long, takesUp: Boolean = true): List<CalEvent>? {
         // All-day events sit at midnight UTC, up to a day away from the phone's own midnight.
         val uri = Instances.CONTENT_URI.buildUpon().also { ContentUris.appendId(it, from - DAY); ContentUris.appendId(it, until + DAY) }.build()
         val busyOnly = onlyBusy || source.sharedAsBusy
@@ -130,7 +133,7 @@ class GoogleCalendar(
                         id = c.getLong(0), begin = c.getLong(1), end = c.getLong(2), allDay = c.getInt(3) == 1,
                         title = if (busyOnly) "Busy" else c.getString(8).orEmpty().ifBlank { "(No title)" },
                         place = if (busyOnly) "" else c.getString(9).orEmpty(), rule = c.getString(7),
-                        free = c.getInt(6) == Instances.AVAILABILITY_FREE, source = source, busyOnly = busyOnly,
+                        free = !takesUp || c.getInt(6) == Instances.AVAILABILITY_FREE, source = source, busyOnly = busyOnly,
                     )
                     val cancelled = !c.isNull(4) && c.getInt(4) == Instances.STATUS_CANCELED
                     val declined = c.getInt(5) == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED

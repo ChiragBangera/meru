@@ -218,4 +218,41 @@ class GoogleCalendarTest {
         google.stillThere(read("2026-12-22").events.single())
         assertEquals(0, phone.writes)
     }
+
+    private fun chooseRaces(takesTime: Boolean? = null, busyOnly: Boolean = false) =
+        choices.save(google.sources().map { Choice(it.key, it.name, busyOnly, takesTime.takeIf { _ -> it.followed }) })
+
+    @Test fun aCalendarThatFollowsALinkIsKnownByItsAddress() {
+        phone.calendar(1, "Football", owner = "abc@import.calendar.google.com", access = CalendarContract.Calendars.CAL_ACCESS_READ)
+        phone.calendar(2, "Holidays", owner = "en.usa#holiday@group.v.calendar.google.com", access = CalendarContract.Calendars.CAL_ACCESS_READ)
+        phone.calendar(3, "Odd", owner = "import.calendar.google.com@example.com")
+        assertEquals(listOf(true, false, false), google.sources().map { it.followed })
+    }
+
+    @Test fun aRaceLeavesTheTimeFreeUnlessYouSayItTakesIt() {
+        phone.calendar(1, "Football", owner = "abc@import.calendar.google.com"); phone.calendar(2, "Work")
+        phone.event(10, 1, "City v Spurs", millis("2026-12-22T20:00", zone), millis("2026-12-22T22:00", zone))
+        phone.event(11, 2, "Call", millis("2026-12-22T21:00", zone), millis("2026-12-22T22:00", zone))
+        chooseRaces()
+        assertEquals(listOf(true, false), read("2026-12-22").events.map { it.free })
+        chooseRaces(takesTime = true)
+        assertEquals(listOf(false, false), read("2026-12-22").events.map { it.free })
+    }
+
+    @Test fun anyCalendarCanLeaveTheTimeFree() {
+        phone.calendar(1, "Work")
+        choices.save(google.sources().map { Choice(it.key, it.name, false, takesTime = false) })
+        phone.event(10, 1, "Call", millis("2026-12-22T21:00", zone), millis("2026-12-22T22:00", zone))
+        assertTrue(read("2026-12-22").events.single().free)
+    }
+
+    @Test fun onlyAnUnreadCalendarThatTakesTimeMakesFreeTimeAGuess() {
+        phone.calendar(1, "Football", owner = "abc@import.calendar.google.com"); phone.calendar(2, "Work")
+        chooseRaces()
+        phone.failing += 1
+        assertEquals(listOf("Football"), read("2026-12-22").missing)
+        assertTrue(read("2026-12-22").complete)
+        phone.failing += 2
+        assertFalse(read("2026-12-22").complete)
+    }
 }

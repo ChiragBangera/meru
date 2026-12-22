@@ -23,7 +23,12 @@ data class CalendarSource(
 ) {
     /** The calendar's own address. */
     val owner get() = key.substringAfter('\n')
+    /** Google keeps it up to date from a link, like a football season. */
+    val followed get() = followsLink(key)
 }
+
+/** Google gives a calendar it follows from a link an address of this kind. */
+internal fun followsLink(key: String) = key.endsWith("@import.calendar.google.com")
 
 /** One time an event happens. Held only while it's on screen: Meru never stores it. */
 data class CalEvent(
@@ -35,7 +40,7 @@ data class CalEvent(
     val title: String,
     val place: String,
     val rule: String?,
-    /** Marked "Free" in Google: shown, but the time is still yours. */
+    /** Marked "Free" in Google, or in a calendar that doesn't take up time: shown, but the time is still yours. */
     val free: Boolean,
     val source: CalendarSource,
     val busyOnly: Boolean,

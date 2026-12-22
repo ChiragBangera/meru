@@ -77,4 +77,13 @@ class CalendarSheetWordsTest {
         val blue = 0xFF3F5BC4.toInt()
         assertEquals("a readable colour is left alone", blue, readable(blue, grey, 0xFF1A1814.toInt()))
     }
+
+    @Test fun theWarningBeforeSavingNamesOnlyWhatTakesUpTime() {
+        fun block(title: String, from: Int, to: Int, free: Boolean) = DayBlock(
+            key = title, title = title, from = from, to = to, meta = "", look = BlockLook.EVENT,
+            event = event(at("2026-12-22T14:00"), at("2026-12-22T14:45")).copy(free = free),
+        )
+        assertNull(overlapNote(listOf(block("City v Spurs", 1200, 1320, free = true)), false))
+        assertEquals("Overlaps Call, 8–9 pm" to "Work", overlapNote(listOf(block("City v Spurs", 1200, 1320, free = true), block("Call", 1200, 1260, free = false)), false))
+    }
 }

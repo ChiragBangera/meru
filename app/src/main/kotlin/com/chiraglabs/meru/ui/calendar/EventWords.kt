@@ -133,9 +133,11 @@ private fun DayBlock.kindWords() = when { event != null -> event.source.name; ta
 fun overlapWords(event: CalEvent, blocks: List<DayBlock>, is24: Boolean): List<Pair<String, String>> =
     overlapping(event, blocks).map { "${it.title}, ${com.chiraglabs.meru.data.clockWords(it.from, is24)}" to it.kindWords() }
 
-/** "Overlaps Busy, 4–5 pm" and whose it is, before saving. Null when nothing is in the way. */
-fun overlapNote(others: List<DayBlock>, is24: Boolean): Pair<String, String>? = others.firstOrNull()?.let { first ->
-    "Overlaps ${first.title}, ${clockRange(first.from, first.to, is24)}" + (if (others.size > 1) ", and ${others.size - 1} more" else "") to first.kindWords()
+/** "Overlaps Busy, 4–5 pm" and whose it is, before saving. Null when nothing that takes up time is in the way. */
+fun overlapNote(others: List<DayBlock>, is24: Boolean): Pair<String, String>? {
+    val inTheWay = others.filter { it.event?.free != true }
+    val first = inTheWay.firstOrNull() ?: return null
+    return "Overlaps ${first.title}, ${clockRange(first.from, first.to, is24)}" + (if (inTheWay.size > 1) ", and ${inTheWay.size - 1} more" else "") to first.kindWords()
 }
 
 private val taskLooks = setOf(BlockLook.TASK, BlockLook.TASK_DONE, BlockLook.OVERDUE)
@@ -168,6 +170,20 @@ fun folded(rows: List<AllDayRow>): List<AllDayRow> {
 
 /** "Free 11:30–1 · 1 h 30 m". */
 fun Gap.words(is24: Boolean): String = "Free ${CalendarModel.shortClock(from, is24)}–${CalendarModel.shortClock(to, is24)} · ${lengthWords(to - from)}"
+
+/** The longest part of it that none of [over] covers, for its label. Null when there's no room to read one. */
+fun Gap.label(over: List<DayBlock>): Gap? {
+    val clear = ArrayList<Gap>()
+    var free = from
+    for (b in over.filter { it.to > from && it.from < to }.sortedBy { it.from }) {
+        if (b.from > free) clear += Gap(free, b.from)
+        free = maxOf(free, b.to)
+    }
+    if (to > free) clear += Gap(free, to)
+    return clear.maxByOrNull { it.to - it.from }?.takeIf { it.to - it.from >= LABEL_MINUTES }
+}
+
+private const val LABEL_MINUTES = 30
 
 /** Where adding in it begins: the first quarter hour inside. */
 val Gap.start get() = (from + 14) / 15 * 15
