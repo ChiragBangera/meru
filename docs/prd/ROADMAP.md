@@ -14,7 +14,7 @@ maps every point made that day to the requirement that covers it.
 | F-2 | The 2×2 voice widget splits "1 pm" over two lines | Bug fix | Fixed | none | Look once on your phone | With PRD-2 phase B |
 | [PRD-1](PRD-1-voice-brain.md) | Voice brain: structure and safety | Product | Checking, ready | none | Waits for the release after the whole roadmap | One small update (nothing visible changes) |
 | [PRD-2](PRD-2-one-calendar.md) | One calendar | Product | All three phases merged | PRD-1, for its voice part only | A check with a real Google account and the real Gemini | Three updates (phases A, B, C) |
-| [PRD-3](PRD-3-calendar-feeds.md) | Calendar feeds | Product | Draft | PRD-2 | Your approval | After PRD-2 |
+| [PRD-3](PRD-3-calendar-feeds.md) | Calendar feeds | Product | Approach approved, phase A being designed | PRD-2 | Your approval of phase A's screens | Two updates (phases A, B) |
 | [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | Draft | PRD-1, PRD-2 | Your approval | After PRD-3 |
 | [PRD-5](PRD-5-notes.md) | Notes and other Google apps | Decision | Draft, needs your call | none | Your decision | Nothing to ship unless you choose to build notes |
 
@@ -115,9 +115,23 @@ These are the project's standing rules, saved before today:
 | # | Question | My pick | Where |
 |---|---|---|---|
 | 3 | The yes-check already fails every time on "no, don't add that". Fix it now, or only if an eval shows Gemini actually trying to add after a no? | Fix now: the fix is small | PRD-1 Q1 |
-| 4 | Feeds: hand them to Google Calendar to subscribe, or have Meru read them itself? | Hand them to Google | PRD-3 Q1 |
 | 5 | Planning: Meru works out the free time and Gemini only fills it, or Gemini proposes times freely? | Meru works out the free time | PRD-4 Q1 |
 | 6 | Notes: no notes product for now, or build notes into Meru? | None for now | PRD-5 Q1 |
+
+## Waiting for the phone
+
+The phone wasn't connected when these were due. Each is done once, the next time it is. Made-up
+data only, and nothing on a personal calendar is touched.
+
+| # | What to check | From | Why it's still open |
+|---|---|---|---|
+| P1 | The real Gemini finds, adds and changes an event, and the change reaches Google and comes back | PRD-2 | So far only a pretend Gemini and made-up calendars. It needs your account and key, and a throwaway event you agree to |
+| P2 | The separate Meru Live app beside Meru: a lookup, a change, Undo | PRD-2 | Automatic tests only |
+| P3 | What the voice widget says after an event | PRD-2 | Automatic tests only |
+| P4 | "The Thursday one" picks the event and isn't heard as one o'clock | PRD-2 | Its test passes. Not tried by voice on a screen |
+| P5 | The spacing under the button in the voice calendar question | PRD-2 | Built, not looked at |
+| P6 | F-1 and F-2, one look each | Fixes | Fixed, not looked at on your phone |
+| P7 | How a calendar that follows a link names itself on a real phone | PRD-3 | Phase A tells such calendars apart by that name. It wasn't found in Google's documentation |
 
 ## Not in these plans
 
@@ -149,7 +163,7 @@ Read the calendar decision first because it determines what the widget, feeds, L
 ### Clarifications that govern the drafts
 
 - **Roadmap question 3** retains the earlier immediate-fix recommendation for context. The owner's instruction to test repeatedly first governs both voice concerns. Matching a word in a habit-creation check does not establish that the whole app wrote a record after a refusal. See [PRD 1](PRD-1-voice-brain.md) for the proposed evidence threshold.
-- **Roadmap questions 1, 2, 4, 5 and 6** remain open. The recommendations in each draft give a reviewable default. Agreement on one calendar and local-only tasks and habits stands.
+- **Roadmap questions 5 and 6** remain open. Question 4 was answered on 22 Dec 2026: Google follows links, Meru helps. The recommendations in each draft give a reviewable default. Agreement on one calendar and local-only tasks and habits stands.
 - **Calendar access** means access to selected Google calendars available through Android. Provider permissions, calendar rights, visibility and account sync are separate. Seeing a Google subscription on the web does not prove the device has it. Calendar access for the app cannot silently authorize more sharing with Live.
 - **Shared permission risk** can affect phase A even before voice features ship. Establish the privacy boundary first. Coordinate with PRD 1 if this requires shared work. No phase may expose newly readable titles to an existing voice session by accident.
 - **Design and delivery** follow approval. The detailed PRDs describe work and expected outcomes. The design canvases and test-first build plans are later deliverables. A scheduled phase is neither a release date nor a completed feature.
@@ -166,3 +180,4 @@ Read the calendar decision first because it determines what the widget, feeds, L
 - 22 Dec 2026 — You approved phase B's screens and all six choices. The build has started. F-1 and F-2 are part of it.
 - 22 Dec 2026 — PRD 2 phase B built and checked with made-up calendars, F-1 and F-2 with it. What still needs a real Google account is in its log. Not on Play.
 - 22 Dec 2026 — You approved phase C's screens and four choices. It is built and checked with made-up calendars: voice can find, add and change events. What still needs a real Google account or the real Gemini is in its log. Not on Play.
+- 22 Dec 2026 — You approved PRD 3's approach and its five choices. Google follows links and Meru helps. Phase A is being designed. The checks that need your phone are now listed in one place above.
