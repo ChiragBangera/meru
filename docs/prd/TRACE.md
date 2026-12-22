@@ -139,3 +139,19 @@ On 22 Dec 2026 phase C moved CAL-R14, CAL-R15, CAL-R16, CAL-E18, CAL-E19, CAL-E2
 | CAL-R16, CAL-E20 | Tested | `CalendarEditorTest`, `VoiceEventsAddTest`, `VoiceEventsChangeTest`, `GoogleEventBookTest`; Undo after an outside change on the emulator. |
 | VOI-R07 | Tested | Both hosts run `VoiceEvents`; `FakeMeruTest` and `GoogleEventBookTest` cover its two calendars. |
 | VOI-E13 | Built | `HostContractTest`, `CalendarPermissionTest`. The separate app on a phone is open. |
+
+## PRD 4 phase A implementation record
+
+On 22 Dec 2026 phase A moved PLN-R01 to PLN-R09, PLN-R12, PLN-E01 to PLN-E06, PLN-E08, PLN-E10 to PLN-E13 and PLN-E17. Made-up tasks, habits and calendars only. “Building” means phase A's part is tested and phase B or C has the rest.
+
+| ID | Status | Evidence |
+|---|---|---|
+| PLN-R02, PLN-E04, PLN-E05 | Tested | `PlanThingsTest`, `PlanDayTest`: what takes up time counts whenever it began, and a calendar that couldn't be read is never taken for free time. |
+| PLN-R03, PLN-E01, PLN-E02, PLN-E03 | Tested | `DayRoomTest`, `PlanDraftTest`: the evening example to the minute, overlaps, midnight, clock changes and times that have passed. |
+| PLN-R08, PLN-E13, PLN-E17 | Tested | `SetPlanTest`, `PlannedTimeAndDueTest`, `TaskTimeTest`: the due date, the usual plan and what was done stay as they were. |
+| PLN-E08 | Tested | `PlanThingsTest`: done, paused, resting, off and running aren't offered. |
+| PLN-E10 | Tested | `PlanDraftTest`, `PlanDayTest`, `PlanClashTest`; a meeting moved under an open draft on the emulator. |
+| PLN-E11, PLN-E12 | Tested | `SetPlanTest`, `PlannedReminderTest`; a save made to fail, and Undo, on the emulator. |
+| PLN-R01, PLN-R04, PLN-R05, PLN-E06 | Building | `PlanDraftTest`, `PlanLinesTest`, `PlanWordsTest`. The week is phase B. |
+| PLN-R06, PLN-R07, PLN-R09 | Building | `PlanDayTest`, `SetPlanTest`. By voice is phase C. |
+| PLN-R12 | Building | The 25 drawings against the emulator, in light, dark, large text and 24-hour. The week and voice are still to draw. |

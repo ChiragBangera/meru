@@ -1,6 +1,6 @@
 # PRD 4 · Plan my day and week
 
-**Approach and all six choices approved 22 Dec 2026 · [Phase A](PRD-4A-plan-a-day-design.md) is approved and being built · Builds on [Voice](PRD-1-voice-brain.md), [One calendar](PRD-2-one-calendar.md) and [Feeds](PRD-3-calendar-feeds.md), all merged**
+**Approach and all six choices approved 22 Dec 2026 · [Phase A](PRD-4A-plan-a-day-design.md), a day, is built and checked. Phases B and C are still to design · Builds on [Voice](PRD-1-voice-brain.md), [One calendar](PRD-2-one-calendar.md) and [Feeds](PRD-3-calendar-feeds.md), all merged**
 
 [Roadmap](ROADMAP.md) · [Coverage](TRACE.md)
 
@@ -103,40 +103,40 @@ Each phase is drawn, approved, built and merged on its own. Nothing goes to Play
 
 | ID | Priority | Status | Phase | Acceptance |
 |---|---|---|---|---|
-| PLN-R01 | P0 | Todo | A, B | Plan a chosen day or seven days. Ask only for what changes the answer. No built-in personal hours. |
-| PLN-R02 | P0 | Todo | A | Use every shown calendar for the whole range, on the phone. Say when one couldn't be read. “Busy” stays “Busy”. |
-| PLN-R03 | P0 | Todo | A | Free time comes from everything that takes up time, work hours and the breaks between. No suggestion ever breaks one of these. |
-| PLN-R04 | P0 | Todo | A, B | Suggest tasks, habits and sessions toward a weekly amount, sized to what's left. Done, planned and still to place are separate. |
-| PLN-R05 | P0 | Todo | A, B | Show the draft, a reason for each place, free time, clashes and what didn't fit. Pinned and existing things stay. |
-| PLN-R06 | P0 | Todo | A, C | Add, move, shorten, remove, skip and plan again, by hand and by voice. A changed draft needs a new yes. |
-| PLN-R07 | P0 | Todo | A, C | Nothing is saved before a clear yes to this exact draft. Meru checks again right before saving. |
-| PLN-R08 | P0 | Todo | A | Save only what was accepted. Due dates, usual habit times, reminders and history stay. Planning never counts as doing, and never writes to Google. |
-| PLN-R09 | P0 | Todo | A, C | Say what was saved and what wasn't, from what's really stored. One Undo. Trying again never saves twice. |
+| PLN-R01 | P0 | Building | A, B | Plan a chosen day or seven days. Ask only for what changes the answer. No built-in personal hours. |
+| PLN-R02 | P0 | Tested | A | Use every shown calendar for the whole range, on the phone. Say when one couldn't be read. “Busy” stays “Busy”. |
+| PLN-R03 | P0 | Tested | A | Free time comes from everything that takes up time, work hours and the breaks between. No suggestion ever breaks one of these. |
+| PLN-R04 | P0 | Building | A, B | Suggest tasks, habits and sessions toward a weekly amount, sized to what's left. Done, planned and still to place are separate. |
+| PLN-R05 | P0 | Building | A, B | Show the draft, a reason for each place, free time, clashes and what didn't fit. Pinned and existing things stay. |
+| PLN-R06 | P0 | Building | A, C | Add, move, shorten, remove, skip and plan again, by hand and by voice. A changed draft needs a new yes. |
+| PLN-R07 | P0 | Building | A, C | Nothing is saved before a clear yes to this exact draft. Meru checks again right before saving. |
+| PLN-R08 | P0 | Tested | A | Save only what was accepted. Due dates, usual habit times, reminders and history stay. Planning never counts as doing, and never writes to Google. |
+| PLN-R09 | P0 | Building | A, C | Say what was saved and what wasn't, from what's really stored. One Undo. Trying again never saves twice. |
 | PLN-R10 | P0 | Todo | C | Gemini gets only what the section above lists. Planning by hand works fully without voice. |
 | PLN-R11 | P0 | Todo | B | The week shows seven dates, how full each is, the goal and what's still to place. Changing one day keeps the others. |
-| PLN-R12 | P0 | Todo | A, B, C | Every state is drawn: day, week, voice, nothing to plan, too full, a calendar missing, out of date, partly saved. Planned and saved are told apart without colour. |
+| PLN-R12 | P0 | Building | A, B, C | Every state is drawn: day, week, voice, nothing to plan, too full, a calendar missing, out of date, partly saved. Planned and saved are told apart without colour. |
 
 ## Edge cases
 
 | ID | Status | Case and what should happen |
 |---|---|---|
-| PLN-E01 | Todo | The 18:30–23:30 example: 150 free minutes, 45 left after the suggestions. Two hours in one piece is refused, with the reason. |
-| PLN-E02 | Todo | Events that overlap work and each other, or touch end to start. Time is taken away once. |
-| PLN-E03 | Todo | Starting late, work past midnight, clocks going forward or back, travel, a changed clock before saving. Never a time that has passed or doesn't exist. |
-| PLN-E04 | Todo | All-day busy, private meeting, tentative, declined, marked free, cancelled. Only what takes up time blocks it. |
-| PLN-E05 | Todo | A very full day, an event running overnight, a calendar that isn't syncing. All events count, or Meru says it can't tell. |
-| PLN-E06 | Todo | No length, a deadline that can't be met, a week with no room. Ask or list it. Never shorten or split silently. |
+| PLN-E01 | Tested | The 18:30–23:30 example: 150 free minutes, 45 left after the suggestions. Two hours in one piece is refused, with the reason. |
+| PLN-E02 | Tested | Events that overlap work and each other, or touch end to start. Time is taken away once. |
+| PLN-E03 | Tested | Starting late, work past midnight, clocks going forward or back, travel, a changed clock before saving. Never a time that has passed or doesn't exist. |
+| PLN-E04 | Tested | All-day busy, private meeting, tentative, declined, marked free, cancelled. Only what takes up time blocks it. |
+| PLN-E05 | Tested | A very full day, an event running overnight, a calendar that isn't syncing. All events count, or Meru says it can't tell. |
+| PLN-E06 | Building | No length, a deadline that can't be met, a week with no room. Ask or list it. Never shorten or split silently. |
 | PLN-E07 | Todo | The week example: 135 minutes to do, 75 to place, 30 after Thursday goes. |
-| PLN-E08 | Todo | A habit that's done, paused, resting, not due that day, or already at its weekly amount isn't suggested. A running timer is left alone. |
+| PLN-E08 | Tested | A habit that's done, paused, resting, not due that day, or already at its weekly amount isn't suggested. A running timer is left alone. |
 | PLN-E09 | Todo | “Move that one” with several, a correction, a no, an unclear answer, an old yes, or an instruction inside a meeting's name. Ask or stop. Nothing changes. |
-| PLN-E10 | Todo | A meeting arrives, a task is edited or calendar access goes away while a draft is open. Hold back what it hits, keep the rest. |
-| PLN-E11 | Todo | Meru closes while saving, a lost answer, a second yes, storage fails. All of it is saved or none of it, and never twice. |
-| PLN-E12 | Todo | Undo after you changed one item by hand. That one stays. Reminders move or go once. |
-| PLN-E13 | Todo | Taking a task out of the draft never deletes it or changes its due date. |
+| PLN-E10 | Tested | A meeting arrives, a task is edited or calendar access goes away while a draft is open. Hold back what it hits, keep the rest. |
+| PLN-E11 | Tested | Meru closes while saving, a lost answer, a second yes, storage fails. All of it is saved or none of it, and never twice. |
+| PLN-E12 | Tested | Undo after you changed one item by hand. That one stays. Reminders move or go once. |
+| PLN-E13 | Tested | Taking a task out of the draft never deletes it or changes its due date. |
 | PLN-E14 | Todo | Voice's calendar switch is off, or a calendar is hidden during planning. No name, free time or busy time reaches Gemini. |
 | PLN-E15 | Todo | Asked to block the time for coworkers. Meru says a plan stays in Meru, and offers to add an event the normal way. |
 | PLN-E16 | Todo | A week across a month or year, started midweek, with one day changed. Seven right dates, everything else kept. |
-| PLN-E17 | Todo | A planned time passes and the task isn't done. It goes back to “no time yet” and isn't called overdue before its due date. |
+| PLN-E17 | Tested | A planned time passes and the task isn't done. It goes back to “no time yet” and isn't called overdue before its due date. |
 
 ## Choices
 
@@ -155,3 +155,8 @@ All six were approved as picked on 22 Dec 2026.
 - 22 Dec 2026 — Planning started on the owner's request. Today's code was read, the draft was rewritten around what now exists, three ways were compared and six questions got a pick. PLN-E17 was added. Nothing is approved, drawn or built.
 - 22 Dec 2026 — The owner approved way 1 and all six picks.
 - 22 Dec 2026 — [Phase A](PRD-4A-plan-a-day-design.md) is designed and drawn: 25 screens, light and dark, with three choices. The owner approved the screens and all three. The build has started.
+- 22 Dec 2026 — Phase A built and checked. Meru drafts the rest of today, tomorrow or any day around your hours, your calendars and what already has a time, with a reason for each thing and for what has no room. You change it by hand, set it in one step and can undo it. A task keeps its due date, and a meeting that lands on a planned thing shows on Today and in Calendar.
+
+  All tests ran once: 1,165 in the app, 2 failed, both in the tests themselves. One expected the old database version, and one met a database another test had closed. Both were fixed and passed. Lint has nothing new in the added files. Every drawing was compared on a throwaway emulator with made-up things, the main ones also in dark, large text and with a 24-hour clock, and a planned reminder rang on time there. That look found small things, all fixed and listed in the [design page](PRD-4A-plan-a-day-design.md#settled-while-building).
+
+  The whole change was reviewed by its author only. Still open for a real phone: P11 in the [roadmap](ROADMAP.md).

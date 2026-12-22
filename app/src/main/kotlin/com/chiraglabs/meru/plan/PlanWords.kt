@@ -222,7 +222,7 @@ object PlanWords {
     private fun period(per: Per) = when (per) { Per.DAY -> "today"; Per.WEEK -> "this week"; Per.MONTH -> "this month" }
 
     const val EVENING = 17 * 60
-    private val DATE = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())
-    private val LONG = DateTimeFormatter.ofPattern("d MMMM", Locale.getDefault())
-    private val SHORT = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
+    private val DATE get() = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())
+    private val LONG get() = DateTimeFormatter.ofPattern("d MMMM", Locale.getDefault())
+    private val SHORT get() = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
 }

@@ -15,7 +15,7 @@ maps every point made that day to the requirement that covers it.
 | [PRD-1](PRD-1-voice-brain.md) | Voice brain: structure and safety | Product | Checking, ready | none | Waits for the release after the whole roadmap | One small update (nothing visible changes) |
 | [PRD-2](PRD-2-one-calendar.md) | One calendar | Product | All three phases merged | PRD-1, for its voice part only | A check with a real Google account and the real Gemini | Three updates (phases A, B, C) |
 | [PRD-3](PRD-3-calendar-feeds.md) | Calendar feeds | Product | Built and checked with made-up calendars | PRD-2 | Look at it on your phone (P7 to P10) | Two updates (phases A, B) |
-| [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | Building [phase A](PRD-4A-plan-a-day-design.md) | PRD-1, PRD-2 | Phase A built and checked | Three updates (phases A, B, C) |
+| [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | [Phase A](PRD-4A-plan-a-day-design.md), a day, built and checked | PRD-1, PRD-2 | Design phase B: the week and goals | Three updates (phases A, B, C) |
 | [PRD-5](PRD-5-notes.md) | Notes and other Google apps | Decision | Draft, needs your call | none | Your decision | Nothing to ship unless you choose to build notes |
 
 ## Order
@@ -134,6 +134,7 @@ data only, and nothing on a personal calendar is touched.
 | P8 | Turning a calendar's sync on from Meru brings its events to the phone | PRD-3 | The change is kept on an emulator, which has no Google account to sync with |
 | P9 | Google's ready-made link opens in the phone's browser, not in the Google Calendar app, and the new calendar arrives by itself | PRD-3 | You added one with it on 22 Dec, but where it opened wasn't noted. The emulator has no Google account, so Google's own question was never reached there |
 | P10 | The real Gemini looks for a calendar to follow, for a few everyday things, before it offers dates | PRD-3 | So far only a pretend Gemini and a made-up search |
+| P11 | Plan the rest of a real day: the free time matches your calendars, a reminder rings at a planned time, and Undo takes the plan back | PRD-4 | Tried only on an emulator with made-up things. Phones may hold reminders back longer than an emulator does |
 
 ## Not in these plans
 
@@ -188,3 +189,4 @@ Read the calendar decision first because it determines what the widget, feeds, L
 - 22 Dec 2026 — You approved PRD 3 phase B's screens and four choices. It is built and checked with made-up calendars: look inside any calendar link, add it through Google, and Meru shows it when it arrives. Voice looks for one to follow first, and shows every date before adding dates once. Not on Play.
 - 22 Dec 2026 — PRD 4 planning started. The draft was rewritten around what Meru can do now, in three phases: a day, a week with goals, then voice.
 - 22 Dec 2026 — You approved PRD 4's approach and its six choices. Phase A, planning a day, is designed and drawn. You approved its screens and three choices, and the build has started.
+- 22 Dec 2026 — PRD 4 phase A is built and checked with made-up things: plan the rest of today, tomorrow or any day, change the draft, set it in one step, undo it, and be told when a meeting lands on it. A task keeps its due date. Not on Play.

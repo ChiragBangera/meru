@@ -107,7 +107,6 @@ import com.chiraglabs.meru.ui.theme.elevation
 import com.chiraglabs.meru.ui.theme.isDarkScheme
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.Locale
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -269,7 +268,7 @@ private fun PageTop(date: LocalDate, seen: DaySeen?, page: PlanPage, is24: Boole
             date > today.plusDays(1) -> CalendarModel.dayLabel(date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli())
             else -> (if (date > today && minute >= PlanWords.EVENING) "TONIGHT · " else "TODAY · ") + clockWords(minute, is24)
         }
-        Text(kicker.uppercase(Locale.getDefault()), style = MeruMono.kicker, color = ink2, modifier = Modifier.weight(1f))
+        Text(kicker.capitals(), style = MeruMono.kicker, color = ink2, modifier = Modifier.weight(1f))
         LiveButton()
         IconButton(onClick = onClose, modifier = Modifier.size(44.dp)) { Icon(Icons.Rounded.Close, "Close", tint = ink2, modifier = Modifier.size(22.dp)) }
     }
@@ -351,7 +350,7 @@ private fun PageBody(
         LongList("sizes", draft.unsized.size) { i -> SizeRow(draft, draft.unsized[i].key, seen, divider = i > 0) { m -> plan.change { d -> d.size(draft.unsized[i].key, m) } } }
     }
     if (draft.waiting.isNotEmpty()) {
-        PlanLabel(if (date == today) "NO ROOM TODAY" else "NO ROOM ON ${PlanWords.name(date, today).uppercase(Locale.getDefault())}", Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp).semantics { heading() })
+        PlanLabel(if (date == today) "NO ROOM TODAY" else "NO ROOM ON ${PlanWords.name(date, today).capitals()}", Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp).semantics { heading() })
         LongList("waiting", draft.waiting.size) { i -> WaitingRow(draft.waiting[i], draft, seen, is24, divider = i > 0) { how -> plan.change(how) } }
     }
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)) { LineButton("Add something", Icons.Rounded.Add, onAdd) }

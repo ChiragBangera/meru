@@ -171,6 +171,19 @@ Nothing is written to Google. Voice isn't changed: it gets neither the draft, no
 | PLN-R09, E11, E12 | “Setting it” and Undo |
 | PLN-E03 | Midnight, clock changes and time zones |
 
+## Settled while building
+
+Small things the drawings left open, or that looked wrong once they were on a screen.
+
+- The reason on a habit says “Around when you usually **start**”. The drawing said “go”, which only fits a walk.
+- Adding something moves nothing else while there is still a gap for it. Only when there isn't, Meru's own picks make room.
+- An event that is marked free is shown but not filled in, like in Calendar, because it takes up no time.
+- Of two things at the same time, the one that has to move comes second, under the one it meets.
+- On another day's page a due date is named, “due Wednesday”, because “tomorrow” could be read from that day.
+- On Today, a planned thing that a meeting lands on says “45 min · overlaps a busy time”, so the line stays short.
+- Something put over a meeting on purpose is settled for that day, and no card asks about it again.
+- A plan that can't be undone says so: “The plan is still set”.
+
 ## Choices (all approved)
 
 1. **What goes in by itself.** Pick: late tasks, those due in the next 7 days, high-priority ones, and time habits still open that day. Everything else waits under “Add something”. Otherwise a free Saturday would fill up with every old idea.

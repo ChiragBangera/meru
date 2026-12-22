@@ -3,7 +3,6 @@ package com.chiraglabs.meru.notifications
 import android.app.AlarmManager
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import com.chiraglabs.meru.data.AppDatabase
 import com.chiraglabs.meru.data.DEFAULT_MOMENTS
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.PlanBook
@@ -12,6 +11,7 @@ import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.PlanOverrideEntity
 import com.chiraglabs.meru.data.Repository
 import com.chiraglabs.meru.data.TaskEntity
+import com.chiraglabs.meru.data.withAppDatabase
 import com.chiraglabs.meru.data.TrackingMode
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -97,9 +97,12 @@ class PlannedReminderTest {
         assertFalse(ReminderPolicy.shouldPostPlannedTask(null, at(1335), zone))
     }
 
-    @Test fun `it's there again after a restart, and gone after undo`() = runBlocking {
+    @Test fun `it's there again after a restart, and gone after undo`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        val repo = Repository(AppDatabase.get(app))
+        withAppDatabase(app) { db -> runBlocking { restarted(app, Repository(db)) } }
+    }
+
+    private suspend fun restarted(app: Application, repo: Repository) {
         val tomorrow = LocalDate.now(zone).plusDays(1)
         val rings = tomorrow.atTime(22, 15).atZone(zone).toInstant().toEpochMilli()
         val id = repo.saveTask(TaskEntity(title = "Fix the gate"))

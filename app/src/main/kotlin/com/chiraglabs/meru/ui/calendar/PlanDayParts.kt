@@ -283,3 +283,9 @@ internal fun MoreRow(count: Int, onClick: () -> Unit) = Column {
         Text("Show $count more", style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Bold))
     }
 }
+
+/** For the small lines in capitals. */
+internal fun String.capitals(): String = uppercase(java.util.Locale.getDefault())
+
+/** "Monday", or "M". */
+internal fun java.time.DayOfWeek.words(style: java.time.format.TextStyle): String = getDisplayName(style, java.util.Locale.getDefault())

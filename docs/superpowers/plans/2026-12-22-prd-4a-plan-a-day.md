@@ -90,9 +90,9 @@
 
 **Files:** `ui/calendar/PlanTomorrowScreen.kt` becomes `ui/calendar/PlanDayScreen.kt`; new `PlanDayParts.kt`, `PlanDaySheets.kt`; `ui/App.kt`; test `PlanWordsTest`.
 
-- [ ] Build, against the drawings: top, day bar, rows, reminder row, lengths, no room, Add something; the sheets Your hours (first time and later), one thing, Add something, partly set, not set; calendar missing, calendar changed, full, nothing to plan. Moments, the “later” hint, swap by dragging and “Repeat today's plan” stay.
-- [ ] TalkBack: “suggested, not saved”, Move earlier, Move later. Long lists show three and a “more” button.
-- [ ] Look at each in light and dark once, commit.
+- [x] Build, against the drawings: top, day bar, rows, reminder row, lengths, no room, Add something; the sheets Your hours (first time and later), one thing, Add something, partly set, not set; calendar missing, calendar changed, full, nothing to plan. Moments, the “later” hint, swap by dragging and “Repeat today's plan” stay.
+- [x] TalkBack: “suggested, not saved”, Move earlier, Move later. Long lists show three and a “more” button.
+- [x] Look at each in light and dark once, commit.
 
 ### Task 7: Ways in, and afterwards
 
@@ -100,13 +100,13 @@
 
 **Produces:** `PlanClash.of(day, tasks, book, habits, events, kept): PlanClash?`.
 
-- [ ] Tests: a clash only with something that takes up time, only for what was planned, not after “Keep it”; no event name unless its calendar shows titles; “Plan Wednesday” everywhere.
-- [ ] Build the Plan button, Today's two rows, the clash card in both places, the task rows, the row on the task's page with its clear button.
-- [ ] See the tests pass, look at each in light and dark once, commit.
+- [x] Tests: a clash only with something that takes up time, only for what was planned, not after “Keep it”; no event name unless its calendar shows titles; “Plan Wednesday” everywhere.
+- [x] Build the Plan button, Today's two rows, the clash card in both places, the task rows, the row on the task's page with its clear button.
+- [x] See the tests pass, look at each in light and dark once, commit.
 
 ### Task 8: Once over everything
 
-- [ ] Compare each screen with its drawing in light, dark, large text and 24-hour, on the throwaway emulator with made-up data. Fix what differs.
-- [ ] All unit tests and lint, once.
-- [ ] Review the whole change against the design page and the Review Focus.
-- [ ] Records: PRD 4, roadmap, coverage. Push, pull request, merge to main. Not to Play.
+- [x] Compare each screen with its drawing in light, dark, large text and 24-hour, on the throwaway emulator with made-up data. Fix what differs.
+- [x] All unit tests and lint, once.
+- [x] Review the whole change against the design page and the Review Focus.
+- [x] Records: PRD 4, roadmap, coverage. Push, pull request, merge to main. Not to Play.
