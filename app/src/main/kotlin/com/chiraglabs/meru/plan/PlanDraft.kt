@@ -110,7 +110,7 @@ data class PlanDraft(
     val more: List<Thing> = things.filter { it.rank != Rank.THERE && it.key !in placedKeys && (it.key in out || it.rank == Rank.LATER && it.key !in added) }
 
     val clashes: List<Clash> by lazy {
-        val all = there.filter { it.blocks } + placed.map(::taken)
+        val all = listOfNotNull(day.away) + there.filter { it.blocks } + placed.map(::taken)
         placed.mapNotNull { p ->
             val with = all.firstOrNull { it.key != p.key && p.meets(it) && !p.knew(it) }
             if (with != null || passed(p, day)) Clash(p.key, with, next(p)) else null
@@ -182,7 +182,7 @@ data class PlanDraft(
         val held = ArrayList<HeldBack>()
         for (p in placed) {
             val t = now[p.key]
-            val with = day.taken.firstOrNull { it.key !in placedKeys && it.blocks && p.meets(it) && !p.knew(it) }
+            val with = (listOfNotNull(day.away) + day.taken).firstOrNull { it.key !in placedKeys && it.blocks && p.meets(it) && !p.knew(it) }
             val why = when {
                 t == null || t.at != p.was -> Held.GONE
                 passed(p, day) -> Held.PASSED
@@ -198,7 +198,7 @@ data class PlanDraft(
 
     private fun put(p: Placed, sees: Boolean = true): PlanDraft {
         val others = placed.filter { it.key != p.key }
-        val seen = if (!sees) p else p.copy(knows = (day.taken.filter { t -> t.key != p.key && t.blocks && others.none { it.key == t.key } } + others.map(::taken)).filter(p::meets))
+        val seen = if (!sees) p else p.copy(knows = (listOfNotNull(day.away) + day.taken.filter { t -> t.key != p.key && t.blocks && others.none { it.key == t.key } } + others.map(::taken)).filter(p::meets))
         return copy(placed = (others + seen).sorted(), out = out - p.key)
     }
 
@@ -253,9 +253,12 @@ data class PlanDraft(
         }
     }
 
-    /** What's open for [key], a quarter hour clear of everything in [now]. */
-    private fun gaps(key: String, now: List<Placed>): List<Gap> =
-        now.filter { it.key != key }.let { others -> day.gaps(others.map { it.from - QUARTER to it.to + QUARTER }) { t -> t.key != key && others.none { it.key == t.key } } }
+    /** What's open for [key], a quarter hour clear of everything in [now] and of what a plan set before. */
+    private fun gaps(key: String, now: List<Placed>): List<Gap> {
+        val others = now.filter { it.key != key }
+        fun counts(t: Taken) = t.key != key && others.none { it.key == t.key }
+        return day.gaps((others.map { it.from to it.to } + day.taken.filter { it.set && counts(it) }.map { it.from to it.to }).map { (a, b) -> a - QUARTER to b + QUARTER }, ::counts)
+    }
 
     private fun next(p: Placed): Int? = byKey[p.key]?.let { t ->
         copy(parts = parts + (p.key to p.minutes)).spot(t.copy(usual = null, at = null), placed)?.from

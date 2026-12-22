@@ -259,4 +259,25 @@ class PlanDraftTest {
         assertTrue(d.placed.isEmpty() && d.free == 0)
         assertEquals(1200, d.move("pack", 1200).at("pack"))
     }
+
+    @Test
+    fun `an event that takes the whole day is noticed, in the draft and before saving`() {
+        val away = DayRoom.of(tuesday, tuesday.atTime(18, 30), 390, 1350, Planning(hours), listOf(dinner), "Offsite", ZoneId.of("Europe/Berlin"))
+        val d = draft.with(away, evening)
+        assertEquals(listOf("Offsite", "Offsite", "Offsite"), d.clashes.map { it.with?.title })
+        val checked = draft.check(away, evening)
+        assertTrue(checked.fits.isEmpty())
+        assertEquals(setOf(Held.CLASH), checked.held.mapTo(HashSet()) { it.why })
+        // Put there on purpose after it was known: that is theirs to decide.
+        val mine = d.move("guitar", 1185)
+        assertEquals(listOf("guitar"), mine.check(away, evening).fits.map { it.key })
+    }
+
+    @Test
+    fun `a quarter hour stays clear of what an earlier plan set`() {
+        val set = Taken("h:9", "Stretch", 1140, 1185, HABIT, set = true)
+        assertEquals(1200, PlanDraft.make(day(set, busy), listOf(guitar)).at("guitar"))
+        // What only sits at its usual time or is due then keeps no gap, as before.
+        assertEquals(1185, PlanDraft.make(day(), listOf(guitar)).at("guitar"))
+    }
 }

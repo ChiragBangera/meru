@@ -32,9 +32,12 @@ fun between(busy: List<Pair<Int, Int>>, from: Int, until: Int, atLeast: Int = QU
 
 /**
  * One day, as far as Meru may fill it: [from] and [until] are where it may put something. [whole] names an
- * event that takes up all of it. [now] is the minute it is on that day: before 0 for a later day, [DAY] once it's over.
+ * event that takes up all of it, and [wholeKey] is that event's. [now] is the minute it is on that day: before 0 for a later day, [DAY] once it's over.
  */
-data class DayRoom(val date: LocalDate, val now: Int, val from: Int, val until: Int, val taken: List<Taken>, val whole: String?, val zone: ZoneId) {
+data class DayRoom(val date: LocalDate, val now: Int, val from: Int, val until: Int, val taken: List<Taken>, val whole: String?, val zone: ZoneId, val wholeKey: String? = null) {
+    /** The event for the whole day, as something in the way of everything on it. */
+    val away: Taken? get() = whole?.let { Taken(wholeKey ?: "whole", it, 0, DAY, What.EVENT) }
+
     /** Where something can still start. */
     val earliest: Int get() = nextQuarter(maxOf(now, 0))
     val today: Boolean get() = now in 0 until DAY
@@ -58,7 +61,7 @@ data class DayRoom(val date: LocalDate, val now: Int, val from: Int, val until: 
          * [taken] are the events, tasks, habits and the running timer; work and what's kept free come from [planning].
          * [bed] ends the day until someone has said when theirs does. Nothing is ever placed after midnight.
          */
-        fun of(date: LocalDate, now: LocalDateTime, wake: Int, bed: Int, planning: Planning, taken: List<Taken>, whole: String?, zone: ZoneId = ZoneId.systemDefault()): DayRoom {
+        fun of(date: LocalDate, now: LocalDateTime, wake: Int, bed: Int, planning: Planning, taken: List<Taken>, whole: String?, zone: ZoneId = ZoneId.systemDefault(), wholeKey: String? = null): DayRoom {
             val hours = planning.hours
             val end = (hours?.until ?: bed).let { if (it <= wake) DAY else it }
             val own = ArrayList<Taken>()
@@ -81,7 +84,7 @@ data class DayRoom(val date: LocalDate, val now: Int, val from: Int, val until: 
             skipped(date, zone)?.let { (a, b) -> own += Taken("gone", "", a, b, What.GONE) }
             val minute = date.compareTo(now.toLocalDate()).let { if (it == 0) now.hour * 60 + now.minute else if (it > 0) -1 else DAY }
             val all = (own + taken).sortedWith(compareBy({ it.from }, { it.to }, { it.key }))
-            return DayRoom(date, minute, maxOf(from, nextQuarter(maxOf(minute, 0))), until, all, whole, zone)
+            return DayRoom(date, minute, maxOf(from, nextQuarter(maxOf(minute, 0))), until, all, whole, zone, wholeKey)
         }
 
         private fun moment(date: LocalDate, minute: Int, zone: ZoneId) = date.atStartOfDay().plusMinutes(minute.toLong()).atZone(zone).toInstant()
