@@ -15,6 +15,12 @@ class NotifWordsTest {
     }
 
     @Test
+    fun `a planned time isn't called due`() {
+        assertEquals(CardWords("Fix the gate · planned for now", "You planned it for this time"), NotifWords.taskPlanned("Fix the gate", " "))
+        assertEquals("Bring the drill", NotifWords.taskPlanned("Fix the gate", "Bring the drill").body)
+    }
+
+    @Test
     fun `time nudge says the minutes and the window`() {
         val w = NotifWords.timeNudge("Meditate", Anchor.After("Coffee"), 20, 7 * 60 + 10, is24 = false)
         assertEquals("20 min · on plan until 7:10 am", w.body)

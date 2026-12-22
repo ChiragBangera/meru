@@ -39,7 +39,7 @@ class PlannedTimeAndDueTest {
                 ReminderPolicy.taskFireAt(t, zone), ReminderPolicy.shouldPostTaskAtFireTime(t),
                 CalendarModel.repeatsOn(t, today.plusDays(6), zone), TaskRepeat.words(t),
             )
-        } + TaskList.overdueCount(list, at(today, 12), zone) + ReminderPolicy.taskAlarmsForToday(list, at(today, 12), zone) +
+        } + TaskList.overdueCount(list, at(today, 12), zone) + ReminderPolicy.taskAlarmsForToday(list, at(today, 12), zone).filter { !it.planned } +
             TaskBoard.columns(list.map { TaskUi(it, overdue = false, dueToday = false) }, emptyList(), TaskBoardMode.DATE, TaskListFilter(), TaskSortMode.NAME, today, zone).map { c -> c.cards.map { it.task.id } }
 
         for (day in listOf(today.minusDays(1), today, today.plusDays(3))) {
@@ -56,6 +56,7 @@ class PlannedTimeAndDueTest {
         assertEquals(
             sortedSetOf(
                 "data/AppDatabase.kt", "data/DataExporter.kt", "data/Entity.kt", "data/Repository.kt", "data/TaskTime.kt",
+                "notifications/ReminderPolicy.kt", "plan/PlanThings.kt",
                 "ui/calendar/CalendarModel.kt", "ui/calendar/CalendarScreen.kt", "ui/tasks/TaskList.kt", "ui/today/TodayModel.kt", "widget/TasksCard.kt",
             ),
             readers,

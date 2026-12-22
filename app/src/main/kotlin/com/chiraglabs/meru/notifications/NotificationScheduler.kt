@@ -42,7 +42,7 @@ class NotificationScheduler(private val context: Context) {
     private val mutex = Mutex()
 
     /**
-     * Step and pacing alarms the last run armed, so the next run cancels
+     * Step, pacing and planned-task alarms the last run armed, so the next run cancels
      * exactly those instead of probing all 200 slots of every habit (each
      * probe is a call into the system). Written under [mutex].
      */
@@ -76,6 +76,9 @@ class NotificationScheduler(private val context: Context) {
         const val LOOK_BACK_REQUEST_CODE = 4_004
         const val EVENT_REQUEST_CODE = 4_005
 
+        /** A task's planned time, beside the alarm for when it's due. */
+        private const val BAND_TASK_PLAN_ALARM = 1_900_000_000
+
         // Timer countdown (service PendingIntent).
         private const val BAND_TIMER_ALARM = 500_000_000
 
@@ -106,7 +109,7 @@ class NotificationScheduler(private val context: Context) {
             else -> BAND_HABIT_ALARM + slot(habitId)
         }
 
-        fun taskAlarmRequestCode(taskId: Long): Int = BAND_TASK_ALARM + slot(taskId)
+        fun taskAlarmRequestCode(taskId: Long, planned: Boolean = false): Int = (if (planned) BAND_TASK_PLAN_ALARM else BAND_TASK_ALARM) + slot(taskId)
 
         fun timerAlarmRequestCode(habitId: Long): Int = BAND_TIMER_ALARM + slot(habitId)
 
@@ -228,7 +231,7 @@ class NotificationScheduler(private val context: Context) {
         }
 
         val activeHabits = allHabits.filter { !it.deleted && it.pausedAt == null }
-        // A habit moved for today only (Calendar) takes its nudge along.
+        // A habit moved or planned for today only takes its nudge along.
         val book = com.chiraglabs.meru.data.PlanBook(
             moments,
             db.planDao().getPlanVersions(),
@@ -236,26 +239,19 @@ class NotificationScheduler(private val context: Context) {
             emptyList(),
             allHabits,
         )
-        val shifts = activeHabits.mapNotNull { h ->
-            val moved = book.overrideFor(h.id, today) ?: return@mapNotNull null
-            val planned = book.plannedWindowFor(h, today) ?: return@mapNotNull null
-            h.id to (moved.minute - planned.startMinute)
-        }.toMap()
+        val times = ReminderPolicy.dayTimes(activeHabits, book, today)
+        val activeTasks = allTasks.filter { !it.done }
         try {
-            for (alarm in ReminderPolicy.alarmsForToday(activeHabits, completions, today, now, shifts)) {
+            for (alarm in ReminderPolicy.alarmsForToday(activeHabits, completions, today, now, times)) {
                 val habit = activeHabits.firstOrNull { it.id == alarm.habitId } ?: continue
                 scheduleAlarm(habit, alarm)
             }
+            for (alarm in ReminderPolicy.taskAlarmsForToday(activeTasks, now)) scheduleTaskAlarm(alarm)
         } finally {
             // The last run's are all cancelled by now, so this is exactly what's armed, even after a failure.
             armedStore.edit().putStringSet(KEY_ARMED, armedNow.map { it.toString() }.toSet()).commit()
         }
 
-        val activeTasks = allTasks.filter { !it.done }
-        for (taskAlarm in ReminderPolicy.taskAlarmsForToday(activeTasks, now)) {
-            val task = activeTasks.firstOrNull { it.id == taskAlarm.taskId } ?: continue
-            scheduleTaskAlarm(task, taskAlarm.fireAt)
-        }
         // Overdue catch-up: tasks whose deadline passed without an armed
         // alarm (created overdue, restored from backup, missed while the app
         // was dead) notify exactly once instead of staying silent forever.
@@ -263,7 +259,7 @@ class NotificationScheduler(private val context: Context) {
         // Same for habit reminders: today's reminder time already passed but
         // no notification was ever posted (app dead, restored backup, habit
         // backfilled). One catch-up per habit and per sub-task per day.
-        notifyOverdueHabits(activeHabits, completions, today, now, shifts)
+        notifyOverdueHabits(activeHabits, completions, today, now, times)
         // Missed the morning and digest times while the app was dead: post them once now.
         if (now >= morningAt) postMorningOnce(today)
         if (now >= digestAt) postDigestOnce(allTasks, today)
@@ -410,7 +406,7 @@ class NotificationScheduler(private val context: Context) {
             val key = task.id.toString()
             stillOverdue += key
             if (key !in already) {
-                runCatching { HabitNotifier.taskDue(context, task) }
+                runCatching { HabitNotifier.taskDue(context, task, catchUp = true) }
                 notified += key
                 changed = true
             }
@@ -434,11 +430,11 @@ class NotificationScheduler(private val context: Context) {
         completions: List<com.chiraglabs.meru.data.CompletionEntity>,
         today: Long,
         now: Long,
-        shifts: Map<Long, Int>,
+        times: DayTimes,
     ) {
         val already: Set<String> =
             context.overdueNotifyStore.data.map { it[KEY_OVERDUE_HABITS] ?: emptySet<String>() }.first()
-        val overdue = ReminderPolicy.overdueHabitCatchUps(habits, completions, today, now, shifts)
+        val overdue = ReminderPolicy.overdueHabitCatchUps(habits, completions, today, now, times)
         val notified = already.toMutableSet()
         var changed = false
         for (spec in overdue) {
@@ -510,22 +506,25 @@ class NotificationScheduler(private val context: Context) {
         }
     }
 
-    private fun scheduleTaskAlarm(task: com.chiraglabs.meru.data.TaskEntity, fireAt: Long) {
+    private fun scheduleTaskAlarm(alarm: TaskAlarmSpec) {
         val intent = Intent(context, ReminderReceiver::class.java)
             .setAction(ReminderReceiver.ACTION_TASK_REMINDER)
-            .putExtra(ReminderReceiver.EXTRA_TASK_ID, task.id)
+            .putExtra(ReminderReceiver.EXTRA_TASK_ID, alarm.taskId)
+            .putExtra(ReminderReceiver.EXTRA_PLANNED, alarm.planned)
+        val code = taskAlarmRequestCode(alarm.taskId, alarm.planned)
+        if (alarm.planned) armedNow += code
         val pi = PendingIntent.getBroadcast(
             context,
-            taskAlarmRequestCode(task.id),
+            code,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         if (exactAllowed) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pi)
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.fireAt, pi)
         } else {
             alarmManager.setAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP,
-                fireAt,
+                alarm.fireAt,
                 pi,
             )
         }
@@ -553,10 +552,11 @@ class NotificationScheduler(private val context: Context) {
 
         }
 
-        // Step and pacing alarms: exactly the ones the last run armed. The
+        // Step, pacing and planned-task alarms: exactly the ones the last run armed. The
         // first run after an update (nothing recorded yet) sweeps every slot
         // once, so alarms armed by an older version can't linger.
         val reminder = Intent(context, ReminderReceiver::class.java).setAction(ReminderReceiver.ACTION_REMINDER)
+        val task = Intent(context, ReminderReceiver::class.java).setAction(ReminderReceiver.ACTION_TASK_REMINDER)
         val armed = armedStore.getStringSet(KEY_ARMED, null)
         val codes = armed?.mapNotNull { it.toIntOrNull() }
             ?: habitIds.flatMap { id -> (0 until STEP_SLOTS).flatMap { i -> listOf(alarmRequestCode(id, i, null), alarmRequestCode(id, null, i)) } }
@@ -564,7 +564,7 @@ class NotificationScheduler(private val context: Context) {
             PendingIntent.getBroadcast(
                 context,
                 code,
-                reminder,
+                if (code >= BAND_TASK_PLAN_ALARM) task else reminder,
                 PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
             )?.let { alarmManager.cancel(it) }
         }

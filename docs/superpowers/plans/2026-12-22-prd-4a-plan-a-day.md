@@ -78,11 +78,13 @@
 
 **Files:** `data/Repository.kt`, `data/Dao.kt`, `notifications/ReminderPolicy.kt`, `notifications/NotificationScheduler.kt`, `notifications/ReminderReceiver.kt`, `notifications/HabitNotifier.kt`; tests new `SetPlanTest`, `ReminderDecisionTest`, scheduler tests.
 
-**Produces:** `PlanItem(key, minute, minutes)`; `suspend Repository.setPlan(day, items, lengths: Map<Long, Int>, remind): SetPlan` (what is stored afterwards, and what was there before); `suspend Repository.undoPlan(set): Undone(back: Int, stays: List<String>)`; `clearPlanned(taskId)`; `ReminderPolicy.plannedHabitTimes(…)`, `taskPlannedAt(task, zone)`.
+**Produces:** `PlanItem(key, minute, minutes)`; `suspend Repository.setPlan(day, items, lengths: Map<Long, Int>, remind): SetPlan` (what is stored afterwards, and what was there before); `suspend Repository.undoPlan(set): Undone(back: Int, stays: List<String>)`; `ReminderPolicy.dayTimes(…)`, `taskPlannedAt(task, zone)`. The × in the task editor clears the planned time when the task is saved, so it needs nothing here.
 
-- [ ] Tests: all or nothing when one write fails; twice is the same as once; the answer is what is stored; Undo restores a time that was there before; a thing changed or ticked since stays and is named; the length goes to the task, a part doesn't; due date, usual plan and history are untouched.
-- [ ] Tests for ringing: a habit without a usual time rings at its planned one; one with its own reminder rings once, at the new time; the switch off adds none; a task with two reminders gets both, and one when they fall together; ticked, cleared or undone rings nothing; after a restart they are there again.
-- [ ] See them fail, build, see them pass, commit.
+*Decided while building:* with the switch on, a habit rings when it starts, in place of its own reminder; with it off, its own reminder moves along as it already did. A planned time that passed while the phone was off is not rung late.
+
+- [x] Tests: all or nothing when one write fails; twice is the same as once; the answer is what is stored; Undo restores a time that was there before; a thing changed or ticked since stays and is named; the length goes to the task, a part doesn't; due date, usual plan and history are untouched.
+- [x] Tests for ringing: a habit without a usual time rings at its planned one; one with its own reminder rings once, at the new time; the switch off adds none; a task with two reminders gets both, and one when they fall together; ticked, cleared or undone rings nothing; after a restart they are there again.
+- [x] See them fail, build, see them pass, commit.
 
 ### Task 6: The page and its sheets
 

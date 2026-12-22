@@ -114,7 +114,7 @@ class MeruApp : Application(), Configuration.Provider {
         // tables' invalidations, so nothing is read until a reschedule runs.
         scope.launch {
             database.invalidationTracker
-                .createFlow("habits", "habit_completions", "tasks", emitInitialState = false)
+                .createFlow("habits", "habit_completions", "tasks", "plan_overrides", emitInitialState = false)
                 .debounce(1000)
                 .collect { notifications.rescheduleAll() }
         }

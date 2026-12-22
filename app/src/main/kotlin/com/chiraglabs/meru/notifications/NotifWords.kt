@@ -180,6 +180,10 @@ object NotifWords {
     fun taskDue(title: String, notes: String): CardWords =
         CardWords("$title · due now", notes.trim().ifBlank { "Due now" })
 
+    /** At the time it's planned for, which says nothing about when it's due. */
+    fun taskPlanned(title: String, notes: String): CardWords =
+        CardWords("$title · planned for now", notes.trim().ifBlank { "You planned it for this time" })
+
     /** An event Meru rings for. [calendar] says whose it is; an event without a name is one Meru couldn't read. */
     fun event(news: News, calendar: String, now: Long, is24: Boolean, zone: ZoneId): CardWords {
         fun time(at: Long) = Instant.ofEpochMilli(at).atZone(zone)
