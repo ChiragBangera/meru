@@ -143,7 +143,7 @@ fun DayView(
         val dragging = ui.blocks.firstOrNull { it.key == dragKey }
         val askingHere = asking?.takeIf { it.day == ui.day }
         val moved = dragging?.let { it to dragMinute } ?: askingHere?.let { it.block to it.minute }
-        val addingHere = adding?.takeIf { it.day == ui.day }
+        val addingHere = adding?.takeIf { it.day == ui.day && !it.allDay }
         Box(
             Modifier
                 .fillMaxWidth()

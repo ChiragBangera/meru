@@ -214,9 +214,9 @@ fun AddAtTimeSheet(
     val taskMinute = if (parsed != null && parsedHasTime && !clockPicked) CalendarModel.minuteOf(parsed.dueAt, taskDay) else start
     val taskTitle = parsed?.title ?: title.trim()
 
-    LaunchedEffect(kind, title, length, pick?.habit?.id) {
+    LaunchedEffect(kind, title, length, pick?.habit?.id, allDay) {
         val habit = pick?.habit?.takeIf { kind == AddKind.HABIT }
-        onChange(at.copy(length = length, title = if (kind == AddKind.HABIT) habit?.title.orEmpty() else taskTitle, habitId = habit?.id, kind = kind))
+        onChange(at.copy(length = length, title = if (kind == AddKind.HABIT) habit?.title.orEmpty() else taskTitle, habitId = habit?.id, kind = kind, allDay = isEvent && allDay))
     }
 
     val begins = clockMoment(taskDay, taskMinute, zone)
@@ -254,7 +254,7 @@ fun AddAtTimeSheet(
                         color = ink2,
                     )
                     Text(
-                        "Add at $startWords",
+                        if (isEvent && allDay) "All-day event" else "Add at $startWords",
                         style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold),
                         color = ink,
                         modifier = Modifier.semantics { heading() },
@@ -285,9 +285,9 @@ fun AddAtTimeSheet(
                     Spacer(Modifier.height(14.dp))
                     LineButton("Add it as a task instead") { kind = AddKind.TASK }
                 }
-            } else            if (kind != AddKind.HABIT) {
+            } else if (kind != AddKind.HABIT) {
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                    TitleCard(title, { title = it.take(120) }, "What happens at $startWords?", if (isEvent) "Event" else "Task") {
+                    TitleCard(title, { title = it.take(120) }, if (isEvent && allDay) "What happens that day?" else "What happens at $startWords?", if (isEvent) "Event" else "Task") {
                         if (isEvent && allDay) DateLine(at.day, today, "all day") else {
                             if (taskDay != at.day) DateLine(taskDay, today, null)
                             Times(clockWords(taskMinute, is24), clockWords((taskMinute + dur) % (24 * 60), is24), onStart = { pickStart = true }, onEnd = { pickEnd = true })

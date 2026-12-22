@@ -6,7 +6,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import android.widget.RemoteViews
-import com.chiraglabs.meru.BuildConfig
 import com.chiraglabs.meru.R
 import com.chiraglabs.meru.settings.DarkModeOption
 
@@ -25,12 +24,12 @@ internal object WidgetPreviews {
         CalendarWidgetReceiver::class.java to Looks(R.layout.widget_calendar_preview_light, R.layout.widget_calendar_preview_dark),
     )
 
-    /** Android takes only a few an hour, so each is given once per version and Appearance; one it refuses is offered at the next start. */
+    /** Android takes only a few an hour, and drops them all when Meru is updated, so each is given once per install and Appearance; one it refuses is offered at the next start. */
     fun follow(app: Context, option: DarkModeOption) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
         val dark = when (option) { DarkModeOption.DARK -> true; DarkModeOption.LIGHT -> false; else -> null }
         val given = app.getSharedPreferences("widget_previews", Context.MODE_PRIVATE)
-        val mark = "$dark ${BuildConfig.VERSION_CODE}"
+        val mark = "$dark ${app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime}"
         val manager = AppWidgetManager.getInstance(app)
         for ((receiver, looks) in all) runCatching {
             if (given.getString(receiver.simpleName, null) == mark) return@runCatching

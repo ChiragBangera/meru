@@ -206,7 +206,7 @@ internal fun TitleCard(title: String, onTitle: (String) -> Unit, hint: String, l
 internal fun DateLine(day: Long, today: Long, more: String?, onClick: (() -> Unit)? = null) = Text(
     listOfNotNull(
         when (day) { today -> "Today"; CalendarModel.nextDay(today) -> "Tomorrow"; else -> null },
-        CalendarModel.localDate(day).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMMM", java.util.Locale.getDefault())), more,
+        CalendarModel.localDate(day).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMMM", androidx.compose.ui.platform.LocalConfiguration.current.locales[0])), more,
     ).joinToString(", "),
     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold),
     modifier = Modifier.then(if (onClick != null) Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClickLabel = "Change the day", onClick = onClick).heightIn(min = 44.dp).wrapContentHeight() else Modifier.padding(bottom = 8.dp)),

@@ -372,7 +372,14 @@ fun GhostBlock(timeline: Timeline, b: DayBlock, meta: String, lane: Lane, top: F
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         val ring = if (isDarkScheme) Color(0xFF4E4840) else Color(0xFFCFC9BD)
-        Box(Modifier.size(14.dp).drawBehind { drawCircle(ring, size.minDimension / 2f - 1.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx())) })
+        Box(
+            Modifier.size(14.dp).drawBehind {
+                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx())
+                // Round for a habit, square for a task or an event, as in the block itself.
+                if (b.habit != null) drawCircle(ring, size.minDimension / 2f - 1.dp.toPx(), style = stroke)
+                else drawRoundRect(ring, androidx.compose.ui.geometry.Offset(stroke.width / 2, stroke.width / 2), androidx.compose.ui.geometry.Size(size.width - stroke.width, size.height - stroke.width), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()), stroke)
+            },
+        )
         if (blockHeight(timeline, b.from, b.to) < 34f * maxOf(1f, LocalDensity.current.fontScale)) {
             Text(b.title, style = titleStyle, color = ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(meta, style = MonoMeta, color = ink3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))

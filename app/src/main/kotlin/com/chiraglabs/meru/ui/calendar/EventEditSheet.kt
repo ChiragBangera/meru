@@ -43,9 +43,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -240,6 +242,8 @@ private fun PartIcon(icon: androidx.compose.ui.graphics.vector.ImageVector) = Ic
 @Composable
 private fun PlaceField(place: String, onPlace: (String) -> Unit) {
     val focus = remember { FocusRequester() }
+    // Typing goes on from the end of what's there.
+    var field by remember { mutableStateOf(TextFieldValue(place, TextRange(place.length))) }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         PartIcon(CalIcons.Pin)
@@ -248,7 +252,7 @@ private fun PlaceField(place: String, onPlace: (String) -> Unit) {
         Box(Modifier.weight(1f).height(44.dp), contentAlignment = Alignment.CenterStart) {
             if (place.isEmpty()) Text("Add a place", style = style.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
             BasicTextField(
-                place, onPlace, singleLine = true, textStyle = style, cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+                field, { field = it; onPlace(it.text) }, singleLine = true, textStyle = style, cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Where" },
             )

@@ -259,11 +259,13 @@ fun SettingsScreen(
         val google = remember { (context.applicationContext as com.chiraglabs.meru.MeruApp).googleCalendar }
         val chosen by google.choices.state.collectAsStateWithLifecycle()
         val connect = com.chiraglabs.meru.ui.calendar.rememberCalendarConnect(google, changed = true)
+        // Android's own switch can be off while calendars are still picked here.
+        val access = context.checkSelfPermission(android.Manifest.permission.READ_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED
         SectionLabel("Calendar")
         AppPanel {
             AppRow(
                 title = "Google Calendar",
-                value = if (chosen.calendars.isEmpty()) "Off" else "${chosen.calendars.size} shown",
+                value = if (chosen.calendars.isEmpty() || !access) "Off" else "${chosen.calendars.size} shown",
                 divider = false,
                 chevron = true,
                 onClick = connect,

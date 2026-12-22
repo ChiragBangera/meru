@@ -64,6 +64,8 @@ data class AddAt(
     val title: String = "",
     val habitId: Long? = null,
     val kind: AddKind = AddKind.TASK,
+    /** An all-day event has no place on the timeline. */
+    val allDay: Boolean = false,
 )
 
 enum class AddKind(val label: String) { HABIT("Habit"), TASK("Task"), EVENT("Event") }
@@ -351,7 +353,7 @@ fun CalendarScreen(
                 if (view == CalView.MONTH) value = withContext(Dispatchers.Default) { CalendarModel.month(live, scores, book, tasks, monthOf, today, nowMillis, google = events) }
             }
             val headerKicker = when (view) {
-                CalView.DAY -> adding?.let { "ADD AT " + clockWords(it.minute, is24).uppercase() }
+                CalView.DAY -> adding?.let { if (it.allDay) "ADD AN ALL-DAY EVENT" else "ADD AT " + clockWords(it.minute, is24).uppercase() }
                     ?: asking?.let { "MOVING " + it.block.title.uppercase() }
                     ?: dayUi.kicker
                 CalView.WEEK -> weekUi?.kicker.orEmpty()
