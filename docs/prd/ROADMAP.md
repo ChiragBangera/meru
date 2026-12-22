@@ -14,7 +14,7 @@ maps every point made that day to the requirement that covers it.
 | F-2 | The 2×2 voice widget splits "1 pm" over two lines | Bug fix | Fixed | none | Look once on your phone | With PRD-2 phase B |
 | [PRD-1](PRD-1-voice-brain.md) | Voice brain: structure and safety | Product | Checking, ready | none | Waits for the release after the whole roadmap | One small update (nothing visible changes) |
 | [PRD-2](PRD-2-one-calendar.md) | One calendar | Product | All three phases merged | PRD-1, for its voice part only | A check with a real Google account and the real Gemini | Three updates (phases A, B, C) |
-| [PRD-3](PRD-3-calendar-feeds.md) | Calendar feeds | Product | Phase A approved, not built yet | PRD-2 | Your approval of phase A's screens | Two updates (phases A, B) |
+| [PRD-3](PRD-3-calendar-feeds.md) | Calendar feeds | Product | Phase A built and checked | PRD-2 | You try Google's prefilled link once on your phone, then phase B's screens | Two updates (phases A, B) |
 | [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | Draft | PRD-1, PRD-2 | Your approval | After PRD-3 |
 | [PRD-5](PRD-5-notes.md) | Notes and other Google apps | Decision | Draft, needs your call | none | Your decision | Nothing to ship unless you choose to build notes |
 
@@ -132,6 +132,7 @@ data only, and nothing on a personal calendar is touched.
 | P5 | The spacing under the button in the voice calendar question | PRD-2 | Built, not looked at |
 | P6 | F-1 and F-2, one look each | Fixes | Fixed, not looked at on your phone |
 | P7 | How a calendar that follows a link names itself on a real phone | PRD-3 | Phase A tells such calendars apart by that name. It wasn't found in Google's documentation |
+| P8 | Turning a calendar's sync on from Meru brings its events to the phone | PRD-3 | The change is kept on an emulator, which has no Google account to sync with |
 
 ## Not in these plans
 
@@ -181,3 +182,4 @@ Read the calendar decision first because it determines what the widget, feeds, L
 - 22 Dec 2026 — PRD 2 phase B built and checked with made-up calendars, F-1 and F-2 with it. What still needs a real Google account is in its log. Not on Play.
 - 22 Dec 2026 — You approved phase C's screens and four choices. It is built and checked with made-up calendars: voice can find, add and change events. What still needs a real Google account or the real Gemini is in its log. Not on Play.
 - 22 Dec 2026 — You approved PRD 3's approach and its five choices. Google follows links and Meru helps. Phase A is being designed. The checks that need your phone are now listed in one place above.
+- 22 Dec 2026 — You approved PRD 3 phase A's screens, its four choices and two changes forced by what Android tells apps. It is built and checked with made-up calendars. The check also found and fixed an older bug: a tap on a notification or widget opened Today if Android had closed Meru in the background. Not on Play.

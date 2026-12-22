@@ -35,8 +35,8 @@
 
 **Produces:** `CalendarSource.followed: Boolean`; `Choice(key, name, busyOnly, takesTime: Boolean? = null)` with `val takesUp: Boolean`; `CalendarRead.blind: Boolean`; `fun Gap.label(blocks: List<DayBlock>): Gap?`.
 
-- [ ] Tests: an owner ending `@import.calendar.google.com` is followed; its busy event reads as free; the switch turns that round both ways; an old file reads as "never set"; an unread followed calendar leaves `complete` true, a normal one doesn't; the warning before saving skips events that leave time free; the label sits in the longest part no block covers, and nowhere if under 30 minutes are clear.
-- [ ] See them fail, build, see them pass, commit.
+- [x] Tests: an owner ending `@import.calendar.google.com` is followed; its busy event reads as free; the switch turns that round both ways; an old file reads as "never set"; an unread followed calendar leaves `complete` true, a normal one doesn't; the warning before saving skips events that leave time free; the label sits in the longest part no block covers, and nowhere if under 30 minutes are clear.
+- [x] See them fail, build, see them pass, commit.
 
 ### Task 2: Is it syncing
 
@@ -44,15 +44,15 @@
 
 **Produces:** `enum Sleep { PHONE, OFF, COMING, NOTHING }`; `Asleep(key, name, state, takesUp)`; `CalendarRead.asleep`; `Waiting(since, hadEvents)` in `Chosen.waiting: Map<String, Waiting>`; `CalendarChoices.await(key, hadEvents, now)` and `arrived(key)`; `CalendarEditor.startSync(source): Boolean`; `fun noticeOf(read, chosen, stretch, freeTime): NoticeWords?`.
 
-- [ ] Tests: each state and its order; two minutes; survives a restart; old events don't end the wait early; the first event or closing ends it; `startSync` writes only `SYNC_EVENTS`, on one row, and says no when the phone didn't keep it; every sentence in the notice.
-- [ ] See them fail, build, see them pass, commit.
+- [x] Tests: each state and its order; two minutes; survives a restart; old events don't end the wait early; the first event or closing ends it; `startSync` writes only `SYNC_EVENTS`, on one row, and says no when the phone didn't keep it; every sentence in the notice.
+- [x] See them fail, build, see them pass, commit.
 
 ### Task 3: The chooser
 
 **Files:** `CalendarSourcesSheet.kt`, `EventWords.kt`, `GoogleCalendar.kt` (`coverage(source): Coverage`); tests `GoogleCalendarTest`, `CalendarSheetWordsTest`.
 
-- [ ] Tests: coverage (last day, nothing coming, can't say); the row's words in every state; "Its 2 reminders will stop".
-- [ ] See them fail, build, see them pass, commit.
+- [x] Tests: coverage (last day, nothing coming, can't say); the row's words in every state; "Its 2 reminders will stop".
+- [x] See them fail, build, see them pass, commit.
 
 ### Task 4: Reminders that follow the event
 
@@ -60,8 +60,8 @@
 
 **Produces:** `EventReminder(calendar, event, set, seen, lead)`; `EventReminders(file)` with `state`, `put`, `remove`, `of(event)`; `Found.At(id, begin, end, title, calendar)`, `Found.Gone`, `Found.Unread`; `GoogleCalendar.find(r): Found`; `fun next(r, found, now): Step` where `Step` is `Wait(r, at)`, `Ring(words)` or `Drop`; `EventRinger.check()`.
 
-- [ ] Tests: every row of the design's table; Review Focus 3 and 4; the file holds no title; hiding a calendar ends its reminders.
-- [ ] See them fail, build, see them pass, commit.
+- [x] Tests: every row of the design's table; Review Focus 3 and 4; the file holds no title; hiding a calendar ends its reminders.
+- [x] See them fail, build, see them pass, commit.
 
 ### Task 5: Voice
 
@@ -69,10 +69,10 @@
 
 **Produces:** `EventBook.remind(event, lead): Booked`; `BookPlace.followed`; `BookNow.ours`; `BookRead.asleep` and `stale`; `BookWhy.QUIET`.
 
-- [ ] Tests: a reminder for an event that can only be seen, its card and Undo; Google already rings; removing it; moving a followed race; a calendar that isn't syncing; `takes_up_time`.
-- [ ] See them fail, build, see them pass, commit.
+- [x] Tests: a reminder for an event that can only be seen, its card and Undo; Google already rings; removing it; moving a followed race; a calendar that isn't syncing; `takes_up_time`.
+- [x] See them fail, build, see them pass, commit.
 
 ### Task 6: Finish
 
-- [ ] Privacy page, `TRACE.md`, roadmap, PRD log.
-- [ ] Full suites and lint once. Look at the new screens on a throwaway emulator, light, dark and large text. Open the pull request.
+- [x] Privacy page, `TRACE.md`, roadmap, PRD log.
+- [x] Full suites and lint once. Look at the new screens on a throwaway emulator, light, dark and large text. Open the pull request.
