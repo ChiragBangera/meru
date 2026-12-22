@@ -14,7 +14,7 @@ The scope is the owner's 21 December request, the replies and follow-ups supplie
 - **Finding** distinguishes an existing capability or limitation from a requested change. A device report remains unverified until reproduced.
 - **Open** indicates a decision with alternatives in the named PRD. **Excluded** preserves a direction considered and set aside.
 
-Every requirement and edge case has its own status in its product document. This index locates them and records why they exist. The [roadmap](ROADMAP.md) is the release board. All 59 requirements and 72 edge cases start at Todo, including conditional options in the notes decision. No test run is implied.
+Every requirement and edge case has its own status in its product document. This index locates them and records why they exist. The [roadmap](ROADMAP.md) is the release board. All 59 requirements and 73 edge cases start at Todo, including conditional options in the notes decision. No test run is implied.
 
 ## Six roadmap questions at a glance
 
@@ -26,7 +26,7 @@ Every requirement and edge case has its own status in its product document. This
 | 2 · [When Live asks](PRD-2-one-calendar.md) | Ask on the first eligible new item, remember an explicit default and allow overrides. | Asking for every new item adds a voice turn. A batch still needs a clear rule for applying the answer. |
 | 3 · [Consent evidence](PRD-1-voice-brain.md) | The owner settled the need for repetition. The proposed threshold is two independent failures of the same full-path check in at least three fresh trials. | Requiring a naturally generated attempt as well would extend evaluation. Keep forced attempts, natural attempts and saved changes separate in either case. |
 | 4 · [Who refreshes feeds](PRD-3-calendar-feeds.md) | Google manages the subscription. Meru helps find, add and verify it. | A phone-managed reader needs a separate decision about background networking, storage, cross-device limits and refresh frequency. |
-| 5 · [Who finds time](PRD-4-plan-day-week.md) | Meru computes free slots. Gemini ranks them and explains the suggestion. | Allowing wider model proposals would require additional disclosure and rejection of invalid times. Local validation before saving remains essential. |
+| 5 · [Who finds time](PRD-4-plan-day-week.md) | Decided 22 Dec 2026: Meru works out the free time and makes the plan on the phone. Voice changes it. | Allowing wider model proposals would require additional disclosure and rejection of invalid times. Local validation before saving remains essential. |
 | 6 · [Notes](PRD-5-notes.md) | Keep current local capture. Consider sharing first if transfer becomes important. | A notes library needs search, editing, recovery, history and a design of its own. |
 
 ## Calendar, tasks, habits and reminders
@@ -66,9 +66,9 @@ Every requirement and edge case has its own status in its product document. This
 |---|---|---|---|
 | Live should see enough of the real day and week to plan | Requested. Use complete bounded availability, selected sources and overlap information. No unbounded transfer of a full calendar. | PLN-R01, PLN-R02, PLN-R10 | PLN-E04, PLN-E05, PLN-E14 |
 | Work 09:30–18:30, plan remaining time to 23:30 | Requested example. Preserve work and rest. Illustrate exact free intervals, realistic buffers and a request that cannot fit. | PLN-R01, PLN-R03, PLN-R05 | PLN-E01, PLN-E02, PLN-E03, PLN-E06 |
-| Gemini proposes freely or Meru calculates usable time? | Open Q5. Recommend local availability, Gemini ranking and local revalidation before every change. | PLN-R02, PLN-R03, PLN-R07 | PLN-E02, PLN-E05, PLN-E10 |
+| Gemini proposes freely or Meru calculates usable time? | Decided 22 Dec 2026 (PRD-4 Q1): Meru makes the plan on the phone, voice changes it, and Meru checks again before every change. | PLN-R02, PLN-R03, PLN-R07 | PLN-E02, PLN-E05, PLN-E10 |
 | Help progress toward a goal across a week | Requested. Distinguish planned, completed and remaining effort. Respect eligible habit windows and focus. | PLN-R04, PLN-R11 | PLN-E07, PLN-E08, PLN-E16 |
-| Slot things in and out. Keep focus and adjust when the day changes. | Requested. Revise individual suggestions, preserve pinned choices and show what cannot fit. A calendar conflict triggers review. | PLN-R05, PLN-R06, PLN-R12 | PLN-E06, PLN-E09, PLN-E10, PLN-E13 |
+| Slot things in and out. Keep focus and adjust when the day changes. | Requested. Revise individual suggestions, preserve pinned choices and show what cannot fit. A calendar conflict triggers review. | PLN-R05, PLN-R06, PLN-R12 | PLN-E06, PLN-E09, PLN-E10, PLN-E13, PLN-E17 |
 | A proposed plan should be explainable, reversible and safe. | Proposed safeguards. Require a current decision. Save only the selected subset and recover partial changes. | PLN-R07, PLN-R08, PLN-R09 | PLN-E09, PLN-E11, PLN-E12, PLN-E13 |
 | Possible anonymous Google Busy hold for focus | Proposed in prior reply. Deferred until separately approved. An accepted plan alone cannot publish private work. | PLN-R08 | PLN-E15 |
 | Expanded data shared with Gemini | Requested scope decision. Minimize fields, review Title and Busy permissions, retention and disclosure before release. | PLN-R10, CAL-R06 | PLN-E14, CAL-E08 |
