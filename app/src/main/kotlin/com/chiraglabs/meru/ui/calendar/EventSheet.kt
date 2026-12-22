@@ -4,6 +4,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.provider.CalendarContract
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -139,15 +140,21 @@ private fun MeruReminder(event: CalEvent, read: EventNow?, is24: Boolean) {
 private fun Detail(name: String, lines: List<Pair<String, String>>, first: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     if (!first) HorizontalDivider(color = scheme.outlineVariant)
-    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(horizontal = 14.dp, vertical = 12.dp)) {
-        Text(name, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 20.sp), color = scheme.onSurfaceVariant, modifier = Modifier.width(76.dp))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            lines.forEach { (words, more) ->
-                Text(words, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold))
-                if (more.isNotEmpty()) Text(more, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp), color = scheme.onSurfaceVariant)
-            }
+    val said: @Composable () -> Unit = {
+        Text(name, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 20.sp), color = scheme.onSurfaceVariant)
+    }
+    val values: @Composable () -> Unit = {
+        lines.forEach { (words, more) ->
+            Text(words, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold))
+            if (more.isNotEmpty()) Text(more, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp), color = scheme.onSurfaceVariant)
         }
+    }
+    val row = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(horizontal = 14.dp, vertical = 12.dp)
+    if (largeText()) Column(row) { said(); values() }
+    else Row(row) {
+        Box(Modifier.width(76.dp)) { said() }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) { values() }
     }
 }
 
