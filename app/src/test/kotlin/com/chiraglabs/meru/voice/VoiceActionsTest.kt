@@ -443,4 +443,41 @@ class VoiceActionsTest {
         assertEquals(15, java.time.Instant.ofEpochMilli(session.startedAt).atZone(zone).minute)
         assertTrue(call("add_count", "habit" to "h$water", "amount" to 1, "said" to "water at 23:00", "at" to "23:00").getString("error").contains("later than now"))
     }
+
+    // ── The usual reminder ──
+
+    private fun saved(o: JSONObject) = runBlocking { db.taskDao().getById(o.getString("id").removePrefix("t").toLong())!! }
+
+    @Test
+    fun `a voice task gets the usual reminder unless one is said`() {
+        var usual: Int? = 30
+        voice = VoiceActions(repo, db, now = { clock }, zone = zone, timer = timer, usual = { usual })
+        val tomorrow = today.plusDays(1).toString()
+        fun add(title: String, vararg more: Pair<String, Any>) = saved(call("add_task", "title" to title, "due_date" to tomorrow, "due_time" to "15:00", *more))
+        assertEquals(30, add("A").remindBefore)
+        assertEquals(5, add("B", "remind_before" to 5).remindBefore)
+        assertFalse(add("C", "remind_before" to -1).reminderEnabled)
+        usual = -1
+        val quiet = add("D")
+        assertFalse(quiet.reminderEnabled)
+        // Moving it doesn't give it a reminder it never had.
+        call("update_task", "task" to "t${quiet.id}", "due_time" to "16:00")
+        assertFalse(runBlocking { db.taskDao().getById(quiet.id)!! }.reminderEnabled)
+        usual = null
+        assertEquals(10, add("E").remindBefore)
+    }
+
+    @Test
+    fun `an added task has a card for the screen`() {
+        val card = com.chiraglabs.meru.live.EventCard.of(call("add_task", "title" to "Review slides", "due_date" to today.toString(), "due_time" to "19:00"))!!
+        assertEquals("Review slides, today 7 pm", card.line)
+        assertEquals("Task in Meru · reminder at 6:50 pm", card.subs.single().text)
+        assertTrue(card.undo)
+        assertEquals("Buy milk", com.chiraglabs.meru.live.EventCard.of(call("add_task", "title" to "Buy milk"))!!.line)
+    }
+
+    @Test
+    fun `without a calendar the event actions say so`() {
+        for (name in listOf("find_events", "add_events", "update_event", "answer_event")) assertTrue(call(name).getString("error").contains("no calendar"))
+    }
 }

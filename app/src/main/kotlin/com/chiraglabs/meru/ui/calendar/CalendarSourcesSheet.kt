@@ -53,7 +53,7 @@ import com.chiraglabs.meru.calendar.CalendarRead
 import com.chiraglabs.meru.calendar.CalendarSource
 import com.chiraglabs.meru.calendar.Choice
 import com.chiraglabs.meru.calendar.GoogleCalendar
-import com.chiraglabs.meru.live.LiveCalendar
+import com.chiraglabs.meru.voice.VoiceCalendar
 import com.chiraglabs.meru.ui.components.AppPanel
 import com.chiraglabs.meru.ui.components.MeruSegmented
 import com.chiraglabs.meru.ui.components.MeruSheet
@@ -125,7 +125,7 @@ fun rememberCalendarConnect(google: GoogleCalendar, changed: Boolean = false): (
     }
     return {
         if (google.allowed()) open = true else {
-            LiveCalendar.settle(context)
+            VoiceCalendar.settle(context)
             askedAt = SystemClock.elapsedRealtime()
             ask.launch(Manifest.permission.READ_CALENDAR)
         }

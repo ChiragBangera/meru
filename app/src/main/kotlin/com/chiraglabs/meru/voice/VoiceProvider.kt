@@ -18,8 +18,7 @@ import org.json.JSONObject
 class VoiceProvider : ContentProvider() {
 
     private val actions: VoiceActions by lazy {
-        val app = context!!.applicationContext as MeruApp
-        VoiceActions(app.repository, app.database, timer = AppVoiceTimer(app))
+        voiceActions(context!!.applicationContext as MeruApp)
     }
 
     override fun onCreate(): Boolean = true

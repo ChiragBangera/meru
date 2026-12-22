@@ -151,8 +151,8 @@ class VoiceEvents(
         return JSONObject().put("ok", true)
             .put("events", JSONArray(shown.map { t ->
                 val e = t.event!!
-                JSONObject().put("event", ref(t)).put("title", e.title).put("when", plainWhen(e)).put("calendar", modelName(e.calendar)).apply {
-                    if (e.place.isNotBlank() && !e.busyOnly) put("place", e.place)
+                JSONObject().put("event", ref(t)).put("title", e.title.take(120)).put("when", plainWhen(e)).put("calendar", modelName(e.calendar)).apply {
+                    if (e.place.isNotBlank() && !e.busyOnly) put("place", e.place.take(120))
                     e.repeats?.let { put("repeats", it.lowercase()) }
                     if (e.repeats != null || e.busyOnly || book.look(e)?.hold.let { it != null && it != BookHold.NONE }) put("can_change", false)
                 }
@@ -374,7 +374,7 @@ class VoiceEvents(
         val card = EventCard(Kind.DONE, if (added.size == wanted) "DONE" else "${added.size} OF $wanted ADDED", "$names ${if (added.size == 1) "is" else "are"} in ${cardName(to)}",
             listOf(Line(sub, to.color)) + trouble.take(3).map { Line(it.trimEnd('.') + ".", strong = true) }, undo = true, notice = ADDED)
         return Outcome(JSONObject().put("ok", true).put("say", "Added ${added.size} of $wanted: $names, in ${modelName(to)}.")
-            .put("events", JSONArray(listed.map { JSONObject().put("event", ref(it)).put("title", it.title) }))
+            .put("events", JSONArray(listed.map { JSONObject().put("event", ref(it)).put("title", it.title.take(60)) }))
             .apply { if (trouble.isNotEmpty()) put("problems", JSONArray(trouble)) }.put(EventCard.KEY, card.json()), undo)
     }
 
