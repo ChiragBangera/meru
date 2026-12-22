@@ -89,6 +89,15 @@ class SaidWordsTest {
         assertEquals(listOf(180), said("Add a call at 3, remind me at 2").new.times.minutes())
     }
 
+    /** 22 Dec 2026, on the emulator: "the Thursday one" was read as Thursday at one, so it fitted neither choice. */
+    @Test fun oneIsOnlyATimeWhereATimeGoes() {
+        for (words in listOf("the thursday one", "that tomorrow one", "thursday’s one", "today’s one please")) assertTrue(words, said(words).new.times.isEmpty() && said(words).old.times.isEmpty())
+        for (words in listOf("move it to thursday one", "thursday at one", "the thursday one thirty", "thursday’s one o’clock")) {
+            val r = said(words)
+            assertEquals(words, 1, (r.new.times + r.old.times).size)
+        }
+    }
+
     @Test fun numbersThatAreNotTimes() {
         assertTrue(said("Rename it to four people").new.times.isEmpty())
         assertTrue(said("Add my to do list").new.times.isEmpty())

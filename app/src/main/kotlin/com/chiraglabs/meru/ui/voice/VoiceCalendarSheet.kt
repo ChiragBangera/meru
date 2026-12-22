@@ -86,7 +86,7 @@ fun rememberVoiceCalendar(onAnswer: (Boolean) -> Unit): () -> Unit {
 @Composable
 private fun VoiceCalendarSheet(onTurnOn: () -> Unit, onNotNow: () -> Unit, onDismiss: () -> Unit) {
     MeruSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
             SheetTitle("Let voice use your calendar?", Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp))
             SheetWords("Ask about your events, add new ones and change them by talking.", Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp))
             AppPanel(Modifier.padding(horizontal = 4.dp)) {
@@ -97,7 +97,7 @@ private fun VoiceCalendarSheet(onTurnOn: () -> Unit, onNotNow: () -> Unit, onDis
                 Point(Icons.Outlined.Edit, "What it can change", "The name, time, place and reminder. You can undo it. It can’t delete your events.")
             }
         }
-        PrimaryButton("Turn on", onTurnOn, Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp))
+        PrimaryButton("Turn on", onTurnOn, Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp))
         Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) { QuietButton("Not now", onNotNow) }
     }
 }

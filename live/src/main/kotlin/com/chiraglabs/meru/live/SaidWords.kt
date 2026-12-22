@@ -65,6 +65,8 @@ internal class SaidWords(val text: String, private val today: LocalDate) {
     private fun read(sentence: String, correcting: Boolean): Reading {
         // "Remind me at nine" or "an hour before" is about the reminder, not the event.
         val about = sentence.replace(Regex("""\bremind(er)?\b.*$"""), " ").replace(Regex("""\b\S+( an?)? (minutes?|mins?|hours?) before\b"""), " ")
+            // "Thursday's one" is an event, not one o'clock.
+            .replace(Regex("""'s one\b(?!\s+(oclock|[ap]m|oh|fifteen|twenty|thirty|forty|fifty|\d))"""), " ")
         val words = Regex("""\d{1,2}[:.]\d{2}|\d+(?:st|nd|rd|th)\b|\d+|[\p{L}\p{M}]+""").findAll(about.replace("'s", " ")).map { it.value }.toList()
         val spans = spans(words)
         fun spanAt(i: Int) = spans.firstOrNull { i in it.from until it.until }
@@ -167,6 +169,8 @@ internal class SaidWords(val text: String, private val today: LocalDate) {
         if (next == "am" || next == "pm") return span(at + 1, h, 0)
         val led = before == null || before in LEADS
         val min = minutes(w, at + 1)
+        // "The Thursday one" picks an event; "Thursday one" is a time.
+        if (x == "one" && min == null && before != null && (before == "today" || before == "tomorrow" || weekday(before) != null) && w.getOrNull(at - 2) in OWNS) return null
         if (min != null && h in 1..23 && (led || HOURS[x] != null)) return span(at + 1 + min.second, h, min.first)
         if (next in UNITS || MONTHS.containsKey(next) || MONTHS.containsKey(before)) return null
         // "My 2 to 3 meeting", "from one to two".

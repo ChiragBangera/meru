@@ -139,7 +139,7 @@ class VoiceEventsChangeTest {
     private fun answer(words: String) = rig.change(words, "event" to "e1", "start_time" to "16:00")
 
     @Test fun answersThatPick() {
-        for (words in listOf("the second one", "thursday's", "the personal one", "the one at two")) {
+        for (words in listOf("the second one", "thursday's", "the thursday one", "thursday's one", "no, the thursday one", "the one on thursday", "the personal one", "the one at two")) {
             val fresh = VoiceEventsChangeTest()
             fresh.two(); fresh.answer(words)
             assertEquals(words, listOf(24), fresh.moved())
