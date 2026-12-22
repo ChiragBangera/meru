@@ -2,6 +2,7 @@ package com.chiraglabs.meru.voice
 
 import androidx.room.withTransaction
 import com.chiraglabs.meru.live.BookTask
+import com.chiraglabs.meru.live.DatesDesk
 import com.chiraglabs.meru.live.EventBook
 import com.chiraglabs.meru.live.EventCard
 import com.chiraglabs.meru.live.HabitCreation
@@ -79,12 +80,14 @@ class VoiceActions(
     is24: () -> Boolean = { false },
     /** The first event reference; Meru starts each time somewhere else, so an old one never fits. */
     firstRef: Int = 1,
+    /** Dates to look at before they are added: one for the whole app, so the sheet finds them. */
+    private val desk: DatesDesk = DatesDesk(),
 ) {
     private val lock = Mutex()
     /** The way back for each change; it answers with its own words, or null for the usual ones. */
     private val undo = ArrayDeque<Pair<String, suspend () -> JSONObject?>>()
     private val wording = PhoneWording(now, { zone }, is24)
-    private val events: VoiceEvents? = book?.let { VoiceEvents(it, EventTasks(), wording, now, zone, usual, firstRef) }
+    private val events: VoiceEvents? = book?.let { VoiceEvents(it, EventTasks(), wording, now, zone, usual, firstRef, desk) }
 
     private val liveLog = LiveLog(repo, db, now, zone, ::remember)
 
@@ -96,7 +99,7 @@ class VoiceActions(
         val spoken = current.ifBlank { args.optString("said") }
         // A model may verify today's list between asking about a meal and routing the answer.
         if (name !in setOf(VoiceContract.LOG_DAY, VoiceContract.CHECK_HABIT, VoiceContract.ADD_HABIT,
-                VoiceContract.GET_TODAY, VoiceContract.FIND, VoiceContract.REPORT, VoiceContract.GET_STATS, VoiceContract.FIND_EVENTS)) liveLog.clear()
+                VoiceContract.GET_TODAY, VoiceContract.FIND, VoiceContract.REPORT, VoiceContract.GET_STATS, VoiceContract.FIND_EVENTS, VoiceContract.FOLLOW_CALENDAR)) liveLog.clear()
         val out = runCatching {
             when (name) {
                 VoiceContract.BRIEF -> JSONObject().put("brief", brief())
@@ -131,11 +134,14 @@ class VoiceActions(
                 VoiceContract.ADD_EVENTS -> events?.add(args, heard)?.let(::keep) ?: noCalendar()
                 VoiceContract.UPDATE_EVENT -> events?.change(args, heard)?.let(::keep) ?: noCalendar()
                 VoiceContract.ANSWER_EVENT -> events?.answer(args)?.let(::keep) ?: noCalendar()
+                VoiceContract.FOLLOW_CALENDAR -> events?.follow(args, heard)?.let(::keep) ?: noCalendar()
                 VoiceContract.LOG_DAY -> countedDrink(args, spoken) ?: liveLog.run(args, spoken, hasTranscript = current.isNotBlank())
                 VoiceContract.ADD_NOTE -> addNote(args)
                 else -> err("unknown action $name")
             }
         }.getOrElse { err("Meru couldn't do that: ${(it.message ?: it.javaClass.simpleName).take(200)}") }
+        // The sheet can outlast the session these came from.
+        if (out.optBoolean("dates")) desk.act = { action, a -> call(action, a) }
         // Everything Meru Live gets is re-read on every later turn: a runaway answer is refused, not sent.
         if (out.toString().length > MAX_ANSWER) err("that answer would be too long; ask for less") else out
     }

@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import com.chiraglabs.meru.calendar.CalendarChoices
 import com.chiraglabs.meru.calendar.CalendarEditor
 import com.chiraglabs.meru.calendar.CalendarRead
+import com.chiraglabs.meru.calendar.CalendarSource
 import com.chiraglabs.meru.calendar.Chosen
 import com.chiraglabs.meru.calendar.Sleep
 import com.chiraglabs.meru.ui.theme.Elevation
@@ -70,12 +71,12 @@ fun EventMark(color: Int, size: Dp = 12.dp) {
 
 /** The offer, or what's wrong with the calendars, under the buttons in Day, Week and Month. */
 @Composable
-fun CalendarNotice(read: CalendarRead, chosen: Chosen, stretch: String, editor: CalendarEditor, choices: CalendarChoices, freeTime: Boolean = false, onConnect: () -> Unit, onRetry: () -> Unit) {
+fun CalendarNotice(read: CalendarRead, chosen: Chosen, stretch: String, editor: CalendarEditor, choices: CalendarChoices, freeTime: Boolean = false, news: List<CalendarSource> = emptyList(), onNew: () -> Unit = {}, onConnect: () -> Unit, onRetry: () -> Unit) {
     val context = LocalContext.current
     // Calendars the phone wouldn't turn sync on for, until that's closed or they're on after all.
     var refused by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val startSync = rememberStartSync(editor) { refused = it; onRetry() }
-    val notice = noticeOf(read, chosen, stretch, freeTime, refused) ?: return
+    val notice = noticeOf(read, chosen, stretch, freeTime, refused, news) ?: return
     val these = read.asleep.filter { it.state == Sleep.OFF }.map { it.key }
     fun act(act: NoticeAct) {
         when (act) {
@@ -87,6 +88,8 @@ fun CalendarNotice(read: CalendarRead, chosen: Chosen, stretch: String, editor: 
             NoticeAct.ANDROID -> context.openSyncSettings()
             NoticeAct.GOOGLE -> context.openCalendarAt(System.currentTimeMillis())
             NoticeAct.CLOSE_OFFER -> choices.closeOffer()
+            NoticeAct.SHOW_NEW -> onNew()
+            NoticeAct.CLOSE_NEW -> choices.stopExpecting()
             NoticeAct.CLOSE_REFUSED -> refused = emptyList()
             NoticeAct.CLOSE_WAIT -> { read.asleep.filter { it.state == Sleep.NOTHING }.forEach { choices.arrived(it.key) }; onRetry() }
         }
@@ -103,7 +106,7 @@ private fun Notice(notice: NoticeWords, act: (NoticeAct) -> Unit) {
         Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).fillMaxWidth().elevation(Elevation.E1, shape).clip(shape).background(scheme.surface)
             .padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),
     ) {
-        Box(Modifier.padding(top = 2.dp)) { EventMark(scheme.onSurfaceVariant.toArgb(), 18.dp) }
+        Box(Modifier.padding(top = 2.dp)) { EventMark(notice.color ?: scheme.onSurfaceVariant.toArgb(), 18.dp) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(notice.title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.ExtraBold), modifier = Modifier.semantics { heading() })
@@ -114,7 +117,7 @@ private fun Notice(notice: NoticeWords, act: (NoticeAct) -> Unit) {
             }
         }
         notice.close?.let { what ->
-            IconButton({ act(what) }, Modifier.offset(y = (-10).dp).size(44.dp)) { Icon(Icons.Rounded.Close, if (what == NoticeAct.CLOSE_OFFER) "Not now" else "Close", Modifier.size(18.dp), tint = scheme.onSurfaceVariant) }
+            IconButton({ act(what) }, Modifier.offset(y = (-10).dp).size(44.dp)) { Icon(Icons.Rounded.Close, if (what == NoticeAct.CLOSE_OFFER || what == NoticeAct.CLOSE_NEW) "Not now" else "Close", Modifier.size(18.dp), tint = scheme.onSurfaceVariant) }
         }
     }
 }

@@ -16,6 +16,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.chiraglabs.meru.ui.MeruApp
 
+/** The calendar link of a “subscribe” tap on a site. Not the same one again when Meru comes back from Recents. */
+internal fun feedLinkOf(i: android.content.Intent?): String? = i
+    ?.takeIf { it.action == android.content.Intent.ACTION_VIEW && it.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 }
+    ?.data?.takeIf { it.scheme?.lowercase() in setOf("webcal", "webcals") }?.toString()?.take(4_000)
+
 class MainActivity : ComponentActivity() {
 
     private val permissionLauncher =
@@ -41,6 +46,12 @@ class MainActivity : ComponentActivity() {
     /** Bumped on every incoming intent so consumers can re-run even when the
      *  extras are identical to the previous tap (same-habit reminder again). */
     private var intentEpochState by mutableLongStateOf(0L)
+
+    /** Fills the link in and opens nothing: that's for the person to tap. */
+    private fun takeFeedLink(i: android.content.Intent) {
+        feedLinkOf(i)?.let { (application as MeruApp).follow.tapped(it) }
+        if (i.action == android.content.Intent.ACTION_VIEW) i.data = null
+    }
 
     private fun syncIntentExtras(i: android.content.Intent?) {
         openHabitIdState = i?.getLongExtra(EXTRA_HABIT_ID, -1L) ?: -1L
@@ -124,6 +135,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // Rebuilt on the same intent: that link was asked about already.
+        if (savedInstanceState == null) takeFeedLink(intent)
         syncIntentExtras(intent)
         // Rebuilt after Android closed Meru in the background: the old tap isn't a new one.
         if (savedInstanceState != null) talkState = false
@@ -156,6 +169,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        takeFeedLink(intent)
         syncIntentExtras(intent)
     }
 

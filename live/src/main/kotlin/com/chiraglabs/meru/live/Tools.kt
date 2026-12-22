@@ -40,6 +40,7 @@ class Tools(
     private val lookups = WebActions(web, note, heard, desk.found, evidence)
     private val history = ActionUndo(meru, repeats)
     private val events = EventActions(meru, desk, heard, counts, turn, history)
+    private val follows = FollowActions(meru, desk, lookups, heard, counts, events::asked)
     private val said = counts
 
     fun run(name: String, args: JSONObject): JSONObject =
@@ -190,6 +191,7 @@ class Tools(
         }
         EventActions.ADD -> events.add(args)
         EventActions.CHANGE -> events.change(args)
+        EventActions.FOLLOW -> follows.follow(args)
         "undo" -> history.undo()
         "web_search" -> lookups.search(args)
         "read_page" -> lookups.read(args)

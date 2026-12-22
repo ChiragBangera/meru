@@ -79,4 +79,47 @@ class CalendarChoicesTest {
         choices.save(listOf(Choice("b", "Family", true)))
         assertEquals(mapOf("b" to Waiting(6, true)), CalendarChoices(file).state.value.waiting)
     }
+
+    // ------------------------------------------------------------ waiting for a new calendar
+
+    private val day = 86_400_000L
+
+    @Test fun waitingForANewCalendarIsKept() {
+        val file = folder.root.resolve("wait.json")
+        CalendarChoices(file).expect("Riverside Theatre", setOf("a\n1", "a\n2"), 5_000)
+        assertEquals(Expected(5_000, "Riverside Theatre", setOf("a\n1", "a\n2")), CalendarChoices(file).state.value.expected)
+        CalendarChoices(file).stopExpecting()
+        assertEquals(null, CalendarChoices(file).state.value.expected)
+    }
+
+    @Test fun waitingEndsAfterAWeekOrWhenTheNewOneIsShown() {
+        val c = CalendarChoices(folder.root.resolve("week.json"))
+        c.expect("Tides", setOf("a\n1"), 0)
+        assertEquals("Tides", c.expected(7 * day - 1)?.name)
+        assertEquals(null, c.expected(7 * day))
+        c.save(listOf(Choice("a\n1", "One", false)))
+        assertEquals("another choice doesn't end it", "Tides", c.state.value.expected?.name)
+        c.save(listOf(Choice("a\n1", "One", false), Choice("a\n9", "Tides", false)))
+        assertEquals(null, c.state.value.expected)
+    }
+
+    @Test fun aSecondLinkKeepsWhatWasHereBeforeTheFirst() {
+        val c = CalendarChoices(folder.root.resolve("two.json"))
+        c.expect("Tides", setOf("a\n1"), 0)
+        c.expect("Moon phases", setOf("a\n1", "a\n2"), day)
+        assertEquals(Expected(day, "Moon phases", setOf("a\n1")), c.state.value.expected)
+        c.expect("Later", setOf("a\n1", "a\n2"), 9 * day)
+        assertEquals("the old wait was over", setOf("a\n1", "a\n2"), c.state.value.expected?.before)
+    }
+
+    @Test fun aLinkIsNeverKeptAsAName() {
+        val file = folder.root.resolve("link.json")
+        file.writeText("""{"offerClosed":true,"calendars":[{"key":"a\\n1","name":"https://council.example/feeds/9f8b7c6d5e4f3a2b1c0d.ics","busyOnly":false}]}""")
+        val c = CalendarChoices(file)
+        assertEquals("council.example", c.state.value.calendars.single().name)
+        assertEquals(null, c.state.value.expected)
+        c.expect("webcal://council.example/9f8b7c6d5e4f3a2b1c0d.ics", emptySet(), 0)
+        c.save(listOf(Choice("a\n1", "https://council.example/feeds/9f8b7c6d5e4f3a2b1c0d.ics", false)))
+        assertFalse(file.readText(), "9f8b7c6d" in file.readText())
+    }
 }

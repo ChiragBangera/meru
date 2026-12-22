@@ -353,4 +353,38 @@ class EventRoutingTest {
         say("Put lunch with Sam in my calendar on Thursday at one")
         assertFalse(eventLogLine("add_events", add(event("Lunch with Sam"))).contains("Sam"))
     }
+
+    // ------------------------------------------------------------ dates for a calendar, all seen first
+
+    private fun found(n: Int) = meru.keepList("dates", (1..n).joinToString("\n") { "2027-01-%02d | Lecture %s | 18:00 | Asia/Kolkata".format(it, "ABCDEFGHIJ"[it]) }, fromPage = true).getString("list")
+
+    @Test fun aLongListForTheCalendarIsShownInsteadOfConfirmed() {
+        say("Look up the lectures and add them to my calendar")
+        val r = run("add_events", "from_list" to found(7), "confirmed" to true)
+        assertEquals(EventCard.Act.SEE_DATES, r.card.buttons.single().act)
+        assertTrue(booked.isEmpty())
+        meru.desks.open(); meru.desks.seen()
+        say("Yes, add them")
+        assertTrue(run("add_events", "from_list" to "L1", "confirmed" to true).optBoolean("ok"))
+        assertEquals(7, booked.size)
+        say("Undo that")
+        run("undo")
+        assertTrue(booked.isEmpty())
+    }
+
+    @Test fun aLongListForMeruStillAsksOnce() {
+        say("Look up the lectures and add them")
+        val list = found(7)
+        assertTrue(run("add_events", "from_list" to list).optBoolean("needs_confirmation"))
+        run("add_events", "from_list" to list, "confirmed" to true)
+        assertTrue(booked.isEmpty())
+        assertTrue("Lecture B" in taskTitles)
+    }
+
+    @Test fun anOlderMeruThatCannotShowThemStillAsks() {
+        val old = toolsFor(object : MeruPort by meru { override val actions = meru.actions - EventActions.FOLLOW })
+        say("Look up the lectures and add them to my calendar")
+        assertTrue(old.run("add_events", json("from_list" to found(7))).optBoolean("needs_confirmation"))
+        assertTrue(booked.isEmpty())
+    }
 }

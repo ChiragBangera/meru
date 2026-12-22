@@ -6,6 +6,8 @@ import java.time.ZoneId
 
 /** Where lookups go: the real web (WebSearch) or fixed pages for the evals. */
 interface Web {
+    /** It can find any site, not just look up facts. Without a search key it can't. */
+    val finds: Boolean get() = true
     fun search(query: String, need: String): JSONObject
     fun readPage(url: String, need: String): JSONObject
 }

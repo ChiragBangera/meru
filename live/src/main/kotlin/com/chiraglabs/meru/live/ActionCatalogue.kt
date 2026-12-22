@@ -20,8 +20,9 @@ internal object ActionCatalogue {
         fun strs(desc: String = "") = of("ARRAY", desc).put("items", JSONObject().put("type", "STRING"))
         val habit = str("Habit id")
         val task = str("Task id")
-        val said = str("The user's own words")
-        val off = bool("false to undo or untick it; leave out to mark done (check off = true)")
+        // What goes in it is said once, in the instructions: "pass their own words as said".
+        val said = str()
+        val off = bool("false to undo or untick; leave out to mark done")
         val whenDesc = str("HH:MM, after <moment or habit>, before <moment>, or anytime")
         val remindAt = str("Untimed event: HH:MM on the day, or none, as the user chose")
         val remindBefore = num("Minutes before; 0 = at the time, -1 = none")
@@ -43,17 +44,17 @@ internal object ActionCatalogue {
                 else put(fn("get_stats", "How habits went, as Meru's Effort page shows it.", JSONObject().put("span", str("week, month or year")).put("habit", str("Habit id, for one"))))
             }
             .put(fn("find", "Find habits or tasks by words.", JSONObject().put("query", str()), listOf("query")))
-            .put(fn("check_habit", "Mark a habit done or not done today.", JSONObject().put("habit", habit).put("said", said).put("done", off).put("at", str("HH:MM if they said when")), listOf("habit", "said")))
-            .put(fn("add_count", "Add to a count habit; negative corrects.", JSONObject().put("habit", habit).put("said", said).put("amount", num("How many")).put("at", str("HH:MM if they said when")), listOf("habit", "said", "amount")))
-            .put(fn("log_minutes", "Log minutes done on a time habit.", JSONObject().put("habit", habit).put("said", said).put("minutes", num()).put("at", str("HH:MM if they said when")), listOf("habit", "said", "minutes")))
+            .put(fn("check_habit", "Mark a habit done or not done today.", JSONObject().put("habit", habit).put("said", said).put("done", off).put("at", str("HH:MM if said")), listOf("habit", "said")))
+            .put(fn("add_count", "Add to a count habit; negative corrects.", JSONObject().put("habit", habit).put("said", said).put("amount", num("How many")).put("at", str("HH:MM if said")), listOf("habit", "said", "amount")))
+            .put(fn("log_minutes", "Log minutes done on a time habit.", JSONObject().put("habit", habit).put("said", said).put("minutes", num()).put("at", str("HH:MM if said")), listOf("habit", "said", "minutes")))
             .put(fn("tick", "Tick or untick a habit's step or a task's checklist item.", JSONObject().put("in", str("Habit or task id")).put("item", str("Number or words")).put("said", said).put("done", off), listOf("in", "item", "said")))
             .put(
                 fn(
-                    "add_habit", "Only if find has no match. Checks need no target.",
+                    "add_habit", "Only if find has no match.",
                     JSONObject().put("title", str()).put("kind", str("check, count, minutes or total (running count, no goal)"))
                         .put("target", num("Counts or minutes only")).put("unit", str("What a count counts")).put("how_often", howOften)
                         .put("when", whenDesc).put("remind_at", str("HH:MM or none; defaults to the plan's time or 9:00"))
-                        .put("steps", strs("Optional steps (check habits only)")).put("done_today", num("Already done today"))
+                        .put("steps", strs("Check habits only")).put("done_today", num("Already done today"))
                         .put("not_a_step", bool("Only if the user wants it apart from a step of that name")),
                     listOf("title", "kind"),
                 ),
@@ -62,7 +63,7 @@ internal object ActionCatalogue {
                 fn(
                     "update_habit", "Change a habit's fields, schedule, plan, reminder or steps.",
                     JSONObject().put("habit", habit).put("said", said).put("title", str()).put("target", num())
-                        .put("unit", str()).put("how_often", howOften).put("when", whenDesc)
+                        .put("unit", str()).put("how_often", str("As in add_habit")).put("when", str("As in add_habit"))
                         .put("remind_at", str("HH:MM or none")).put("add_steps", strs())
                         .put("remove_steps", strs("Words or number")),
                     listOf("habit"),
@@ -108,7 +109,7 @@ internal object ActionCatalogue {
                         .put("from_list", str("List id"))
                         .put("pick", str("all, first N, or row numbers"))
                         .put("confirmed", bool("true when the user asked for these"))
-                        .put("without_times_ok", bool("from_list only: true once the user agreed to no start times"))
+                        .put("without_times_ok", bool("from_list only: true once they agreed to no start times"))
                         .put("remind_at", remindAt).put("remind_before", remindBefore)
                         .put(
                             "events", JSONObject().put("type", "ARRAY").put(
@@ -124,7 +125,7 @@ internal object ActionCatalogue {
             )
             .apply {
                 if (has(EventActions.FIND)) {
-                    put(fn(EventActions.FIND, "Look in their Google Calendar, by words or days. Only when they ask about it or want an event changed.",
+                    put(fn(EventActions.FIND, "Look in their Google Calendar, by words or days.",
                         JSONObject().put("words", str("From its name or place")).put("from", str("YYYY-MM-DD")).put("to", str("YYYY-MM-DD"))))
                     put(fn(EventActions.CHANGE, "Change one event: only what they said. Find it first.",
                         JSONObject().put("event", str("From find_events")).put("title", str("New name")).put("date", str("YYYY-MM-DD"))
@@ -132,6 +133,9 @@ internal object ActionCatalogue {
                             .put("remind_before", remindBefore).put("delete", bool("true if they want it gone")),
                         listOf("event")))
                 }
+                if (has(EventActions.FOLLOW)) put(fn(EventActions.FOLLOW, "Find a published calendar to follow. Call with want first, then as it says. Shows a card, adds nothing.",
+                    JSONObject().put("want", str()).put("links", strs("From your search, best first: address | whose site, 2 words | own, if they publish it | what it covers"))
+                        .put("from_list", str("If only dates")).put("by", str("Whose dates")), listOf("want")))
             }
             .apply {
                 // The day log and notes: only when this Meru keeps them (Meru 0.8 on).

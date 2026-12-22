@@ -17,6 +17,41 @@ internal class WebActions(
      */
     private val openable = mutableSetOf<String>()
 
+    /** Every address the searches and pages of this session held, to tell one that was read from one that was made up. */
+    private val read = mutableSetOf<String>()
+    /** They want a calendar to follow, and nothing has been shown yet. [sought]: a search was made for it. */
+    private var seeking = false
+    var sought = false
+        private set
+    val possible get() = web?.finds == true
+    fun seek(on: Boolean) { if (on != seeking) sought = false; seeking = on }
+
+    private fun same(address: String) = address.substringAfter("://").removePrefix("www.").substringBefore('#').trimEnd('/')
+    private fun site(address: String) = same(address).substringBefore('/').lowercase()
+
+    /** One a search returned, or one written on such a page that is on the same site. */
+    fun returned(link: FeedLink): Boolean {
+        val it = same(link.address)
+        return openable.any { o -> same(o) == it } ||
+            it in read && openable.any { o -> link.site == site(o) || link.site.endsWith("." + site(o)) }
+    }
+
+    private fun remember(r: JSONObject) {
+        LINK.findAll(r.optString("answer")).forEach { read += same(it.value.trimEnd('.', ',', ';', ')', ']')) }
+        r.optJSONArray("calendars")?.let { c -> (0 until c.length()).forEach { i -> read += same(c.optString(i)) } }
+    }
+
+    /** For passing on to follow_calendar. Any other time an address is only more to re-read. */
+    private fun addresses(o: JSONObject, r: JSONObject): JSONObject {
+        if (!seeking) return o
+        sought = true
+        val sites = r.optJSONArray("sources") ?: JSONArray()
+        val calendars = r.optJSONArray("calendars") ?: JSONArray()
+        if (sites.length() > 0) o.put("sites", JSONArray((0 until sites.length()).mapNotNull { sites.optJSONObject(it) }.take(5).map { JSONObject().put("title", it.optString("title")).put("url", it.optString("url")) }))
+        if (calendars.length() > 0) o.put("calendars", calendars)
+        return o.put("next", "call follow_calendar again with links, or from_list if there are only dates")
+    }
+
     private fun canOpen(url: String): Boolean {
         val u = url.substringBefore('#').trimEnd('/')
         return u in openable || heard().any { it.contains(u, ignoreCase = true) }
@@ -40,7 +75,11 @@ internal class WebActions(
         val r = w.search(q, need)
         r.optJSONArray("sources")?.let { src -> (0 until src.length()).mapNotNull { src.optJSONObject(it)?.optString("url") }
             .forEach { openable += it.substringBefore('#').trimEnd('/') } }
-        return if (r.has("error")) r else small(secondLook(w, need, r, found.keepList(need, r.optString("answer"))))
+        remember(r)
+        if (r.has("error")) { sought = sought || seeking; return r }
+        val urls = r.optJSONArray("sources").let { s -> (0 until (s?.length() ?: 0)).mapNotNull { s!!.optJSONObject(it)?.optString("url") } }
+        val kept = found.keepList(need, r.optString("answer"), site = urls.map(::site).distinct().singleOrNull().orEmpty(), sought = seeking)
+        return addresses(small(secondLook(w, need, r, kept)), r)
     }
 
     fun read(args: JSONObject): JSONObject {
@@ -53,7 +92,8 @@ internal class WebActions(
         note("→ reading: $url")
         val r = w.readPage(url, args.optString("need").ifBlank { "the main facts" })
         found.pageRead()
-        return if (r.has("error")) r else small(found.keepList(args.optString("need"), r.optString("answer"), fromPage = true).put("via", url))
+        remember(r)
+        return if (r.has("error")) r else addresses(small(found.keepList(args.optString("need"), r.optString("answer"), fromPage = true, site = site(url), sought = seeking).put("via", url)), r)
     }
 
     /**
@@ -73,7 +113,9 @@ internal class WebActions(
             val page = w.readPage(url, need)
             if (page.has("error")) continue
             found.pageRead()
-            val better = found.keepList(need, page.optString("answer"), fromPage = true)
+            remember(page)
+            page.optJSONArray("calendars")?.takeIf { it.length() > 0 }?.let { search.put("calendars", it) }
+            val better = found.keepList(need, page.optString("answer"), fromPage = true, site = site(url), sought = seeking)
             val untimed = { o: JSONObject -> if (o.has("list")) o.optInt("without_time") else Int.MAX_VALUE }
             val dated = better.has("list") && (!first.has("list") || untimed(better) < untimed(first))
             val answered = !better.has("list") && !first.has("list") && !better.optString("answer").let { it.contains("MISSING") || it.startsWith("NOT FOUND") }
@@ -94,6 +136,7 @@ internal class WebActions(
     private fun host(url: String) = url.substringAfter("://").substringBefore("/")
 
     private companion object {
+        val LINK = Regex("""(?:https?|webcals?)://[^\s|<>"]+""", RegexOption.IGNORE_CASE)
         val ASKS_WEB = Regex("""\b(search|web|online|internet|google(?! calendar)|look (it|them|that|this) up|look up(?! (what|my|the calendar|in my)))\b""")
     }
 }

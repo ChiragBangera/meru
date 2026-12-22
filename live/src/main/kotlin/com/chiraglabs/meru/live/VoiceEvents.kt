@@ -35,6 +35,8 @@ class VoiceEvents(
     private val usual: suspend () -> Int?,
     /** The first reference's number. Meru starts somewhere else each time, so one from before a restart means nothing. */
     first: Int = 1,
+    /** Dates to look at before they're added. Meru's sheet and voice share one. */
+    val desk: DatesDesk = DatesDesk(),
 ) {
     private val today: LocalDate get() = Instant.ofEpochMilli(now()).atZone(zone).toLocalDate()
 
@@ -56,7 +58,7 @@ class VoiceEvents(
 
     // ---------------------------------------------------------------- the open question
 
-    private class Question(val at: Long, val asked: JSONObject, val answer: (SaidWords) -> (suspend () -> Outcome)?) { var misses = 0 }
+    private class Question(val at: Long, val asked: JSONObject, val lasts: Long, val answer: (SaidWords) -> (suspend () -> Outcome)?) { var misses = 0 }
     private var question: Question? = null
     /** What the last card's choices and buttons do. A new card replaces them. */
     private var taps: Map<String, suspend () -> Outcome> = emptyMap()
@@ -65,10 +67,11 @@ class VoiceEvents(
     /** Something else was saved: the question isn't what they're talking about any more. */
     fun close() { question = null }
 
-    private fun open(): Question? = question?.takeIf { now() - it.at < OPEN_MS }.also { if (it == null) question = null }
+    private fun open(): Question? = question?.takeIf { now() - it.at < it.lasts }.also { if (it == null) question = null }
 
     /** A tap on the card. It is its own request, so the words said before it are never read for it. */
     suspend fun answer(a: JSONObject): Outcome {
+        if (desk.now.value != null) when (a.optString("id")) { DatesDesk.ADD -> return addDates(); DatesDesk.SEE -> return notSeen(SaidWords("", today)) }
         val act = taps[a.optString("id")] ?: return Outcome(fail("that question is closed", card(Kind.FAIL, "NOT CHANGED", "That question has closed. Say it again")))
         question = null
         taps = emptyMap()
@@ -83,7 +86,7 @@ class VoiceEvents(
         val said = SaidWords(heard.last(), today)
         if (said.blank) return null
         if (said.refuses) {
-            question = null; taps = emptyMap()
+            question = null; taps = emptyMap(); desk.putAway()
             return Outcome(JSONObject().put("ok", true).put("changed", false).put("say", "Okay. Nothing changed."))
         }
         q.answer(said)?.let { act -> question = null; taps = emptyMap(); return act() }
@@ -93,18 +96,18 @@ class VoiceEvents(
         return Outcome(fail("they didn't pick one, so nothing changed. Say so and stop."))
     }
 
-    private fun ask(say: String, card: EventCard, answer: (SaidWords) -> (suspend () -> Outcome)?): Outcome {
+    private fun ask(say: String, card: EventCard, lasts: Long = OPEN_MS, answer: (SaidWords) -> (suspend () -> Outcome)?): Outcome {
         val asked = JSONObject().put("needs_answer", true).put("say", say).put(EventCard.KEY, card.json())
-        question = Question(now(), asked, answer)
+        question = Question(now(), asked, lasts, answer)
         return Outcome(asked)
     }
 
     // ---------------------------------------------------------------- may voice look at all
 
     /** Why not, or null when it may. [held] is carried on with once they turn it on. */
-    private fun shut(heard: List<String>, held: (suspend () -> Outcome)?, toTasks: (suspend () -> Outcome)?): Outcome? {
+    private fun shut(heard: List<String>, held: (suspend () -> Outcome)?, toTasks: (suspend () -> Outcome)?, wanted: Boolean = false): Outcome? {
         val state = book.state()
-        val google = GOOGLE.containsMatchIn(heard.joinToString(" ").lowercase())
+        val google = wanted || GOOGLE.containsMatchIn(heard.joinToString(" ").lowercase())
         return when (state) {
             BookState.READY -> null
             BookState.OFF, BookState.ASK_AGAIN -> {
@@ -211,16 +214,21 @@ class VoiceEvents(
         val listed = a.optBoolean("listed")
         if (!listed && EVERY.containsMatchIn(heard.last().lowercase()) || (0 until rows.length()).any { rows.getJSONObject(it).optString("repeat").let { r -> r.isNotBlank() && r != "yearly" } })
             return Outcome(JSONObject().put("error", "voice can't add an event that repeats to Google Calendar. Say so, and offer a repeating task in Meru (add_task with repeat)."))
+        if (rows.length() >= EventPreparation.REVIEW || a.optBoolean("review") && rows.length() > 0) return review(a, rows, heard, open = true)
         val asked = (0 until rows.length()).map { i -> draft(rows.getJSONObject(i), a, said, listed, rows.length() == 1) ?: return Outcome(problem!!) }
         if (asked.isEmpty()) return Outcome(JSONObject().put("error", "no events given"))
         val places = book.places()
-        if (places.isEmpty()) return Outcome(fail("none of the calendars shown in Meru can take events", EventCard(Kind.FAIL, "NOT CHANGED", "None of your shown calendars can be added to", buttons = listOf(Button("Choose calendars", Act.CHOOSE_CALENDARS, main = true)))))
+        if (places.isEmpty()) return Outcome(nowhere())
         val another = said.any { it.another }
         // "In my family calendar" is for this one only; the usual one stays.
-        val named = places.filter { p -> heard.any { h -> Regex("""\b${Regex.escape(p.name.lowercase())} calendar\b""").containsMatchIn(h.lowercase()) } }.singleOrNull()
-        val to = named ?: book.picked() ?: return whichCalendar(places) { write(asked, it, another) }
+        val to = named(places, heard) ?: book.picked() ?: return whichCalendar(places) { write(asked, it, another) }
         return write(asked, to, another)
     }
+
+    private fun named(places: List<BookPlace>, heard: List<String>) =
+        places.filter { p -> heard.any { h -> Regex("""\b${Regex.escape(p.name.lowercase())} calendar\b""").containsMatchIn(h.lowercase()) } }.singleOrNull()
+
+    private fun nowhere() = fail("none of the calendars shown in Meru can take events", EventCard(Kind.FAIL, "NOT CHANGED", "None of your shown calendars can be added to", buttons = listOf(Button("Choose calendars", Act.CHOOSE_CALENDARS, main = true))))
 
     /** "Keep it in Meru": the same things as tasks. */
     private suspend fun asTasks(a: JSONObject, heard: List<String>): Outcome {
@@ -417,10 +425,13 @@ class VoiceEvents(
 
     /** Takes back what is still as it was saved. What someone has changed since stays, and is named. */
     private fun undoAdds(left: MutableList<Added>, to: BookPlace, reminders: List<suspend () -> JSONObject>): suspend () -> JSONObject {
-        val all = left.size
-        val names = names(left.map { it.draft.title })
         val rest = reminders.toMutableList()
+        // The ones that go in at a second try are in [left] by then.
+        var first: List<Added>? = null
         return {
+            val before = first ?: left.toList().also { first = it }
+            val all = before.size
+            val names = names(before.map { it.draft.title })
             taps = emptyMap(); question = null
             val kept = mutableListOf<BookDraft>()
             var gone = 0
@@ -445,6 +456,164 @@ class VoiceEvents(
 
     private fun silent() = JSONObject().put("error", "the phone's calendar didn't answer, so nothing was undone. They can try undo again.").put("again", true)
         .put(EventCard.KEY, EventCard(Kind.FAIL, "NOT CHANGED", "Your phone’s calendar didn’t answer. Try Undo again", undo = true).json())
+
+    // ---------------------------------------------------------------- following
+
+    /** What was asked about before, so the same calendar is pointed out once. */
+    private val pointedOut = mutableSetOf<String>()
+
+    /**
+     * Something to follow, found or not. Nothing is opened or added here: every answer is a card, and what it
+     * leads to starts with a tap. `links` and `events` are held against the search on voice's own side.
+     */
+    suspend fun follow(a: JSONObject, heard: List<String>): Outcome {
+        // Something new said while a question is open is a new request, not a wrong answer.
+        open()?.let { q -> SaidWords(heard.lastOrNull().orEmpty(), today).let { if (!it.refuses && q.answer(it) == null) question = null } }
+        answered(heard)?.let { return it }
+        val want = a.optString("want").trim()
+        val state = book.state()
+        if (state == BookState.READY || state == BookState.NO_CALENDARS) {
+            val shown = book.shown().let { all -> val own = book.places().map { it.key }; all.filter { it.key !in own } }
+            val here = VoiceFollow.match(want, shown)
+            val it = here ?: VoiceFollow.match(want, book.hidden())
+            if (it != null && pointedOut.add(it.key)) return Outcome(shownToThem(VoiceFollow.have(it, here != null),
+                if (here != null) "They already follow ${modelName(it)}, and Meru shows it. Say so. Nothing to add." else "They may already have it: what Meru found is on their screen. Say only that, and that you can look for another."))
+        }
+        val offers = VoiceFollow.offers(a.optJSONArray("links"))
+        val rows = a.optJSONArray("events") ?: JSONArray()
+        return when {
+            offers.size > 1 -> {
+                taps = emptyMap()
+                fun one(o: Offer) = Outcome(offered(o))
+                val first = heard.lastOrNull()
+                val card = VoiceFollow.which(offers) { o -> tap { one(o) } }
+                ask("Shown to them; nothing is added. Ask which one: ${offers.joinToString("; ") { if (it.by.isEmpty()) "a site" else VoiceFollow.title(it) }}. Then call follow_calendar with want alone.", card) { said ->
+                    if (said.text == first) null else VoiceFollow.choice(said, offers)?.let { { one(it) } }
+                }
+            }
+            offers.size == 1 -> Outcome(offered(offers.single()))
+            rows.length() > 0 -> {
+                shut(heard, held = { follow(a, heard) }, toTasks = null, wanted = true)?.let { return it }
+                review(a, rows, heard, open = false)
+            }
+            a.optBoolean("no_key") -> Outcome(shownToThem(VoiceFollow.noKey(), "There's no search key, so nothing could be looked up. Say that, and that they can paste a link or add a key: both are on their screen."))
+            a.optBoolean("searched") -> Outcome(shownToThem(VoiceFollow.nothing(), "Nothing to follow was found. Say so, and that they can paste a link if they have one."))
+            else -> Outcome(JSONObject().put("ok", true).put("changed", false).put("next", "web_search for a calendar of it to subscribe to, best from whoever publishes it. Then call follow_calendar again with links, or with from_list if you only find dates."))
+        }
+    }
+
+    private fun shownToThem(card: EventCard, say: String) = JSONObject().put("ok", true).put("changed", false).put("say", say).put(EventCard.KEY, card.json())
+
+    private fun offered(o: Offer) = VoiceFollow.offer(o).let { card ->
+        shownToThem(card, "Shown to them; nothing is added. Say you found one${if (o.by.isEmpty()) "" else " from ${o.by}"}, and to tap ${card.buttons.single().label}. Never read out an address.")
+    }
+
+    // ---------------------------------------------------------------- dates, once
+
+    /** All of them on the screen first. [open]: the list comes up by itself; else the card asks whether to see it. */
+    private suspend fun review(a: JSONObject, rows: JSONArray, heard: List<String>, open: Boolean): Outcome {
+        val drafts = (0 until rows.length()).map { rows.getJSONObject(it) }.mapNotNull { e -> draft(e, JSONObject().put("remind_before", NO_REMINDER), emptyList(), listed = true, single = false)?.let { it.draft to e } }
+        if (drafts.isEmpty()) return Outcome(JSONObject().put("error", "all of these dates have passed or can't be read. Say so."))
+        val places = book.places()
+        if (places.isEmpty()) return Outcome(nowhere())
+        val to = named(places, heard) ?: book.picked() ?: places.first()
+        val lead = if (a.has("remind_before")) a.optInt("remind_before").coerceIn(NO_REMINDER, 28 * 24 * 60) else usual() ?: SUGGESTED
+        fun here(all: List<BookDraft>, p: BookPlace) = all.map { twin(it, p) != null }
+        val there = here(drafts.map { it.first }, to)
+        desk.put(Dates(a.optString("site"), places, to, lead, drafts.mapIndexed { i, (d, e) -> DateRow(d, dateLine(d, e), there[i]) }, open), ::here)
+        taps = emptyMap()
+        val first = heard.lastOrNull()
+        val n = drafts.size
+        val card = if (open) EventCard(Kind.ASK, "YOUR TURN", if (n == 1) "Look at the date first" else "Look at the $n dates first", listOf(Line("Nothing is saved so far.")), buttons = listOf(Button("See the dates", Act.SEE_DATES, main = true)))
+            else VoiceFollow.dates(n, VoiceFollow.plain(a.optString("by")))
+        val say = if (open) "The $n dates are on their screen in Meru; nothing is saved. Ask them to look, then tap Add or say yes. On a yes call add_events with nothing else."
+            else "There's no calendar to follow, only $n dates. Say that adding them once means they won't change by themselves, and ask if they want to see them."
+        return ask(say, card, REVIEW_MS) { said ->
+            val words = said.text.lowercase()
+            when {
+                said.text == first || desk.now.value == null -> null
+                desk.now.value?.seen == true && (said.agrees || ADDS.containsMatchIn(words)) -> { { addDates() } }
+                said.agrees || ADDS.containsMatchIn(words) || SHOWS.containsMatchIn(words) -> { { notSeen(said) } }
+                else -> null
+            }
+        }.also { it.json.put("dates", true) }
+    }
+
+    /** A yes before the list was on the screen brings it up, and the question stays open. */
+    private fun notSeen(said: SaidWords): Outcome {
+        val n = desk.now.value?.rows?.size ?: 0
+        desk.open()
+        val card = EventCard(Kind.ASK, "YOUR TURN", if (n == 1) "Look at the date first" else "Look at the $n dates first", listOf(Line("Nothing is saved so far.")), buttons = listOf(Button("See the dates", Act.SEE_DATES, main = true)))
+        return ask("They haven't seen the dates yet, so nothing is saved. They are on the screen in Meru now: ask them to look, then tap Add or say yes.", card, REVIEW_MS) { next ->
+            val words = next.text.lowercase()
+            if (next.text == said.text && desk.now.value?.seen != true || desk.now.value == null) null
+            else if (next.agrees || ADDS.containsMatchIn(words)) { { if (desk.now.value?.seen == true) addDates() else notSeen(next) } } else null
+        }.also { it.json.put("dates", true) }
+    }
+
+    private fun dateLine(d: BookDraft, e: JSONObject): String {
+        val day = words.day(day(d), true)
+        if (!d.allDay) return "$day, " + if (e.optString("end_time").isBlank()) words.clock(d.begin) else words.range(d.begin, d.end)
+        val last = Instant.ofEpochMilli(d.end - 1).atZone(ZoneOffset.UTC).toLocalDate()
+        return if (last > day(d)) dayRange(day(d), last) else day + if (e.optString("repeat") == "yearly") " · all day" else " · no time given"
+    }
+
+    /** One still to add. [again]: they ticked it though it was there. [look]: the phone gave no clear answer the last time. */
+    private class Due(val draft: BookDraft, val again: Boolean, val look: (() -> Booked)? = null)
+
+    /** What is ticked now, and nothing else. The list is gone after it, so it is done once. */
+    private fun addDates(): Outcome {
+        val d = desk.now.value ?: return Outcome(fail("that list is closed"))
+        question = null; taps = emptyMap()
+        val due = d.rows.filter { it.ticked }.map { Due(it.draft.copy(lead = if (it.draft.allDay) NO_REMINDER else ringable(d.lead, it.draft.begin, now())), it.already) }
+        desk.putAway()
+        if (due.isEmpty()) return Outcome(JSONObject().put("ok", true).put("changed", false).put("say", "None were ticked, so nothing was added."))
+        if (book.state() != BookState.READY) return Outcome(fail("calendar access is off, so nothing was added", noAccess()))
+        val left = mutableListOf<Added>()
+        return addDates(due, d.place, due.size, left, mutableListOf(), d.lead).let { if (it.optBoolean("ok")) Outcome(it, undoAdds(left, d.place, emptyList())) else Outcome(it) }
+    }
+
+    /** [added] and [there] grow with each try, so one Undo takes back all that Meru put in. */
+    private fun addDates(due: List<Due>, to: BookPlace, all: Int, added: MutableList<Added>, there: MutableList<BookDraft>, lead: Int): JSONObject {
+        val refused = mutableListOf<Due>()
+        for (x in due) {
+            val d = x.draft
+            val before = x.look?.invoke()
+            if ((before == null || before is Booked.Refused) && !x.again && twin(d, to) != null) { there += d; continue }
+            // No clear answer: one more look, and then it counts as not in. The next try looks for it first.
+            when (val r = (if (before == null || before is Booked.Refused) book.add(to, d) else before).let { if (it is Booked.Unsure) it.look() else it }) {
+                is Booked.Done -> added += Added(d, r.undo, null)
+                is Booked.NoReminder -> added += Added(d, r.undo, r.again)
+                is Booked.Unsure -> refused += Due(d, again = false, look = r.look)
+                else -> refused += Due(d, x.again)
+            }
+        }
+        val n = added.size + there.size
+        taps = emptyMap()
+        fun retry(label: String) = Button(label, Act.ANSWER, tap { addDates(refused, to, all, added, there, lead).let { r ->
+            // The first answer's Undo covers these too; with nothing in before, this one is the first.
+            if (n > 0 || !r.optBoolean("ok")) Outcome(r.apply { if (optBoolean("ok")) put("changed", false) }) else Outcome(r, undoAdds(added, to, emptyList()))
+        } }, main = true)
+        if (n == 0) return if (book.state() != BookState.READY) fail("calendar access is off, so nothing was added", noAccess())
+            else fail("nothing was added: the phone's calendar didn't take them", EventCard(Kind.FAIL, "NOT CHANGED", "Your phone’s calendar didn’t take them, so nothing was added", buttons = listOf(retry("Try again"))))
+        val mine = added.map { it.draft } + there
+        val days = mine.map(::day)
+        val last = mine.maxOf { Instant.ofEpochMilli(maxOf(it.begin, it.end - 1)).atZone(if (it.allDay) ZoneOffset.UTC else zone).toLocalDate() }
+        val reminder = if (added.none { !it.draft.allDay }) null else when { lead < 0 -> "no reminders"; lead == 0 -> "reminders at the start"; else -> "${lengthWords(lead)} before" }
+        val span = plainDay(days.min()).let { a -> if (last > days.min()) "$a to ${plainDay(last)}" else a }
+        val quiet = added.count { it.again != null }
+        val k = refused.size
+        val card = EventCard(Kind.DONE, if (k == 0) "DONE" else "$n OF $all ADDED", "${if (n == 1) "1 date is" else "$n dates are"} in ${cardName(to)}",
+            if (k > 0) listOf(Line("Your phone’s calendar didn’t take the other $k.", strong = true), Line("Trying again won’t add any twice."))
+            else listOfNotNull(Line(listOfNotNull(span, reminder).joinToString(" · "), to.color), if (quiet > 0) Line("$quiet without a reminder: your phone’s calendar didn’t take it.", strong = true) else null, Line("They won’t change by themselves.")),
+            buttons = if (k > 0) listOf(retry("Add the other $k")) else emptyList(), undo = added.isNotEmpty(), notice = ADDED)
+        focus = null
+        return JSONObject().put("ok", true).put("changed", added.isNotEmpty()).put("say", "${if (k == 0) "Added" else "Added $n of"} ${if (all == 1) "1 date" else "$all dates"} to ${modelName(to)}. They won't change by themselves." + if (k > 0) " The phone's calendar didn't take the other $k; they can tap to try those again." else "")
+            .apply { if (k > 0) put("problems", JSONArray().put("$k weren't added")) }.put(EventCard.KEY, card.json())
+    }
+
+    /** "4 January". */
+    private fun plainDay(d: LocalDate) = words.day(d, true).let { if (' ' in it) it.substringAfter(' ') else it.lowercase() }
 
     // ---------------------------------------------------------------- changing
 
@@ -798,6 +967,9 @@ class VoiceEvents(
         private const val NEAR = 14L
         private const val DAY = 86_400_000L
         private const val OPEN_MS = 120_000L
+        /** Reading through a list takes longer than answering a question. */
+        private const val REVIEW_MS = 900_000L
+        private val SHOWS = Regex("""\b(show|see|look|open)\b""")
         internal val GOOGLE = Regex("""\bgoogle\b""")
         private val KEEP = Regex("""\b(keep|meru|task|tasks|leave it there)\b""")
         private val ADDS = Regex("""\b(add|put|create|schedule|book)\b""")

@@ -7,9 +7,9 @@ that does everything described here is in this repository.
 ## Meru
 
 Your habits, tasks, notes and settings stay on your phone. There are no accounts, no
-analytics, no ads and no servers of ours. Meru itself sends nothing anywhere; the only part
-that goes online is voice (below, called Meru Live in its separate app), and only during a
-session you start. Backups go to
+analytics, no ads and no servers of ours. Meru goes online in two cases only: voice (below, called
+Meru Live in its separate app), during a session you start, and a calendar link you ask it to
+look inside (see "Following a calendar"). Backups go to
 a file or folder you choose. Android's own device backup may copy app data to your Google
 account if you have that turned on in Android settings.
 
@@ -25,6 +25,19 @@ Google then syncs it as usual. It turns on a calendar's sync on this phone only 
 Turn on sync. None of this lets voice see your events; that is a separate
 switch.
 Stop at any time in Settings → Google Calendar.
+
+**Following a calendar:** when you give Meru a calendar's link and tap See what's in it, Meru opens
+that link once, straight from your phone. The site sees your phone's internet address, as with any
+page you open, and that Meru is asking. It gets nothing else: no cookies, no name and no key. Meru tries a secure
+connection first. It uses a plain one only when the link itself allows that and doesn't look private.
+What it reads stays in memory and is forgotten when you close it. The link is never saved, logged,
+backed up or given to voice, and Meru reads your clipboard only when you tap Paste. A site's
+"subscribe" button can open Meru with its link filled in; nothing is opened until you tap.
+Add it in Google opens Google's own page in your browser with the link, and Google follows it from
+there. To tell you when the new calendar arrives, Meru remembers on this phone which calendars were here
+before and the name or site of the one you're adding. It looks for it for a week. That is not in a backup.
+To say whether you already have a calendar, it also looks at the ones on your phone you don't show
+in Meru. That check stays on your phone.
 
 Meru Live, built in or as the separate app, reads your day and makes the changes you ask
 for. The separate app gets in only because Android checks its signing certificate; no
@@ -44,7 +57,9 @@ nothing: there are no accounts, no analytics, no ads and no servers of ours.
   places and calendar names of the events Meru finds for that request. Nothing from your
   calendar is sent before you ask;
 - the results of what Meru Live does for you (for example "2 glasses of water logged");
-- when you ask it to look something up, short excerpts of the pages it reads.
+- when you ask it to look something up, short excerpts of the pages it reads. When you ask for a
+  calendar to follow, that includes public calendar links on those pages, never ones that look private.
+  A calendar link you type or paste to voice yourself stays on your phone.
 
 Google handles this data under its own terms for the Gemini API, which you accept when
 you create your key: <https://ai.google.dev/gemini-api/terms>.

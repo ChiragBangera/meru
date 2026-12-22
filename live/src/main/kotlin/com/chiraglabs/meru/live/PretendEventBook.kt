@@ -15,6 +15,8 @@ class PretendEventBook(private val zone: ZoneId, private val onChange: () -> Uni
     val calendars = mutableListOf(BookPlace("sam@example.com\nwork", "Work", "sam@example.com", 0xFF3366CC.toInt()))
     /** Seen in Meru, but nothing can be put in them. */
     val seeOnly = mutableSetOf<String>()
+    /** On the phone, and not shown in Meru. */
+    val hiddenOnes = mutableListOf<BookPlace>()
     var picked: BookPlace? = calendars.first()
     val rows = mutableListOf<Row>()
     /** Names of calendars that can't be read. */
@@ -49,6 +51,7 @@ class PretendEventBook(private val zone: ZoneId, private val onChange: () -> Uni
 
     override fun state() = state
     override fun shown() = calendars.toList()
+    override fun hidden() = hiddenOnes.toList()
     override fun places() = calendars.filter { it.key !in seeOnly }
     override fun picked() = picked?.takeIf { it in places() }
     override fun pick(place: BookPlace) { picked = place }

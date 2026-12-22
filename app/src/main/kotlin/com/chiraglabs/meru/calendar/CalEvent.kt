@@ -20,6 +20,8 @@ data class CalendarSource(
     val syncOn: Boolean,
     /** The owner shares only when they're busy, so there are no titles to show. */
     val sharedAsBusy: Boolean = false,
+    /** Google has only its link for a name, so [name] is the link's site. */
+    val nameless: Boolean = false,
 ) {
     /** The calendar's own address. */
     val owner get() = key.substringAfter('\n')

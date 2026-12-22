@@ -66,6 +66,11 @@ class GoogleEventBook(
         return google.choices.state.value.calendars.mapNotNull { c -> here.firstOrNull { it.key == c.key }?.let(::place) }
     }
 
+    override fun hidden(): List<BookPlace> {
+        val shown = google.choices.state.value.calendars.map { it.key }.toSet()
+        return google.sources().filter { it.key !in shown && (!it.canEdit || it.followed) }.map(::place)
+    }
+
     override fun places() = editor.places().map(::place)
     override fun picked() = editor.target()?.let(::place)
     override fun pick(place: BookPlace) = google.choices.aim(place.key)

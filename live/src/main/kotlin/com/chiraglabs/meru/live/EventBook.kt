@@ -68,6 +68,8 @@ interface EventBook {
     fun state(): BookState
     /** The calendars shown in Meru, in their order. */
     fun shown(): List<BookPlace>
+    /** Calendars on the phone that Meru isn't showing and nothing can be added to, like ones they follow already. */
+    fun hidden(): List<BookPlace>
     /** The ones a new event can go into, and the one picked for them. */
     fun places(): List<BookPlace>
     fun picked(): BookPlace?

@@ -9,14 +9,16 @@ import java.time.LocalTime
 /** One dated result. No time means the source didn't give one; endDate when it spans several days. */
 data class Row(val date: LocalDate, val title: String, val time: LocalTime?, val zone: String, val endDate: LocalDate? = null)
 /** looked: a page was read after this list came back, so missing start times were looked for once. */
-data class FoundList(val id: String, val what: String, val rows: List<Row>, val looked: Boolean = false)
+data class FoundList(val id: String, val what: String, val rows: List<Row>, val looked: Boolean = false,
+    /** The one site they came from; empty when it was several. [sought]: found while looking for a calendar to follow. */
+    val site: String = "", val sought: Boolean = false)
 
 internal class FoundLists(private val now: () -> LocalDateTime, private val lock: Any) {
     val lists = linkedMapOf<String, FoundList>()
     private var nextList = 1
 
     /** Search and page results the extractor wrote as "date | title | time | zone" lines. */
-    fun keepList(what: String, answer: String, fromPage: Boolean = false): JSONObject {
+    fun keepList(what: String, answer: String, fromPage: Boolean = false, site: String = "", sought: Boolean = false): JSONObject {
         val today = now().toLocalDate()
         val rows = mutableListOf<Row>()
         var past = 0
@@ -39,7 +41,7 @@ internal class FoundLists(private val now: () -> LocalDateTime, private val lock
             if (past > 0) out.put("warning", "every dated result was in the past (today is $today): search again for upcoming ones, with the month and year in the query")
             return out
         }
-        val list = synchronized(lock) { FoundList("L${nextList++}", what, rows, looked = fromPage).also { lists[it.id] = it } }
+        val list = synchronized(lock) { FoundList("L${nextList++}", what, rows, fromPage, site, sought).also { lists[it.id] = it } }
         val noTime = rows.count { it.time == null }
         return out.put("list", list.id).put("rows", rows.size)
             .put("first", JSONArray(rows.take(3).map { line(it) }))
@@ -62,6 +64,8 @@ internal class FoundLists(private val now: () -> LocalDateTime, private val lock
 
     /** A page was read: lists that came back before it have had their one look for missing times. */
     fun pageRead() = synchronized(lock) { lists.replaceAll { _, l -> l.copy(looked = true) } }
+
+    fun sought(id: String) = synchronized(lock) { lists[id]?.let { lists[id] = it.copy(sought = true) } }
 
     fun pickRows(rows: List<Row>, pick: String): List<Row>? {
         val p = pick.trim().lowercase()

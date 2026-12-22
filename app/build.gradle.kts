@@ -182,12 +182,15 @@ dependencies {
     implementation(libs.profileinstaller)
     // Meru Live, the voice companion: off until the user sets it up with their own key.
     implementation(project(":live"))
+    // Already in the app through :live. Here it opens a calendar link the person wants to look into.
+    implementation(libs.okhttp)
     "baselineProfile"(project(":baselineprofile"))
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.json)
     testImplementation(libs.room.testing)
     testImplementation(libs.robolectric)
+    testImplementation(libs.mockwebserver)
     testImplementation(libs.androidx.test.core)
     debugImplementation(libs.compose.ui.tooling)
 }

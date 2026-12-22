@@ -46,11 +46,15 @@ internal class EventPreparation(
     fun currentDate(): LocalDate = now().toLocalDate()
 
     /** What to save, or the [reply] that has to come first. */
-    class Ready(val events: List<Event>, val problems: List<String> = emptyList(), val listed: Boolean = false, val reply: JSONObject? = null)
+    class Ready(val events: List<Event>, val problems: List<String> = emptyList(), val listed: Boolean = false, val reply: JSONObject? = null, val site: String = "")
+
+    /** Every row, as events. */
+    fun events(rows: List<Row>): List<Event> = rows.map { toEvent(it, yearly = false, note = "", mutableListOf(), null) }
 
     /** Direct day-only requests keep the time open. Untimed rows from a search
-     * require the existing source check and an explicit reminder choice. [already] were added before. */
-    fun ready(a: JSONObject, already: List<Event>): Ready {
+     * require the existing source check and an explicit reminder choice. [already] were added before.
+     * [shown]: Meru shows a list of [REVIEW] or more, or one [sought] for a calendar, before saving it: nothing is left to ask here. */
+    fun ready(a: JSONObject, already: List<Event>, shown: Boolean = false, sought: Boolean = false): Ready {
         fun err(msg: String) = Ready(emptyList(), reply = JSONObject().put("error", msg))
         val today = now().toLocalDate()
         val problems = mutableListOf<String>()
@@ -66,11 +70,12 @@ internal class EventPreparation(
             val rows = found.pickRows(list.rows, a.optString("pick").ifBlank { "all" }) ?: return err("pick must be 'all', 'first N', 'next N' or numbers like '1,3,5'")
             // Start times are looked for once before anything is added without them.
             val untimed = rows.count { r -> r.time == null }
-            if (untimed > 0 && !list.looked) {
+            val review = shown && (sought || rows.size >= REVIEW)
+            if (untimed > 0 && !list.looked && !(shown && sought)) {
                 return err("$untimed of these have no start time. Before adding them, read_page the one source most likely to have the times.")
             }
             // Still no time after looking: the user decides, and picks the reminder.
-            if (untimed > 0 && (!a.optBoolean("without_times_ok") || remindWords.isEmpty())) {
+            if (untimed > 0 && !review && (!a.optBoolean("without_times_ok") || remindWords.isEmpty())) {
                 return Ready(emptyList(), reply = JSONObject().put("needs_answer", true).put(
                     "say",
                     (if (!a.optBoolean("without_times_ok")) "$untimed of ${rows.size} have no start time even after looking: they must agree to adding them without one. " else "") +
@@ -115,13 +120,13 @@ internal class EventPreparation(
         if (keep.isEmpty()) return err("nothing added").also { it.reply!!.put("problems", JSONArray(problems)) }
         val noTime = keep.count { e -> e.time == null && !e.allDay }
         val first = keep.minWith(compareBy({ it.date }, { it.time ?: LocalTime.MIN }))
-        if (keep.size >= 6 && !a.optBoolean("confirmed")) {
+        if (keep.size >= REVIEW && !shown && !a.optBoolean("confirmed")) {
             return Ready(emptyList(), reply = JSONObject().put("needs_confirmation", true)
                 .put("say", "${keep.size} events, from ${human(first.date, first.time)} (${first.title}) to ${keep.maxOf { e -> e.date }}" +
                     (if (noTime > 0) "; $noTime without a start time yet" else "") + ". If the user already asked to add them, call again now with confirmed=true without asking; otherwise ask once.")
                 .apply { if (problems.isNotEmpty()) put("problems", JSONArray(problems)) })
         }
-        return Ready(keep, problems, listed = listId.isNotEmpty())
+        return Ready(keep, problems, listed = listId.isNotEmpty(), site = lists[listId]?.site.orEmpty())
     }
 
     /** "Added 3 events. First: …" for a list saved as tasks. */
@@ -165,6 +170,11 @@ internal class EventPreparation(
     fun whenOf(e: Event): String = human(e.date, e.time) + (e.endDate?.let { " to " + human(it, null) } ?: "") + (if (e.allDay) ", all day" else "") +
         (e.remindAt?.let { ", reminder ${it.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))} on the day" } ?: "") +
         (e.remindBefore?.let { m -> if (m == 0) ", reminder at the time" else ", reminder ${if (m % 60 == 0) "${m / 60} h" else "$m min"} before" } ?: "")
+
+    companion object {
+        /** From this many on, they are looked at before they are saved. */
+        const val REVIEW = 6
+    }
 
     fun human(d: LocalDate?, t: LocalTime?): String {
         if (d == null && t == null) return "no date"

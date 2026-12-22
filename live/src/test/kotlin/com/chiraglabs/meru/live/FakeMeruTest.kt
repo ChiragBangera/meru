@@ -85,15 +85,15 @@ class FakeMeruTest {
         // Las Vegas has no start time: the app wants one look at a page first.
         assertTrue(add("from_list" to "L1").getString("error").contains("read_page"))
         meru.pageRead()
-        // Still no time: the user is asked, nothing is added by default.
-        assertTrue(add("from_list" to "L1", "confirmed" to true).optBoolean("needs_answer"))
+        // Still no time, and more than a few: they are looked at first, and nothing is added by default.
+        assertTrue(add("from_list" to "L1", "confirmed" to true, "without_times_ok" to true).optBoolean("needs_answer"))
         assertTrue(meru.snapshot().events.isEmpty())
-        val preview = add("from_list" to "L1", "without_times_ok" to true, "remind_at" to "none")
-        assertTrue(preview.optBoolean("needs_confirmation"))
-        assertTrue(meru.snapshot().events.isEmpty())
+        val shown = meru.desks.now.value!!
+        assertEquals(8, shown.count)
+        assertTrue(shown.rows.last().line, shown.rows.last().line.endsWith("no time given"))
 
-        val s = say(add("from_list" to "L1", "confirmed" to true, "without_times_ok" to true, "remind_at" to "none"))
-        assertTrue(s, s.contains("8 events"))
+        val s = say(tools.answer(DatesDesk.ADD))
+        assertTrue(s, s.contains("8 dates"))
         val bahrain = meru.snapshot().events.first { it.title == "Bahrain Grand Prix" }
         assertEquals(LocalDateTime.of(2027, 3, 14, 20, 30), bahrain.date.atTime(bahrain.time))
         assertEquals("no start time is a day", null, meru.snapshot().events.single { it.title.startsWith("Las Vegas") }.time)

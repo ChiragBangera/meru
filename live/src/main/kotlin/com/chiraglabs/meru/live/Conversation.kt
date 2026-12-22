@@ -124,6 +124,22 @@ internal class Conversation {
         receiptVisible = true
     }
 
+    /** The calendar on the card was hidden, and Meru shows it now. */
+    fun shownNow() {
+        card = card?.let { c -> c.copy(subs = c.subs.take(1).map { it.copy(text = "Meru shows it now.") }, buttons = emptyList()) }
+    }
+
+    /** What was typed holds a calendar link: it isn't sent, or kept here. True when that was so. */
+    fun keepsBack(text: String): Boolean {
+        if (!FeedLink.mentioned(text)) return false
+        error = null
+        doneLine = null
+        receiptVisible = false
+        card = VoiceFollow.keptBack(text)
+        lastCard = null
+        return true
+    }
+
     /** "Okay, thanks", or the same thing again, asks for nothing new: what was done is still what there is to show. */
     fun stands(still: Boolean) {
         doneLine = if (still) lastDone else null

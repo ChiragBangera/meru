@@ -157,6 +157,7 @@ fun CalendarScreen(
     var hidden by rememberSaveable { mutableStateOf(emptySet<Layer>()) }
     val chosen by google.choices.state.collectAsStateWithLifecycle()
     var retry by remember { mutableStateOf(0) }
+    val news = rememberNews(google, chosen)
     val connect = rememberCalendarConnect(google)
     // The whole month around the days shown, with the weeks that stick out of it.
     val shownMonth = CalendarModel.localDate(if (view == CalView.MONTH) monthOf else selected).withDayOfMonth(1)
@@ -441,6 +442,7 @@ fun CalendarScreen(
                         },
                         editor = editor, choices = google.choices,
                         freeTime = view == CalView.DAY,
+                        news = news, onNew = { app.follow.meet() },
                         onConnect = connect,
                         onRetry = { retry++ },
                     )

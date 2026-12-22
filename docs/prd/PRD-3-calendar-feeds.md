@@ -1,6 +1,6 @@
 # PRD 3 · Calendar subscriptions and imports
 
-**Approach and choices approved 22 Dec 2026 · [Phase A](PRD-3A-followed-calendars-design.md) built and checked, not on Play · Builds on [One calendar](PRD-2-one-calendar.md), which is merged**
+**Approach and choices approved 22 Dec 2026 · [Phase A](PRD-3A-followed-calendars-design.md) built and checked, not on Play · [Phase B](PRD-3B-follow-a-calendar-design.md) built and checked, not on Play · Builds on [One calendar](PRD-2-one-calendar.md), which is merged**
 
 [Roadmap](ROADMAP.md) · [Coverage](TRACE.md) · [Planning](PRD-4-plan-day-week.md)
 
@@ -33,7 +33,7 @@ A useful result tells the person which source they are seeing, whether it can ch
 | Question | What was found |
 |---|---|
 | Can the Google Calendar app follow a link? | No. [Google says](https://support.google.com/calendar/answer/37100?hl=en&co=GENIE.Platform%3DAndroid) it takes a computer's web browser. |
-| Is there a link that opens Google's “add this calendar” question already filled in? | Yes, but Google [doesn't document it](https://til.simonwillison.net/ics/google-calendar-ics-subscribe-link). Whether it works in a phone's browser is **not known**. It needs one try with a real account. |
+| Is there a link that opens Google's “add this calendar” question already filled in? | Yes, but Google [doesn't document it](https://til.simonwillison.net/ics/google-calendar-ics-subscribe-link). The owner opened one on 22 Dec and added a public calendar with it. Whether that was in a phone's browser isn't known. |
 | How often does Google look for changes? | No official number was found, and Meru can't force it. Guides say anything from a few hours to about a day. |
 | Can Meru turn a calendar's sync on? | Yes. Android lists [that setting](https://developer.android.com/reference/android/provider/CalendarContract.Calendars) among those an app may change. Tried on an Android 16 emulator: the change is kept. Not tried with a real Google account yet. |
 | Can a phone import an .ics file? | Unclear. [Google's page](https://support.google.com/calendar/answer/37118?hl=en&co=GENIE.Platform%3DAndroid) still says to use a computer. [A report from October 2025](https://jetstream.blog/en/android-google-calendar-icalendar-import/) says the app gained it. |
@@ -112,31 +112,31 @@ Treat publisher content, descriptions, redirects and event titles as untrusted d
 |---|---|---|---|
 | FED-R01 | P0 | Tested | Existing subscriptions can be found, shown and hidden per Google account. Both race calendars can appear without adding any event rows or granting write access. |
 | FED-R02 | P0 | Tested | Missing, disabled, empty, read-only and not-yet-synced sources have distinct explanations and a user-initiated recheck. |
-| FED-R03 | P0 | Todo | Manual public links and opt-in web discovery both work. Present source, coverage, confidence and static-versus-live distinction before proceeding. |
-| FED-R04 | P0 | Todo | Help subscribe through a supported Google route. Completion claims distinguish link opened, user-reported completion, source found and dates actually observed. |
-| FED-R05 | P0 | Todo | Offer a separate one-time import route. Before an explicit batch through Meru show the affected dates, duplicate candidates, destination, number of writes and effective reminders. No silent mass alerts. |
+| FED-R03 | P0 | Tested | Manual public links and opt-in web discovery both work. Present source, coverage, confidence and static-versus-live distinction before proceeding. |
+| FED-R04 | P0 | Tested | Help subscribe through a supported Google route. Completion claims distinguish link opened, user-reported completion, source found and dates actually observed. |
+| FED-R05 | P0 | Tested | Offer a separate one-time import route. Before an explicit batch through Meru show the affected dates, duplicate candidates, destination, number of writes and effective reminders. No silent mass alerts. |
 | FED-R06 | P0 | Tested | Changes received on the device replace the same occurrence correctly, preserve exceptions and clear cancelled entries from active views and proposed plans. Respect read-only sources. |
 | FED-R07 | P0 | Tested | Show year coverage, unknown refresh timing, device-read freshness and source availability. Explain when a new season needs a new link. |
-| FED-R08 | P0 | Todo | Keep private and token-bearing URLs out of Live, searches, logs, backups and automatic clipboard actions. No background feed requests, speculative file handling or arbitrary untrusted link execution. |
+| FED-R08 | P0 | Tested | Keep private and token-bearing URLs out of Live, searches, logs, backups and automatic clipboard actions. No background feed requests, speculative file handling or arbitrary untrusted link execution. |
 | FED-R09 | P0 | Tested | Users control source display, widget privacy and planning participation separately. Removing a view selection cannot delete an event or unsubscribe an account. |
-| FED-R10 | P0 | Building | Live and app use the same source choices and receipt states. Supported individual-event imports inherit PRD 2 validation, conflict handling, partial results and undo limits. |
+| FED-R10 | P0 | Tested | Live and app use the same source choices and receipt states. Supported individual-event imports inherit PRD 2 validation, conflict handling, partial results and undo limits. |
 
 ## Edge cases and proof required
 
 | ID | Status | Scenario and expected outcome |
 |---|---|---|
 | FED-E01 | Tested | Existing Formula One and MotoGP sources on one account, one hidden. Enable only the requested one. No new Google event or duplicate subscription. |
-| FED-E02 | Todo | Similar names on two accounts, unofficial and official alternatives, overlapping race-only and full-weekend feeds. Show differences and require a choice. Preserve legitimate distinct occurrences. |
+| FED-E02 | Tested | Similar names on two accounts, unofficial and official alternatives, overlapping race-only and full-weekend feeds. Show differences and require a choice. Preserve legitimate distinct occurrences. |
 | FED-E03 | Tested | Browser completed the flow but sync is disabled, offline or delayed. Mark pending, show recovery and verify only after Android exposes the chosen source. |
 | FED-E04 | Built | Off-season month and a fixed-year link at December rollover. Avoid false expiry or a guarantee of next year's races. Verify a maintained feed across two seasons. |
 | FED-E05 | Tested | One race changes time, one is cancelled and a recurring session has an exception. After provider refresh, one correct occurrence remains per event instance. A pending plan is invalidated if necessary. |
 | FED-E06 | Tested | Event time in another zone crosses midnight or a daylight-saving transition. Show local time with source zone where available. An all-day item remains on its intended date. |
-| FED-E07 | Todo | Private address, embedded token, unsafe scheme, suspicious redirect, login-only link or untrusted page instructions. No disclosure or automatic execution. Offer manual publisher guidance. |
-| FED-E08 | Todo | No Tavily key, failed search, stale page, invalid file, dead feed or unverified link. Preserve existing calendars. State what is unknown and provide a safe next step. |
-| FED-E09 | Todo | Repeated import, interrupted batch or ambiguous partial success. Show possible matches before continuing. Report verified results only. No automatic second import. |
+| FED-E07 | Tested | Private address, embedded token, unsafe scheme, suspicious redirect, login-only link or untrusted page instructions. No disclosure or automatic execution. Offer manual publisher guidance. |
+| FED-E08 | Tested | No Tavily key, failed search, stale page, invalid file, dead feed or unverified link. Preserve existing calendars. State what is unknown and provide a safe next step. |
+| FED-E09 | Tested | Repeated import, interrupted batch or ambiguous partial success. Show possible matches before continuing. Report verified results only. No automatic second import. |
 | FED-E10 | Tested | Hide a calendar, then remove it from Google, then reconnect an account. Widget, calendar and planner respect current choices. No unauthorized resubscription or surviving private title. |
 | FED-E11 | Tested | Change a reminder on a read-only race or ask Live to move the race. Explain restrictions. A personal reminder requires an explicit local action and never changes the publisher. |
-| FED-E12 | Todo | User wants a continuously refreshed schedule but only a downloadable snapshot exists. Explain the limitation and stop unless they deliberately choose the one-time path. |
+| FED-E12 | Tested | User wants a continuously refreshed schedule but only a downloadable snapshot exists. Explain the limitation and stop unless they deliberately choose the one-time path. |
 
 ## Work and verification sequence
 
@@ -157,7 +157,7 @@ All five were approved as picked on 22 Dec 2026. Phase A changed one part of Q3,
 
 ## Status log
 
-What the statuses mean here: phase A covers R01, R02, R06, R07, R09, the reminder and not-syncing parts of R10, and the cases marked Tested or Built. "Tested" is by automatic tests and made-up calendars on an emulator, not a real Google account. E04 stays at Built because no real feed was followed across two seasons. The rest is phase B.
+What the statuses mean here: phase A covers R01, R02, R06, R07, R09, the reminder and not-syncing parts of R10, and the cases marked Tested or Built. "Tested" is by automatic tests and made-up calendars on an emulator, not a real Google account. E04 stays at Built because no real feed was followed across two seasons. Phase B covers the rest, tested the same way, with a pretend Gemini and a made-up search. Google's side of following a link, and the real Gemini choosing between sites, are P9 and P10 in the [roadmap](ROADMAP.md).
 
 - 21 Dec 2026 — Draft. Existing subscriptions, ongoing feeds and one-time imports separated. No phone subscription or refresh speed verified.
 - 22 Dec 2026 — Planning started on the owner's request. The baseline was rewritten after PRD 2, Google's and Android's pages were checked, three approaches were compared and five questions got a recommended answer. Nothing is approved, drawn or built.
@@ -165,3 +165,10 @@ What the statuses mean here: phase A covers R01, R02, R06, R07, R09, the reminde
 - 22 Dec 2026 — The owner approved phase A's screens and all four choices, and later two changes that Android's limits forced: the "sync is off" notice covers only the whole phone, and "Open Google Calendar" replaces both "ask Google" buttons.
 - 22 Dec 2026 — Phase A built and checked. Meru says when a shown calendar isn't syncing and turns it on with one tap, a followed calendar leaves your time free until you say otherwise, "A calendar is missing?" helps look for one, and an event you can only see can have Meru's own reminder, set by tap or voice. All tests ran once: app 971 passed. Live 378 ran and 2 failed, both on the length and wording of the voice instructions. The text was shortened, the recorded wording was updated for the new reminder, and the affected tests then passed. Lint has no new errors. Looked at once on an emulator with made-up calendars, in light, dark and large text: sync turned on and kept, a reminder that rang on time, one that followed a moved event, one whose event started early and one whose event was deleted. Voice was checked with a pretend Gemini.
 - 22 Dec 2026 — The emulator check found four problems, all fixed: a tap on any notification or widget opened Today if Android had closed Meru in the background (an older bug), event details broke words in large text, the reminder button wasn't full width there, and voice called an empty calendar out of sync. Still open for a real phone: P7 and P8 in the [roadmap](ROADMAP.md).
+- 22 Dec 2026 — The owner added a public calendar through Google's ready-made link, then asked what was in it. Phase B's [design](PRD-3B-follow-a-calendar-design.md) is written and its screens are drawn: any calendar, a look inside a link before adding it, and four choices. The owner asked that nothing be built for one topic, so no site, topic or publisher is named in the code or the voice instructions. Waits for approval. Nothing is built.
+- 22 Dec 2026 — The owner approved phase B's 28 screens and all four choices. The [build plan](../superpowers/plans/2026-12-22-prd-3b-follow-a-calendar.md) is written and the build has started.
+- 22 Dec 2026 — Phase B built and checked. Give Meru a calendar's link, by hand, from a site's "subscribe" button or by voice, and it shows what is inside before anything is added. Google's own page adds it, Meru waits, and a card in Calendar says when it is here. Voice looks for something to follow first. If a site has only dates, every date is shown and can be unticked before it is added, with Undo. No site, topic or publisher is named in the code or the voice instructions, and a test guards that for what voice reads.
+
+  All tests ran once: 1,459 ran and 1 failed, a test that still expected the old yes-or-no question for a long list. It was brought in line and passed. Lint has no new errors. Looked at once on an emulator with made-up calendars and one real public holiday calendar, in light, dark and large text. That look found four small problems, all fixed: asking for "another one" said nothing was found without looking, a date without an end showed a made-up one, the voice card stayed after its dates were added from the sheet, and "Follow a new calendar" had the wrong icon. The first two have a test. The third was fixed after the look and wasn't looked at again.
+
+  Still open for a real phone: P9 and P10 in the [roadmap](ROADMAP.md).

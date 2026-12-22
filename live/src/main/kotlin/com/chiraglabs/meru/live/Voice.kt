@@ -72,9 +72,13 @@ class Voice private constructor(context: Context) {
     /** A scripted session on a pretend day, to look at: no key, no connection, no mic, nothing saved. */
     fun preview() = call.preview()
     fun undo() = call.undo()
-    fun choose(choice: EventCard.Choice) = call.answer(choice.id)
+    fun choose(choice: EventCard.Choice) { call.answer(choice.id) }
+    /** Add on the dates sheet. Null: no session is on, and the card it left goes, as it asks about these. False: it's busy just now. */
+    fun addDates(): Boolean? = if (call.active) call.answer(DatesDesk.ADD) else { clear(); null }
+    /** "Show it" was tapped, and Meru shows that calendar now. */
+    fun shownNow() = call.chat.shownNow()
     /** "Turn on" was answered with yes in Meru's sheet: do what was asked before it. */
-    fun carryOn(button: EventCard.Button) = call.answer(button.value)
+    fun carryOn(button: EventCard.Button) { call.answer(button.value) }
     /** A button's tap. True when it was for the voice session; the rest open something ([openFor]) or a sheet of Meru's. */
     fun press(button: EventCard.Button): Boolean {
         when (button.act) {

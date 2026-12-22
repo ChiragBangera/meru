@@ -345,4 +345,43 @@ class GoogleCalendarTest {
         phone.calendars.clear(); phone.calendar(1, "Football"); waiting("Football")
         assertEquals(null, google.coverage(google.sources().single()))
     }
+
+    // ------------------------------------------------------------ a new calendar
+
+    @Test fun onlyWhatWasNotHereBeforeIsNew() {
+        phone.calendar(1, "Work"); phone.calendar(2, "Moon phases")
+        assertEquals(emptyList<String>(), google.news(0).map { it.name })
+        choices.expect("Tides", google.sources().map { it.key }.toSet(), 0)
+        assertTrue(google.news(1).isEmpty())
+        phone.calendar(3, "Tides"); phone.calendar(4, "Holidays")
+        assertEquals(listOf("Tides", "Holidays"), google.news(1).map { it.name })
+        assertTrue("a week later nobody is waiting", google.news(8 * 86_400_000L).isEmpty())
+        choose("Tides")
+        assertTrue(google.news(1).isEmpty())
+    }
+
+    @Test fun aCalendarNamedByItsLinkShowsItsSite() {
+        phone.calendar(1, "https://council.example/feeds/9f8b7c6d5e4f3a2b1c0d.ics"); phone.calendar(2, "Work")
+        val (council, work) = google.sources()
+        assertEquals("council.example", council.name)
+        assertTrue(council.nameless); assertFalse(work.nameless)
+    }
+
+    private fun soon(title: String, at: String, allDay: Boolean = false) =
+        FeedEvent(title, millis(at, if (allDay) java.time.ZoneOffset.UTC else zone), millis(at, if (allDay) java.time.ZoneOffset.UTC else zone) + 3_600_000, allDay)
+
+    @Test fun oneYouAlreadyHaveIsRecognised() {
+        phone.calendar(1, "Work"); phone.calendar(2, "Moon phases"); phone.calendar(3, "Kept to myself")
+        val next = listOf(soon("Full moon", "2027-01-22T04:00"), soon("New moon", "2027-02-06T07:00"), soon("Holiday", "2027-02-15T00:00", allDay = true))
+        assertEquals(null, google.having(next))
+        phone.event(10, 2, "Full  Moon", next[0].begin, next[0].end); phone.event(11, 2, "New moon", next[1].begin, next[1].end)
+        assertEquals("two of three isn't it", null, google.having(next))
+        phone.event(12, 1, "Holiday", next[2].begin, next[2].end + 82_800_000, allDay = true)
+        assertEquals("not when they're in different calendars", null, google.having(next))
+        phone.event(13, 2, "Holiday", next[2].begin, next[2].end + 82_800_000, allDay = true)
+        assertEquals("Moon phases", google.having(next)?.name)
+        choose("Moon phases", busyOnly = true)
+        assertEquals("only Busy: its names aren't read, also not for this", null, google.having(next))
+        assertEquals(null, google.having(emptyList()))
+    }
 }

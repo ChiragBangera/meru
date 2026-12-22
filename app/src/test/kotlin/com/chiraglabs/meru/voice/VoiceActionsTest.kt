@@ -478,6 +478,6 @@ class VoiceActionsTest {
 
     @Test
     fun `without a calendar the event actions say so`() {
-        for (name in listOf("find_events", "add_events", "update_event", "answer_event")) assertTrue(call(name).getString("error").contains("no calendar"))
+        for (name in listOf("find_events", "add_events", "update_event", "answer_event", "follow_calendar")) assertTrue(call(name).getString("error").contains("no calendar"))
     }
 }

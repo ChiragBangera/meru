@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
+import com.chiraglabs.meru.ui.calendar.openInBrowser
 import com.chiraglabs.meru.ui.components.LocalSnackbarHost
 import com.chiraglabs.meru.ui.components.MeruSnackbarHost
 import com.chiraglabs.meru.ui.components.showNote
@@ -792,13 +793,22 @@ fun MeruApp(
                 turnOn?.let { if (on) voice.carryOn(it) }
                 turnOn = null
             }
+            com.chiraglabs.meru.ui.calendar.FollowHost(app, com.chiraglabs.meru.ui.components.rememberIs24Hour(), onVoice = { if (!voice.on) startVoice() })
+            val showCalendar = com.chiraglabs.meru.ui.calendar.rememberShowCalendar(app) { voice.shownNow() }
             com.chiraglabs.meru.ui.voice.VoiceCard(voice, micAt) { button ->
                 when (button.act) {
                     com.chiraglabs.meru.live.EventCard.Act.TURN_ON -> { turnOn = button; letVoice() }
                     com.chiraglabs.meru.live.EventCard.Act.CHOOSE_CALENDARS -> chooseCalendars()
+                    com.chiraglabs.meru.live.EventCard.Act.OPEN_SITE -> app.follow.site(button.value) { url -> context.openInBrowser(url) }
+                    com.chiraglabs.meru.live.EventCard.Act.LOOK_INSIDE -> { app.follow.tapped(button.value); app.follow.look() }
+                    com.chiraglabs.meru.live.EventCard.Act.PASTE_LINK -> app.follow.open()
+                    com.chiraglabs.meru.live.EventCard.Act.ADD_KEY -> navController.navigate("settings/voice") { launchSingleTop = true }
+                    com.chiraglabs.meru.live.EventCard.Act.SHOW_CALENDAR -> showCalendar(button.value)
+                    com.chiraglabs.meru.live.EventCard.Act.SEE_DATES -> app.datesDesk.open()
                     else -> Unit
                 }
             }
+            com.chiraglabs.meru.ui.calendar.DatesHost(app, com.chiraglabs.meru.ui.components.rememberIs24Hour())
             }
             }
     }

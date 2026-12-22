@@ -17,6 +17,7 @@ import com.chiraglabs.meru.data.AppDatabase
 import com.chiraglabs.meru.data.Repository
 import com.chiraglabs.meru.data.TaskEntity
 import com.chiraglabs.meru.live.BookState
+import com.chiraglabs.meru.live.DatesDesk
 import com.chiraglabs.meru.live.EventCard
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -48,6 +49,7 @@ class GoogleEventBookTest {
     private lateinit var db: AppDatabase
     private lateinit var google: GoogleCalendar
     private lateinit var voice: VoiceActions
+    private val desk = DatesDesk()
     private val kept by lazy { EventReminders(folder.root.resolve("event_reminders.json")) }
     private var mayRing = true
     private var switch = BookState.READY
@@ -64,7 +66,7 @@ class GoogleEventBookTest {
         google.choices.aim(google.sources().first { it.name == "Work" }.key)
         db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
         val editor = CalendarEditor(app, google, zone)
-        voice = VoiceActions(Repository(db), db, now = { now }, zone = zone, book = GoogleEventBook(google, editor, kept, { mayRing }, { zone }) { switch })
+        voice = VoiceActions(Repository(db), db, now = { now }, zone = zone, book = GoogleEventBook(google, editor, kept, { mayRing }, { zone }) { switch }, desk = desk)
     }
 
     @After fun tearDown() = db.close()
@@ -111,6 +113,31 @@ class GoogleEventBookTest {
         assertTrue("on its way", call("find_events", "", "from" to "2026-12-22").has("not_syncing"))
         google.choices.await(football.key, had = false, now = System.currentTimeMillis() - 600_000)
         assertFalse("sync is on, there's just nothing in it", call("find_events", "", "from" to "2026-12-22").has("not_syncing"))
+    }
+
+    /** "Hidden" can be added to, so it's their own: voice says nothing about it. */
+    @Test fun aFollowedCalendarThatIsNotShownIsPointedOut() {
+        phone.calendar(4, "Riverside Theatre", owner = "abc@import.calendar.google.com", access = CalendarContract.Calendars.CAL_ACCESS_READ)
+        val r = call("follow_calendar", "follow the riverside theatre season", "want" to "riverside theatre")
+        assertEquals("You already follow Riverside Theatre", r.card.line)
+        assertEquals(google.sources().single { it.name == "Riverside Theatre" }.key, r.card.buttons.single().value)
+        assertTrue(call("follow_calendar", "follow my hidden calendar", "want" to "hidden").has("next"))
+        assertEquals(0, phone.writes)
+    }
+
+    @Test fun datesAreAddedFromTheSheetWithoutAVoiceSession() {
+        val rows = (1..6).map { row("Class $it", "18:00", "2027-01-0$it") }.toTypedArray()
+        val r = add("add these to my calendar", *rows, listed = true)
+        assertEquals("nothing is saved before it was looked at", 0, live().size)
+        assertTrue(r.getBoolean("dates"))
+        desk.tick(1); desk.lead(60)
+        val added = runBlocking { desk.act!!("answer_event", JSONObject().put("id", DatesDesk.ADD)) }
+        assertEquals("5 dates are in Work", added.card.line)
+        assertEquals(5, live().size)
+        assertFalse(live().any { it[Events.TITLE] == "Class 2" })
+        assertEquals(setOf(60), phone.reminders.values.map { it[CalendarContract.Reminders.MINUTES] }.toSet())
+        runBlocking { desk.act!!("undo", JSONObject()) }
+        assertEquals(0, live().size)
     }
 
     @Test fun someoneMovesItBeforeTheSave() {

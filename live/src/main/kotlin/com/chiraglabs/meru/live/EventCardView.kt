@@ -93,7 +93,7 @@ fun EventCardActions(card: EventCard, onChoose: (EventCard.Choice) -> Unit, onPr
                         .clickable(role = Role.Button) { onPress(b) }.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
                 ) {
-                    if (b.main && b.act == EventCard.Act.OPEN_EVENT) Icon(LiveIcons.OpenOutside, null, Modifier.size(16.dp), tint = ink)
+                    if (b.main && (b.act == EventCard.Act.OPEN_EVENT || b.act == EventCard.Act.OPEN_SITE)) Icon(LiveIcons.OpenOutside, null, Modifier.size(16.dp), tint = ink)
                     Text(b.label, style = LocalTextStyle.current.copy(fontSize = 13.5.sp, lineHeight = 17.5.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center), color = ink)
                 }
             }
