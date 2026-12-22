@@ -25,6 +25,11 @@ import kotlin.math.ceil
 /** The timer that's on, paused or not. [left] is null when it has no end. */
 data class Running(val habitId: Long, val title: String, val left: Int?)
 
+/** A stretch they said they're busy, or want to keep free. */
+data class Busy(val day: LocalDate, val from: Int, val to: Int) {
+    val key get() = "busy:$from:$to"
+}
+
 /** One day as it stands. [sure] is false when something that takes up time may be missing: then there is no free time to speak of. */
 data class Facts(val day: DayRoom, val things: List<Thing>, val sure: Boolean) {
     /** How many things Meru would plan have no time that day. */
@@ -52,6 +57,7 @@ object PlanThings {
         planning: Planning,
         running: Running? = null,
         zone: ZoneId = ZoneId.systemDefault(),
+        busy: List<Busy> = emptyList(),
     ): Facts {
         val today = now.toLocalDate()
         val minute = if (date == today) now.hour * 60 + now.minute else -1
@@ -67,6 +73,7 @@ object PlanThings {
             val to = if (e.lastDate(zone) > date || e.end >= millis(date.plusDays(1), zone)) DAY else clock(e.end, zone)
             if (to > from) taken += Taken(e.key, e.title, from, to, What.EVENT)
         }
+        busy.filter { it.day == date && it.to > it.from }.forEach { taken += Taken(it.key, "Busy", it.from, minOf(it.to, DAY), What.EVENT) }
         if (running != null && date == today) {
             taken += Taken("h:${running.habitId}", running.title, minute, minOf(minute + maxOf(running.left ?: QUARTER, 1), DAY), What.TIMER)
         }
@@ -89,7 +96,7 @@ object PlanThings {
             val thing = Thing("t:${t.id}", t.title, What.TASK, t.durationMinutes ?: t.plannedMinutes.takeIf { time?.planned == true }, Rank.LATER, due, high = t.priority >= 2)
             val at = time?.minute
             if (at != null && at + length > minute) {
-                if (time.planned) there(thing, at, length, set = true) else taken += Taken(thing.key, t.title, at, minOf(at + length, DAY), What.TASK)
+                there(thing, at, length, set = time.planned)
                 continue
             }
             // It's still to come today: nothing for a later day.
@@ -127,6 +134,7 @@ object PlanThings {
             val timed = h.trackingMode == TrackingMode.MINUTES.ordinal
             val did = score?.amount ?: 0.0
             var need = if (timed) PlanScore.dayGoal(h) - did else CalendarModel.DEFAULT_TASK_MINUTES.toDouble()
+            var goalLeft: Goal? = null
             var amount = if (timed) Amount(did.toInt(), PlanScore.dayGoal(h).toInt(), Per.DAY) else null
             if (period) {
                 val weekly = h.frequencyMode == FrequencyMode.WEEKLY.ordinal
@@ -142,23 +150,30 @@ object PlanThings {
                     val goal = PlanScore.dayGoal(h) * times
                     val so = days.filter { it.day in within }.sumOf { it.amount } + ahead.sum()
                     if (so + later.sum() >= goal) { stands(Thing("h:${h.id}", h.title, What.HABIT, length, Rank.HABIT)); continue }
-                    need = minOf(need, goal - so - later.sum())
+                    val rest = goal - so - later.sum()
+                    goalLeft = Goal(last, if (weekly) Per.WEEK else Per.MONTH, sessions(rest, PlanScore.dayGoal(h)))
+                    need = minOf(need, rest)
                     amount = Amount(so.toInt(), goal.toInt(), if (weekly) Per.WEEK else Per.MONTH, byThen = ahead.isNotEmpty())
-                } else if (days.count { it.day in within && (it.state == DayState.KEPT || it.state == DayState.PART) } + ahead.size + later.size >= times) {
-                    stands(Thing("h:${h.id}", h.title, What.HABIT, length, Rank.LATER))
-                    continue
+                } else {
+                    val rest = times - days.count { it.day in within && (it.state == DayState.KEPT || it.state == DayState.PART) } - ahead.size - later.size
+                    if (rest <= 0) { stands(Thing("h:${h.id}", h.title, What.HABIT, length, Rank.LATER)); continue }
+                    goalLeft = Goal(last, if (weekly) Per.WEEK else Per.MONTH, List(rest) { need.toInt() })
                 }
             }
             val minutes = if (timed) maxOf(5, ceil(need / 5).toInt() * 5) else need.toInt()
             val thing = Thing("h:${h.id}", h.title, What.HABIT, minutes, if (timed) Rank.HABIT else Rank.LATER, usual = usual(days, today, zone), amount = amount)
             val at = put?.minute ?: if (period) null else book.windowFor(h, day)?.startMinute
-            if (at != null && at + length > minute) there(thing, at, length, set = put != null) else things += thing
+            if (at != null && at + length > minute) there(thing, at, length, set = put != null) else things += thing.copy(goal = goalLeft)
         }
 
         val wake = CalendarModel.wake(moments)
         val bed = CalendarModel.bed(moments)
         return Facts(DayRoom.of(date, now, wake, bed, planning, taken, whole?.title, zone, whole?.key), things.sortedWith(ORDER), read.complete)
     }
+
+    /** [left] minutes as sessions of a day's goal each, in steps of five. */
+    private fun sessions(left: Double, day: Double): List<Int> =
+        generateSequence(left) { it - day }.takeWhile { it > 0 }.map { maxOf(5, ceil(minOf(it, day) / 5).toInt() * 5) }.toList()
 
     /** What is set for [h] on [d] and still to do: its own time and a second one, in minutes. */
     private fun setFor(h: HabitEntity, d: LocalDate, today: LocalDate, now: LocalDateTime, days: List<com.chiraglabs.meru.data.DayScore>, book: PlanBook, zone: ZoneId): List<Double> {
@@ -175,7 +190,7 @@ object PlanThings {
         return if (starts.size < 3) null else (starts[(starts.size - 1) / 2] + starts[starts.size / 2]) / 2
     }
 
-    private val ORDER = compareBy<Thing>({ it.rank }, { it.due ?: LocalDate.MAX }, { !it.high }, { it.key.substringBefore(':') }, { it.key.substringAfter(':').toLong() })
+    internal val ORDER = compareBy<Thing>({ it.rank }, { it.due ?: LocalDate.MAX }, { !it.high }, { it.key.substringBefore(':') }, { it.key.substringAfter(':').toLong() })
 
     private fun millis(date: LocalDate, zone: ZoneId) = date.atStartOfDay(zone).toInstant().toEpochMilli()
     private fun clock(at: Long, zone: ZoneId) = Instant.ofEpochMilli(at).atZone(zone).let { it.hour * 60 + it.minute }

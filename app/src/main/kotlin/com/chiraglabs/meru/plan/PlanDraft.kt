@@ -15,6 +15,9 @@ enum class Per { DAY, WEEK, MONTH }
 /** "45 of 180 min this week". [byThen] also counts what's planned before that day. */
 data class Amount(val done: Int, val of: Int, val per: Per, val byThen: Boolean = false)
 
+/** What a weekly or monthly goal still needs until [until], with what's done and set taken off, as [sessions] of a day each. */
+data class Goal(val until: LocalDate, val per: Per, val sessions: List<Int>)
+
 /** A task or habit that could go in. No [minutes]: Meru asks. [usual] is when it mostly starts, [at] where it is that day already. */
 data class Thing(
     val key: String,
@@ -27,6 +30,7 @@ data class Thing(
     val usual: Int? = null,
     val at: Int? = null,
     val amount: Amount? = null,
+    val goal: Goal? = null,
 )
 
 /** Meru's reason for a time. */
@@ -192,6 +196,49 @@ data class PlanDraft(
             if (why == null) fits += p else held += HeldBack(p, (t ?: byKey[p.key])?.title.orEmpty(), why, with.takeIf { why == Held.CLASH })
         }
         return Checked(fits, held)
+    }
+
+    // ── For several days side by side ────────────────────────────────────
+
+    /** What a meeting landed on gets another time; nothing else is put in. */
+    fun mend(): PlanDraft = copy(placed = things.filter { it.rank == Rank.SET && it.key !in placedKeys && it.key !in out }.fold(placed) { now, t -> now + listOfNotNull(spot(t, now)) }.sorted())
+
+    /** With [key] in it, as long as no more than [quarters] of the free time is used. The rest makes room, unless it stays [still]. Null when it doesn't go. */
+    fun fit(key: String, minutes: Int, quarters: Int, still: Boolean): PlanDraft? {
+        val t = byKey[key]?.takeIf { key !in placedKeys && key !in out } ?: return null
+        if (4 * (planned + minutes) > quarters * free) return null
+        val d = if (minutesOf(t) == minutes) this else copy(parts = parts + (key to minutes))
+        val (firm, loose) = placed.partition { still || it.locked || byKey[it.key]?.rank == Rank.SET }
+        return d.arrange(firm, things.filter { x -> loose.any { it.key == x.key } } + t)?.let { d.copy(placed = it.sorted()) }
+    }
+
+    /** The first start for [key] between [after] and [before], or the one nearest its usual time. */
+    fun room(key: String, minutes: Int, after: Int = 0, before: Int = DAY): Int? {
+        val t = byKey[key] ?: return null
+        val starts = gaps(key, placed).mapNotNull { g ->
+            val from = maxOf(g.from, after); val to = minOf(g.to, before)
+            nextQuarter(from).takeIf { it + minutes <= to }?.let { it..(to - minutes) } ?: from.takeIf { it + minutes <= to }?.let { it..it }
+        }
+        return t.usual?.takeIf { it in after until before }?.let { u -> starts.map { ((u + QUARTER / 2) / QUARTER * QUARTER).coerceIn(it.first, it.last) }.minByOrNull { abs(it - u) } } ?: starts.firstOrNull()?.first
+    }
+
+    /** At [at] for [minutes], chosen by the person. */
+    fun hand(key: String, at: Int, minutes: Int): PlanDraft {
+        val t = byKey[key] ?: return this
+        val d = if (minutesOf(t) == null && t.minutes == null) copy(sizes = sizes + (key to minutes)) else copy(parts = parts + (key to minutes))
+        return d.copy(placed = (placed.filter { it.key != key } + Placed(key, at.coerceIn(0, DAY - minutes), minutes, Why.GAP, hand = true, was = t.at)).sorted(), out = out - key)
+    }
+
+    /** They want it there although something is in the way. */
+    fun anyway(key: String): PlanDraft = placed.firstOrNull { it.key == key }?.let { put(it) } ?: this
+
+    fun without(key: String): PlanDraft = copy(placed = placed.filter { it.key != key })
+
+    /** Meru's own picks that something is in the way of now go to the next gap that day, or out of the draft. */
+    fun settle(): PlanDraft {
+        var d = this
+        for (c in clashes) if (d.placed.any { it.key == c.key && !it.locked }) d = d.without(c.key).let { rest -> rest.spot(byKey.getValue(c.key).copy(usual = null), rest.placed)?.let { rest.copy(placed = (rest.placed + it).sorted()) } ?: rest }
+        return d
     }
 
     // ── Working it out ───────────────────────────────────────────────────
