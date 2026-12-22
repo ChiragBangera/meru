@@ -51,7 +51,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -113,15 +112,12 @@ fun SmallTop(title: String, words: String, previous: String, next: String, onPre
     }
 }
 
-/**
- * Habits · Tasks · Events: what's on the calendar, and the switch for each. Events only while calendars are on.
- * [onPlan] is the way to planning the day shown, at the end of the row.
- */
+/** Habits · Tasks · Events: what's on the calendar, and the switch for each. Events only while calendars are on. */
 @Composable
-fun LayerRow(hidden: Set<Layer>, events: Boolean, onChange: (Set<Layer>) -> Unit, modifier: Modifier = Modifier, onPlan: (() -> Unit)? = null) {
+fun LayerRow(hidden: Set<Layer>, events: Boolean, onChange: (Set<Layer>) -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    Row(modifier.fillMaxWidth().padding(end = if (onPlan != null) 20.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = if (onPlan != null) 8.dp else 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Layer.entries.filter { it != Layer.EVENTS || events }.forEach { layer ->
                 val shown = layer !in hidden
                 val shape = RoundedCornerShape(16.dp)
@@ -148,15 +144,6 @@ fun LayerRow(hidden: Set<Layer>, events: Boolean, onChange: (Set<Layer>) -> Unit
                         )
                     }
                 }
-            }
-        }
-        if (onPlan != null) Box(Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClickLabel = "Plan this day", onClick = onPlan), contentAlignment = Alignment.Center) {
-            Row(
-                Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(16.dp)).background(scheme.onSurface).padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                Icon(CalIcons.Plan, null, tint = scheme.background, modifier = Modifier.size(15.dp))
-                Text("Plan", style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold), color = scheme.background)
             }
         }
     }

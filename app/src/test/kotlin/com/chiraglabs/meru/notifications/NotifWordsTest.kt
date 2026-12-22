@@ -125,6 +125,7 @@ class NotifWordsTest {
 
     @Test
     fun `the evening notification plans a day by its name`() {
-        assertEquals("Plan Wednesday", NotifWords.eveningPlan("Wednesday").title)
+        assertEquals(CardWords("Plan Wednesday", "One minute: tell Meru what matters, and it finds the time"), NotifWords.eveningPlan("Wednesday", voice = true))
+        assertEquals(CardWords("Plan Wednesday", "One minute: check tomorrow’s moments"), NotifWords.eveningPlan("Wednesday", voice = false))
     }
 }

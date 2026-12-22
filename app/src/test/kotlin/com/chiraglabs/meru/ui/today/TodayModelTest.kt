@@ -171,6 +171,24 @@ class TodayModelTest {
         assertTrue(put.dayBar.marks.any { it.minute == 1185 && !it.square })
     }
 
+    /** Thursday, with the week's one session kept on Tuesday. */
+    @Test
+    fun `a session put on today shows even when the week is met`() {
+        for (mode in listOf(FrequencyMode.WEEKLY, FrequencyMode.MONTHLY)) {
+            val guitar = habit(9, "Guitar", PlanKind.ANYTIME).copy(frequencyMode = mode.ordinal, timesPerWeek = 1, timesPerMonth = 1)
+            val thursday = day(3)
+            fun ui(vararg put: com.chiraglabs.meru.data.PlanOverrideEntity): TodayUi {
+                val now = thursday + 600 * 60_000L
+                val kept = listOf(CompletionEntity(habitId = 9, day = day(1), value = 1.0, createdAt = day(1) + 600 * 60_000L))
+                val plans = HabitGroups.build(listOf(guitar), PlanBook(moments, listOf(planVersionOf(guitar, day(-10))), put.toList(), emptyList(), listOf(guitar), zone), moments, kept, emptyList(), emptyList(), thursday, now, zone)
+                return TodayModel.build(listOf(row(guitar)), plans, moments, emptyList(), thursday, now, is24 = false, zone = zone)
+            }
+            assertTrue("$mode", ui().let { it.sections.isEmpty() && it.allDay.isEmpty() })
+            val put = ui(com.chiraglabs.meru.data.PlanOverrideEntity(habitId = 9, day = thursday, minute = 1185, durationMinutes = 45))
+            assertEquals("$mode", listOf("h:9"), put.sections.flatMap { it.entries }.filterIsInstance<RailEntry.Item>().map { it.item.key })
+        }
+    }
+
     @Test
     fun `a planned thing under a meeting says so in its row`() {
         val pack = TaskEntity(id = 7, title = "Pack", durationMinutes = 30, plannedDay = java.time.Instant.ofEpochMilli(today).atZone(zone).toLocalDate().toEpochDay(), plannedMinute = 1185, plannedMinutes = 30)

@@ -135,9 +135,7 @@ internal class PlanAnswers(private val is24: () -> Boolean) {
     fun hours(h: Hours): String {
         val ends = "your day ends at ${clock(h.until)}"
         if (h.days.isEmpty()) return "No work hours, and $ends."
-        val days = h.days.sorted()
-        val names = if (days == DayOfWeek.entries.toList()) "every day" else if (days.size > 2 && days.last().value - days.first().value == days.size - 1) "${name(days.first())} to ${name(days.last())}" else and(days.map(::name))
-        return "You work $names, ${clock(h.start)} to ${clock(h.end)}, and $ends."
+        return "You work ${PlanWords.days(h.days)}, ${clock(h.start)} to ${clock(h.end)}, and $ends."
     }
 
     /** "9 pm is busy, so Pack would go to 9:30 pm." */

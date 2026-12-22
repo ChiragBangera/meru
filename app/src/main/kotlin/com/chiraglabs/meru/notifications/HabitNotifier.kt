@@ -373,17 +373,24 @@ object HabitNotifier {
 
     // ── Evening plan ─────────────────────────────────────────────────────
 
-    /** At the evening time: one card that opens Plan tomorrow. */
+    /** What the evening card opens: Meru, asked to plan [day], or Calendar on it while voice isn't set up. */
+    internal fun eveningOpens(context: Context, day: java.time.LocalDate, voice: Boolean): Intent =
+        if (voice) com.chiraglabs.meru.VoiceEntry.plan(context, day)
+        else Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_TAB, "calendar")
+            .putExtra(MainActivity.EXTRA_CALENDAR_DAY, day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli())
+
+    /** At the evening time: one card about tomorrow. */
     suspend fun eveningPlan(context: Context) {
         if (!NotifPrefs(context).isOn(NotifKind.EVENING_PLAN)) return
         val zone = ZoneId.systemDefault()
         val tomorrow = java.time.LocalDate.now(zone).plusDays(1)
         val weekday = tomorrow.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
-        val open = openPlanDay(context, tomorrow.atStartOfDay(zone).toInstant().toEpochMilli())
+        val voice = com.chiraglabs.meru.live.Voice.isSetUp(context)
+        val open = PendingIntent.getActivity(context, EVENING_ID, eveningOpens(context, tomorrow, voice), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val d = load(context)
         post(
             context, NotifKind.EVENING_PLAN, EVENING_ID,
-            Card(NotifWords.eveningPlan(weekday), listOf("Plan" to open), sub = "Planning", content = open),
+            Card(NotifWords.eveningPlan(weekday, voice), listOf((if (voice) "Plan" else "Open") to open), sub = "Planning", content = open),
             silent = quietNow(context, d.moments, d.nowMinute),
         )
     }
@@ -445,12 +452,6 @@ object HabitNotifier {
             silent = quietNow(context, d.moments, d.nowMinute),
         )
     }
-
-    private fun openPlanDay(context: Context, day: Long): PendingIntent = PendingIntent.getActivity(
-        context, EVENING_ID,
-        Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_PLAN_DAY, day),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
 
     // ── Tasks ────────────────────────────────────────────────────────────
 

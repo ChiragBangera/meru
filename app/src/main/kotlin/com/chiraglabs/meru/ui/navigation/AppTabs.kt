@@ -25,7 +25,6 @@ object AppTabs {
         route == null -> null
         route.startsWith("habitHistory/") -> from?.let { tabFor(it) } ?: "habits"
         route == "weeklyReview" -> "effort"
-        route.startsWith("planDay/") -> "calendar"
         else -> route.takeIf { it in routes }
     }
 }

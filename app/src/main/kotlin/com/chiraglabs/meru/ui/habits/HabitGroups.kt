@@ -67,6 +67,18 @@ data class HabitPlanInfo(
     /** Strength in whole points, 0–100. */
     val strength: Int get() = Math.round(score.strength * 100).toInt()
     val trend: Int get() = strength - Math.round(score.strengthWeekAgo * 100).toInt()
+
+    /** Belongs on today's list: planned for today, or a weekly or monthly one given a time today. Without one, it rests once its week is met. */
+    fun isOnToday(h: HabitEntity, done: Boolean): Boolean {
+        val state = today
+        val weekly = h.frequencyMode == FrequencyMode.WEEKLY.ordinal || h.frequencyMode == FrequencyMode.MONTHLY.ordinal
+        return when {
+            state == null || state == DayState.SKIPPED -> false
+            weekly && put -> true
+            state == DayState.UNPLANNED -> false
+            else -> !(weekly && dial == DialKind.REST && !done)
+        }
+    }
 }
 
 object HabitGroups {

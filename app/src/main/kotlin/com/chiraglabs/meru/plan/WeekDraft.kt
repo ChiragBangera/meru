@@ -66,7 +66,7 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
         val waiting = puts.mapTo(HashSet()) { it.key }
         /** Room on that day, with what Meru put there itself and what is moving as well out of the way. */
         fun room(p: Put, minutes: Int, after: Int, before: Int): Int? = w.day(p.to)?.let { d ->
-            d.copy(day = d.day.copy(taken = d.day.taken.filter { it.key !in waiting }), placed = d.placed.filter { it.locked && it.key != p.key }).room(p.key, minutes, after, before)
+            d.copy(day = d.day.copy(taken = d.day.taken.filter { it.key !in waiting }), placed = d.placed.filter { it.hand && it.key != p.key }).room(p.key, minutes, after, before)
         }
         val lost = ArrayList<Pair<Put, Int>>()
         for ((p, minutes) in all) {
@@ -79,7 +79,7 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
         // Only now, so two things can swap.
         for ((p, minutes) in all) {
             val d = w.day(p.to) ?: continue
-            val c = d.clashes.firstOrNull { c -> c.key == p.key && (c.with == null || d.placed.none { it.key == c.with.key && !it.locked }) } ?: continue
+            val c = d.clashes.firstOrNull { c -> c.key == p.key && (c.with == null || d.placed.none { it.key == c.with.key && !it.hand }) } ?: continue
             misses += Miss(p, d.thing(p.key)?.title.orEmpty(), c.with, c.with == null, nearest(d.placed.first { it.key == p.key }.from) { a, b -> room(p, minutes, a, b) })
         }
         return w.settle() to misses

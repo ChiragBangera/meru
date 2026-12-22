@@ -100,7 +100,6 @@ fun CalendarScreen(
     tasksVm: TasksViewModel,
     onOpenHistory: (Long) -> Unit,
     onOpenTimer: (habitId: Long, title: String, icon: String, limitSeconds: Int?, colorKey: String) -> Unit,
-    onPlanDay: (Long) -> Unit,
     onEditDay: (Long) -> Unit,
     onPlansChanged: () -> Unit,
     onOpenSettings: (() -> Unit)? = null,
@@ -445,8 +444,8 @@ fun CalendarScreen(
             }
             val layers = @Composable {
                 Column {
-                    LayerRow(hidden, events = events.access == Access.ON, onChange = { hidden = it }, onPlan = if (view == CalView.DAY && selected >= today) ({ onPlanDay(selected) }) else null)
-                    planSeen?.let { PlanClash.of(it, is24) }?.let { c -> ClashCard(c, onAgain = { onPlanDay(selected) }, onKeep = { app.planHours.keep(CalendarModel.localDate(selected), c.key) }) }
+                    LayerRow(hidden, events = events.access == Access.ON, onChange = { hidden = it })
+                    planSeen?.let { PlanClash.of(it, is24) }?.let { c -> ClashCard(c, CalendarModel.localDate(selected), snackbar, scope) }
                     CalendarNotice(
                         events, chosen,
                         stretch = when (view) {

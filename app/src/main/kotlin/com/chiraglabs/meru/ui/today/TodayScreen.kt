@@ -46,8 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -119,10 +118,10 @@ fun TodayScreen(
     onOpenSettings: () -> Unit,
     onOpenTimer: (habitId: Long, title: String, icon: String, limitSeconds: Int?, colorKey: String) -> Unit,
     onOpenHistory: (Long) -> Unit,
-    onPlanDay: (Long) -> Unit = {},
     onDayLog: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val askMeru = com.chiraglabs.meru.ui.voice.LocalAskMeru.current
     val state by habitsVm.state.collectAsStateWithLifecycle()
     // Fully drawn once the day's data is on screen (startup metrics, Play vitals).
     androidx.activity.compose.ReportDrawnWhen { !state.isLoading }
@@ -294,10 +293,7 @@ fun TodayScreen(
             ) {
                 item(key = "bar") { DayBarCard(ui.dayBar) }
                 if (clash != null && seen != null) item(key = "clash") {
-                    val date = seen.facts.day.date
-                    com.chiraglabs.meru.ui.calendar.ClashCard(
-                        clash, onAgain = { onPlanDay(date.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()) }, onKeep = { app.planHours.keep(date, clash.key) },
-                    )
+                    com.chiraglabs.meru.ui.calendar.ClashCard(clash, seen.facts.day.date, snackbar, scope)
                 }
                 if (ui.allDay.isNotEmpty()) {
                     item(key = "allDayLabel") { TodayLabel("ALL DAY", null, partColor(null)) }
@@ -356,7 +352,7 @@ fun TodayScreen(
                 if (ui.sections.isEmpty() && ui.allDay.isEmpty() && ui.stillOpen.isEmpty()) {
                     item(key = "empty") { RestOfDay(ui.earlier.isNotEmpty()) }
                 }
-                item(key = "plan") { PlanCard(habitsVm, seen?.let(com.chiraglabs.meru.plan.PlanWords::today), onPlanDay) }
+                if (askMeru != null) item(key = "plan") { PlanCard(habitsVm, seen?.let(com.chiraglabs.meru.plan.PlanWords::today), askMeru) }
             }
         }
         MeruFab(
@@ -748,12 +744,9 @@ private fun MomentRow(m: RailEntry.Moment) {
     }
 }
 
-/**
- * The last card on Today: the rest of today while something could still be planned ([rest]), and tomorrow.
- * Before the evening plan time it says when; after, how much tomorrow holds.
- */
+/** The last card on Today: asks Meru to plan the rest of today while something could still get a time ([rest]), and tomorrow once it's evening. */
 @Composable
-private fun PlanCard(habitsVm: HabitsViewModel, rest: String?, onPlanDay: (Long) -> Unit) {
+private fun PlanCard(habitsVm: HabitsViewModel, rest: String?, ask: (String) -> Unit) {
     val context = LocalContext.current
     val repo = (context.applicationContext as com.chiraglabs.meru.MeruApp).repository
     val habits by remember { repo.allHabits }.collectAsStateWithLifecycle(emptyList())
@@ -772,19 +765,15 @@ private fun PlanCard(habitsVm: HabitsViewModel, rest: String?, onPlanDay: (Long)
         com.chiraglabs.meru.ui.calendar.CalendarModel.habitDays(habits.filter { !it.deleted }, tomorrow, today, nowMinute, book, plans.mapValues { it.value.score })
             .count { it.mark != com.chiraglabs.meru.ui.calendar.Mark.REST }
     }
-    val line = if (nowMinute < evening) {
-        clockWords(evening, is24) + " · one minute to plan $weekday"
-    } else {
-        "$weekday has $planned planned · one minute"
-    }
+    val forToday = rest != null && nowMinute < evening
+    val day = com.chiraglabs.meru.ui.calendar.CalendarModel.localDate(if (forToday) today else tomorrow)
     Column(
         Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp).fillMaxWidth().elevation(Elevation.E1, CardShape).clip(CardShape).background(MaterialTheme.colorScheme.surface),
     ) {
-        if (rest != null) {
-            PlanCardRow("Plan the rest of today", rest) { onPlanDay(today) }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(com.chiraglabs.meru.ui.calendar.CalColors.hairline))
-        }
-        PlanCardRow("Plan tomorrow", line) { onPlanDay(tomorrow) }
+        PlanCardRow(
+            if (forToday) "Ask Meru to plan the rest of today" else "Ask Meru to plan tomorrow",
+            if (forToday) rest.orEmpty() else "$weekday has " + if (planned == 0) "nothing planned yet" else "$planned planned",
+        ) { ask(com.chiraglabs.meru.VoiceEntry.planWords(day, com.chiraglabs.meru.ui.calendar.CalendarModel.localDate(today))) }
     }
 }
 
@@ -803,7 +792,7 @@ private fun PlanCardRow(title: String, line: String, onClick: () -> Unit) {
             Text(title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.ExtraBold))
             Text(line, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Roles.ink3, modifier = Modifier.size(18.dp))
+        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Mic, null, tint = Roles.ink3, modifier = Modifier.size(18.dp))
     }
 }
 

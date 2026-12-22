@@ -42,7 +42,18 @@ data class DaySeen(
     val scores: Map<Long, HabitScore>,
 )
 
-/** Where the page meets the phone: reads a day fresh each time, and stores and undoes a plan. Keeps nothing of it. */
+/** How "Find another time" ended. */
+sealed interface Another {
+    /** [title] is at [at] now, and [set] takes it back. */
+    data class At(val title: String, val at: Int, val set: SetPlan) : Another
+    data class NoRoom(val title: String) : Another
+    /** A calendar can't be read, so nothing can be called free. */
+    data object Unread : Another
+    /** Done, moved or no longer in the way of anything. */
+    data object Gone : Another
+}
+
+/** Where planning meets the phone: reads a day fresh each time, and stores and undoes a plan. Keeps nothing of it. */
 class PlanDesk(
     private val repo: Repository,
     private val google: GoogleCalendar,
@@ -97,6 +108,16 @@ class PlanDesk(
     /** All of it in one step. [left]: habits' times that go away, and [untimed]: tasks'. */
     suspend fun save(days: List<Pair<LocalDate, List<Placed>>>, left: List<Pair<Long, LocalDate>>, lengths: Map<Long, Int>, untimed: List<Long> = emptyList()): List<SetPlan> =
         repo.setPlans(days.map { (date, placed) -> DayPlan(date, items(placed)) }, left, lengths, hours.state.value.remind, here, untimed)
+
+    /** The next time on [date] that fits for [key], after a meeting landed on it. Nothing else moves. */
+    suspend fun another(date: LocalDate, key: String): Another {
+        val facts = look(date).facts
+        if (!facts.sure) return Another.Unread
+        val thing = facts.things.firstOrNull { it.key == key && it.rank == Rank.SET } ?: return Another.Gone
+        val to = PlanDraft(facts.day, facts.things, out = facts.things.mapTo(HashSet()) { it.key } - key).mend().placed.singleOrNull() ?: return Another.NoRoom(thing.title)
+        val set = save(date, listOf(to), emptyMap())
+        return if (set.items.isEmpty()) Another.Gone else Another.At(thing.title, to.from, set)
+    }
 
     suspend fun undo(set: SetPlan): Undone = repo.undoPlan(set)
     suspend fun undo(sets: List<SetPlan>): Undone = repo.undoPlans(sets)
