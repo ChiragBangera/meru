@@ -55,10 +55,10 @@ Every requirement and edge case has its own status in its product document. This
 |---|---|---|---|
 | Already follows Formula One and MotoGP through Google | Requested. Discover existing calendars first. Subscription in the account does not prove the phone exposes it. | FED-R01, FED-R02 | FED-E01, FED-E02, FED-E03 |
 | New seasons and changing schedules should update | Requested. Verify coverage and cancellations after device sync. A single-year address may need replacement. Refresh timing belongs to the publisher and Google. | FED-R06, FED-R07 | FED-E04, FED-E05, FED-E06 |
-| What is the calendar format? Can it import? | Requested. Distinguish iCalendar data, a live URL, a static file and a list of dates. Meru doesn't open files itself (PRD-3 Q5). | FED-R03, FED-R04, FED-R05 | FED-E08, FED-E09, FED-E12 |
-| Discover sources with Tavily and Meru Live | Requested. Search only with permission. Show publisher evidence and coverage. A returned link cannot instruct Meru to save anything. | FED-R03, FED-R08, FED-R10 | FED-E02, FED-E07, FED-E08 |
+| What is the calendar format? Can it import? | Requested. Distinguish iCalendar data, a live URL, a static file and a list of dates. Meru doesn't open files itself (PRD-3 Q5). Built: Meru looks inside a live link, and adds a list of dates once after you see them. | FED-R03, FED-R04, FED-R05 | FED-E08, FED-E09, FED-E12 |
+| Discover sources with Tavily and Meru Live | Built for calendars of any kind. Search only with permission. Show publisher evidence and coverage. A returned link cannot instruct Meru to save anything. | FED-R03, FED-R08, FED-R10 | FED-E02, FED-E07, FED-E08 |
 | Google subscription or a Meru-managed feed reader? | Decided 22 Dec 2026: Google follows the link and Meru helps (PRD-3 Q1). Guidance, device recheck and a visible pending state. No promise of one-tap subscription. | FED-R02, FED-R04, FED-R07 | FED-E03, FED-E04, FED-E12 |
-| Remove, hide, edit or plan around read-only events | Built in phase A, except imports. Distinguish account unsubscribe from display preferences and reserving time. An individual import needs deliberate review. | FED-R05, FED-R06, FED-R09, FED-R10 | FED-E09, FED-E10, FED-E11 |
+| Remove, hide, edit or plan around read-only events | Built. Distinguish account unsubscribe from display preferences and reserving time. An individual import needs deliberate review. | FED-R05, FED-R06, FED-R09, FED-R10 | FED-E09, FED-E10, FED-E11 |
 
 ## Day, week and goal planning
 
