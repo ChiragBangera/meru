@@ -1,6 +1,6 @@
 # PRD 2 · One calendar
 
-**All three phases built and checked with made-up calendars · Not on Play · Checks with a real Google account are open**
+**All three phases merged, checked with made-up calendars · Not on Play · Checks with a real Google account are open**
 
 [Roadmap](ROADMAP.md) · [Coverage and evidence](TRACE.md) · [Voice](PRD-1-voice-brain.md) · [Feeds](PRD-3-calendar-feeds.md) · [Planning](PRD-4-plan-day-week.md)
 
@@ -185,3 +185,4 @@ Answered by the owner on 22 Dec 2026, before phase C's screens were drawn.
   Checked on an emulator with made-up Google calendars and a stand-in for Gemini that sent fixed sentences and requests: the consent sheet and Android's permission, picking a calendar for new events, adding, moving, an overlap, two events with one name, an event changed elsewhere before saving and before Undo, Undo, a repeat, an event with guests, a request to delete, voice's switch off, access turned off, and the notification's words. Light and dark, both clocks and large text. The check found two faults, both fixed: a question stayed on the card after it was answered, and “the Thursday one” was heard as one o'clock.
   VOI-R07 and VOI-E13 from PRD 1 are met by sharing one class: the pretend Meru and the real one run the same event rules.
   Still open for phase C: talking to the real Gemini, which decides when to look at the calendar (CAL-R14); a voice change reaching Google and coming back, which needs a real account (CAL-E19); the separate app beside Meru on a phone (VOI-E13); the voice widget's words after an event, covered by unit tests only. “The Thursday one” and a small spacing fix in the consent sheet were not looked at again on the emulator.
+- 22 Dec 2026 — Phase C merged to main ([pull request 17](https://github.com/ChiragBangera/meru/pull/17)). It isn't on Play.
