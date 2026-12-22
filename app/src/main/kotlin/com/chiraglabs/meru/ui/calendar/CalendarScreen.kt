@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -24,6 +23,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.chiraglabs.meru.MeruApp
 import com.chiraglabs.meru.calendar.Access
 import com.chiraglabs.meru.calendar.CalEvent
+import com.chiraglabs.meru.calendar.CalendarSource
+import com.chiraglabs.meru.calendar.EventDraft
+import com.chiraglabs.meru.calendar.EventEdit
+import com.chiraglabs.meru.calendar.EventNow
+import com.chiraglabs.meru.calendar.Hold
+import com.chiraglabs.meru.calendar.Saved
+import com.chiraglabs.meru.calendar.Why
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.Schedule
 import com.chiraglabs.meru.data.TaskEntity
@@ -55,14 +61,25 @@ data class AddAt(
     val length: Int = 30,
     val title: String = "",
     val habitId: Long? = null,
-    val task: Boolean = true,
+    val kind: AddKind = AddKind.TASK,
 )
+
+enum class AddKind(val label: String) { HABIT("Habit"), TASK("Task"), EVENT("Event") }
 
 /** A Google event being looked at, and the day it was tapped on. */
 data class EventAt(val event: CalEvent, val day: Long)
 
 /** A block let go at a new time: the Move sheet asks how far the move reaches. */
 data class MoveAsk(val block: DayBlock, val day: Long, val minute: Int)
+
+/** An event being changed: what it [was] when opened, and what it became [meanwhile] if someone else changed it. */
+private data class EditAt(val event: CalEvent, val was: EventNow, val meanwhile: EventNow? = null)
+
+/** An event let go at a new time, waiting for a yes. */
+private data class MoveAt(val event: CalEvent, val now: EventNow, val day: Long, val minute: Int)
+
+/** An event that's saved without the reminder asked for. */
+private data class Unreminded(val source: CalendarSource, val title: String, val lead: Int, val begin: Long, val added: Boolean, val retry: () -> Boolean, val done: () -> Unit)
 
 /**
  * Calendar (canvas "Meru one calendar"): one header with ‹ › and the Day ·
@@ -143,12 +160,132 @@ fun CalendarScreen(
     val todayAmounts = remember(rows) { rows.rows.associate { it.habit.id to it.todayEffort } }
     val live = remember(habits) { habits.filter { !it.deleted } }
 
+    val editor = app.calendarEditor
+    var editing by remember { mutableStateOf<EditAt?>(null) }
+    var moving by remember { mutableStateOf<MoveAt?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var addProblem by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var saveProblem by remember { mutableStateOf<SaveProblem?>(null) }
+    var unsure by remember { mutableStateOf<Saved.Unsure?>(null) }
+    var unreminded by remember { mutableStateOf<Unreminded?>(null) }
+    var afterAccess by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val write = rememberWriteAccess { yes -> if (yes) afterAccess?.invoke() else saveProblem = SaveProblem.NoAccess; afterAccess = null }
+    fun note(words: String) { scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showNote(words) } }
+
     fun undoable(message: String, detail: String? = null, undo: suspend () -> Unit) {
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
             if (snackbar.showUndo(message, detail)) {
                 undo()
                 onPlansChanged()
+            }
+        }
+    }
+
+    /** Says an event was added, with Undo that removes it unless it has changed since. */
+    fun added(id: Long, source: CalendarSource, draft: EventDraft) {
+        adding = null; unsure = null; unreminded = null; addProblem = null
+        undoable("${draft.title} added to ${source.name}", addedWords(draft, CalendarModel.localDate(today), is24, context.online())) {
+            if (!withContext(Dispatchers.IO) { editor.remove(id, draft) }) note("It has changed since, so it’s still in ${source.name}.")
+        }
+    }
+
+    fun showAdded(result: Saved, source: CalendarSource, draft: EventDraft) {
+        when (result) {
+            is Saved.Done -> added(result.id, source, draft)
+            is Saved.NoReminder -> {
+                adding = null; unsure = null
+                unreminded = Unreminded(source, draft.title, draft.lead, draft.begin, added = true, { editor.remind(result.id, draft.lead) }) { added(result.id, source, draft) }
+            }
+            is Saved.Unsure -> unsure = result
+            is Saved.Refused -> { unsure = null; addProblem = "It wasn’t added" to "Your phone’s calendar didn’t take it, so there’s nothing to undo. You can try again." }
+            else -> Unit
+        }
+    }
+
+    fun addEvent(source: CalendarSource, draft: EventDraft) {
+        if (saving) return
+        saving = true; addProblem = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { editor.add(source, draft) }
+            saving = false
+            showAdded(result, source, draft)
+        }
+    }
+
+    fun looking(e: CalEvent) { event = EventAt(e, selected) }
+
+    /** Saves a change to an event, from Edit or a drag. Nothing is written over what someone else did meanwhile. */
+    fun saveChange(event: CalEvent, was: EventNow, edit: EventEdit, moved: Boolean) {
+        if (saving) return
+        saveProblem = null
+        if (!editor.allowed()) { afterAccess = { saveChange(event, was, edit, moved) }; write(); return }
+        saving = true
+        scope.launch {
+            val (result, after) = withContext(Dispatchers.IO) { editor.change(event, was, edit).let { it to if (it is Saved.Done || it is Saved.NoReminder) editor.open(event) else null } }
+            saving = false
+            fun close() { editing = null; moving = null; asking = null; unreminded = null }
+            fun saved(now: EventNow?) {
+                close()
+                val name = edit.title.ifBlank { "Event" }
+                val draft = EventDraft(name, edit.begin, edit.end, was.allDay, lead = (now ?: was).lead)
+                val clock = clockWords(CalendarModel.minuteOf(edit.begin, edit.begin), is24)
+                undoable(if (moved) "$name moved to $clock" else "$name saved to ${event.source.name}", addedWords(draft, CalendarModel.localDate(today), is24, context.online())) {
+                    if (now == null || !withContext(Dispatchers.IO) { editor.putBack(event, was, now) }) note("It was changed again, so it stays as it is.")
+                }
+            }
+            when (result) {
+                is Saved.Done -> saved(after)
+                is Saved.NoReminder -> {
+                    close()
+                    val lead = edit.leads.values.firstOrNull() ?: edit.extra
+                    unreminded = Unreminded(event.source, edit.title, lead, edit.begin, added = false, retry = {
+                        editor.open(event)?.let { now -> editor.change(event, now, EventEdit(now.title, now.place, now.begin, now.end, edit.leads.filterKeys { id -> now.alerts.any { it.id == id } }, edit.extra)) } is Saved.Done
+                    }) { unreminded = null; scope.launch { saved(withContext(Dispatchers.IO) { editor.open(event) }) } }
+                }
+                is Saved.Changed -> { moving = null; asking = null; editing = EditAt(event, was, result.now).takeIf { !moved }; if (moved) note("It changed meanwhile, so it wasn’t moved.") }
+                is Saved.Held -> { close(); looking(event) }
+                Saved.Gone -> { close(); note("That event was deleted, so nothing was saved.") }
+                is Saved.Refused -> saveProblem = when (result.why) {
+                    Why.ACCESS -> SaveProblem.NoAccess
+                    Why.UNCLEAR -> SaveProblem.Said("Meru can’t tell if it was saved", "Look in Google Calendar before you change it again.")
+                    else -> SaveProblem.Said("It wasn’t saved", "Your phone’s calendar didn’t take the change, so nothing is different. You can try again.")
+                }
+                is Saved.Unsure -> Unit
+            }
+        }
+    }
+
+    /** What else is on if [event] were at another time, on whichever day that is. */
+    suspend fun around(event: CalEvent, begin: Long, end: Long): List<DayBlock> = withContext(Dispatchers.IO) {
+        val day = Schedule.startOfDayMillis(begin)
+        val there = google.read(day, CalendarModel.nextDay(day))
+        val moved = event.copy(begin = begin, end = end)
+        val read = there.copy(events = there.events.filter { it.id != event.id || it.source.key != event.source.key } + moved)
+        overlapping(moved, CalendarModel.day(live, scores, book, moments, tasks, day, today, nowMillis, is24, google = read).blocks)
+    }
+
+    fun letGo(b: DayBlock, minute: Int) {
+        val e = b.event
+        val t = b.task
+        if (minute == b.from) return
+        when {
+            b.habit != null -> asking = MoveAsk(b, selected, minute)
+            // Tasks move at once: they're only the person's own.
+            t != null -> scope.launch {
+                val old = repo.moveTask(t.id, clockMoment(selected, minute), System.currentTimeMillis()) ?: return@launch
+                undoable("${t.title} moved to ${clockWords(minute, is24)}") { repo.restoreTaskPlacement(old) }
+            }
+            e != null -> {
+                asking = MoveAsk(b, selected, minute)
+                scope.launch {
+                    val now = withContext(Dispatchers.IO) { editor.open(e) }
+                    when {
+                        now == null -> { asking = null; note("That event isn’t on your calendar any more.") }
+                        now.hold != Hold.NONE -> { asking = null; event = EventAt(e, selected) }
+                        else -> moving = MoveAt(e, now, selected, minute)
+                    }
+                }
             }
         }
     }
@@ -294,9 +431,7 @@ fun CalendarScreen(
                         }
                     },
                     onStart = { b -> b.habit?.let { startFor = it.id } },
-                    onLetGo = { b, minute ->
-                        if (b.habit != null && minute != b.from) asking = MoveAsk(b, selected, minute)
-                    },
+                    onLetGo = ::letGo,
                     onDragging = { dragging = it },
                 )
                 CalView.WEEK -> weekUi.let { ui ->
@@ -409,7 +544,56 @@ fun CalendarScreen(
             },
             onNewHabit = { minute -> adding = null; newHabitAt = minute },
             onCreateTag = { name, colorKey, icon -> tasksVm.createTag(name, colorKey, icon) },
-            onDismiss = { adding = null },
+            onAddEvent = ::addEvent,
+            saving = saving,
+            problem = addProblem,
+            onDismiss = { adding = null; addProblem = null },
+        )
+    }
+
+    unsure?.let { u ->
+        NotSureSheet(
+            u, is24, saving,
+            onCheck = {
+                saving = true
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) { editor.look(u.trace) }
+                    saving = false
+                    showAdded(result, u.trace.source, u.trace.draft)
+                }
+            },
+            onOpen = { if (!context.openCalendarAt(u.trace.draft.begin)) note("No app on this phone can open it.") },
+            onDismiss = { unsure = null; adding = null },
+        )
+    }
+
+    unreminded?.let { u ->
+        NoReminderSheet(u.source, u.title, u.lead, u.begin, is24, saving, u.added, onRetry = {
+            saving = true
+            scope.launch {
+                val stored = withContext(Dispatchers.IO) { u.retry() }
+                saving = false
+                if (stored) u.done()
+            }
+        }, onLeave = { unreminded = null })
+    }
+
+    editing?.let { at ->
+        EventEditSheet(
+            at.event.source, at.was, today, is24, saving, saveProblem, at.meanwhile,
+            overlaps = { begin, end -> around(at.event, begin, end) },
+            onSave = { edit -> if (at.meanwhile == null) saveChange(at.event, at.was, edit, moved = false) else saveChange(at.event, at.meanwhile, edit.onto(at.was, at.meanwhile), moved = false) },
+            onUsual = { lead -> scope.launch { app.settings.setRemindBefore(lead) } },
+            onDismiss = { editing = null; saveProblem = null },
+        )
+    }
+
+    moving?.let { at ->
+        MoveEventSheet(
+            at.event.source, at.now, at.day, at.minute, is24, saving, saveProblem,
+            overlaps = { begin, end -> around(at.event, begin, end) },
+            onMove = { saveChange(at.event, at.now, it, moved = true) },
+            onDismiss = { moving = null; asking = null; saveProblem = null },
         )
     }
 
@@ -418,7 +602,8 @@ fun CalendarScreen(
             overlapWords(at.event, CalendarModel.day(live, scores, book, moments, tasks, at.day, today, nowMillis, is24, google = events).blocks, is24)
         }
         EventSheet(
-            at.event, overlaps, CalendarModel.localDate(today), is24, google,
+            at.event, overlaps, CalendarModel.localDate(today), is24, google, editor,
+            onEdit = { now -> event = null; saveProblem = null; editing = EditAt(at.event, now) },
             onGone = {
                 event = null
                 scope.launch { snackbar.showNote("That event isn’t on your calendar any more.") }
@@ -461,8 +646,6 @@ fun CalendarScreen(
                 },
                 onDismiss = { asking = null },
             )
-        } else {
-            LaunchedEffect(ask) { asking = null }
         }
     }
 

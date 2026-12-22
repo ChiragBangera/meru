@@ -745,7 +745,14 @@ class Repository(
         return t
     }
 
-    /** Undo for [placeTask]: the date, priority and reminder as they were. */
+    /** A task let go at another time in Calendar. Returns the row as it was, for [restoreTaskPlacement]. */
+    suspend fun moveTask(id: Long, due: Long, now: Long): TaskEntity? {
+        val t = taskDao.getById(id) ?: return null
+        taskDao.upsert(t.movedTo(due, now).copy(updatedAt = System.currentTimeMillis()))
+        return t
+    }
+
+    /** Undo for [placeTask] and [moveTask]: the date, priority and reminder as they were. */
     suspend fun restoreTaskPlacement(old: TaskEntity) {
         taskDao.getById(old.id)?.let {
             taskDao.upsert(
@@ -754,6 +761,7 @@ class Repository(
                     allDay = old.allDay,
                     priority = old.priority,
                     reminderEnabled = old.reminderEnabled,
+                    remindBefore = old.remindBefore,
                     updatedAt = System.currentTimeMillis(),
                 ),
             )

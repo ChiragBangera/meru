@@ -1,5 +1,7 @@
 package com.chiraglabs.meru.ui.tasks
 
+import com.chiraglabs.meru.data.Lead
+import com.chiraglabs.meru.data.TaskEntity
 import com.chiraglabs.meru.data.TaskRepeat
 import com.chiraglabs.meru.data.TaskTemplates
 import java.time.DayOfWeek
@@ -31,7 +33,6 @@ class TaskDraftTest {
         val d = TaskDraft(day = mon, minute = 18 * 60, remind = true)
         assertEquals("Today at 6 pm · lands in the evening part of Today and on the calendar", TaskWords.lands(d, mon, false))
         assertEquals("Today, all day · shows at the top of the day", TaskWords.lands(d.copy(minute = null), mon, false))
-        assertEquals("Exactly at 6 pm, as a heads-up", TaskWords.remind(d, false))
         assertEquals("At 9 am on the day", TaskWords.remind(d.copy(minute = null), false))
         assertEquals("Tomorrow, 6:00 pm", TaskWords.chip(d.copy(day = mon.plusDays(1)), mon, false))
         assertEquals("Weekly on Saturday · next one appears when this is done", TaskWords.repeatRow(TaskRepeat(TaskRepeat.Freq.WEEKLY, days = listOf(DayOfWeek.SATURDAY))))
@@ -106,5 +107,47 @@ class TaskDraftTest {
         // Nothing yet: weekly on the task's own day.
         assertEquals(TaskRepeat(TaskRepeat.Freq.WEEKLY, days = listOf(DayOfWeek.SATURDAY)), RepeatForm.of(null, base).toRepeat())
         assertEquals(RepeatPreset.CUSTOM, RepeatForm.of(TaskRepeat(TaskRepeat.Freq.DAILY, interval = 3), base).preset)
+    }
+
+    private val noon = mon.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+
+    @Test
+    fun `a reminder keeps the size it was given`() {
+        val task = TaskDraft(title = "Call", day = mon, minute = 18 * 60).withLead(20).toTask(null, zone, noon)
+        assertEquals(true to 20, task.reminderEnabled to task.remindBefore)
+        val d = TaskDraft.of(task, emptySet(), zone)
+        assertEquals(20, d.lead)
+        assertEquals("an unrelated edit leaves it", 20, d.copy(title = "Call back").toTask(task, zone, noon).remindBefore)
+        assertEquals("off and on again too", 20, d.withLead(Lead.NONE).copy(remind = true).lead)
+        assertEquals(listOf("the reminder"), d.withLead(5).changesFrom(d))
+    }
+
+    @Test
+    fun `a reminder from before leads were kept stays at the time`() {
+        val old = TaskEntity(title = "Old", dueAt = noon + 3_600_000L, reminderEnabled = true)
+        val d = TaskDraft.of(old, emptySet(), zone)
+        assertEquals(Lead.AT_START, d.lead)
+        assertNull(d.copy(title = "Older").toTask(old, zone, noon).remindBefore)
+    }
+
+    @Test
+    fun `a lead that has passed is saved as the start, but an old one isn't rung again`() {
+        val d = TaskDraft(title = "Call", day = mon, minute = 12 * 60 + 5).withLead(10)
+        assertEquals(Lead.AT_START, d.toTask(null, zone, noon).remindBefore)
+        val earlier = d.toTask(null, zone, noon - 3_600_000L)
+        assertEquals(10, earlier.remindBefore)
+        assertEquals("it rang five minutes ago", 10, TaskDraft.of(earlier, emptySet(), zone).copy(title = "Call Asha").toTask(earlier, zone, noon).remindBefore)
+    }
+
+    @Test
+    fun `quick add takes the usual reminder`() {
+        val at6 = QuickState(text = "Call", picked = TaskDraft(day = mon, minute = 18 * 60))
+        fun lead(usual: Int?, q: QuickState = at6) = q.draft(mon, false, mon.atTime(12, 0), usual).lead
+        assertEquals(15, lead(15))
+        assertEquals(Lead.NONE, lead(Lead.NONE))
+        assertEquals("before it's answered, at the time as always", Lead.AT_START, lead(null))
+        assertEquals("turned on for this one", Lead.AT_START, lead(Lead.NONE, at6.copy(remind = true)))
+        assertEquals(Lead.NONE, lead(15, at6.copy(remind = false)))
+        assertEquals("no time, no reminder", Lead.NONE, lead(15, QuickState(text = "Call")))
     }
 }

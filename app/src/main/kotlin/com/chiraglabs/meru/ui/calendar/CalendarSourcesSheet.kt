@@ -132,12 +132,6 @@ fun rememberCalendarConnect(google: GoogleCalendar, changed: Boolean = false): (
     }
 }
 
-@Composable
-private fun SheetTitle(text: String, modifier: Modifier = Modifier) = Text(
-    text, style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold),
-    modifier = modifier.semantics { heading() },
-)
-
 /** "Close", "Not now": the quiet way out under a sheet's main button. */
 @Composable
 fun QuietButton(label: String, onClick: () -> Unit) {

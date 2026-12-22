@@ -34,12 +34,29 @@ data class EventNow(
     val alerts: List<Alert> = emptyList(),
     val guests: Int = 0,
     val hold: Hold = Hold.NONE,
-)
+) {
+    /** The reminder the person thinks of as this event's: the first pop-up that will ring. */
+    val lead get() = alerts.filter { it.ours }.maxOfOrNull { it.minutes } ?: Lead.NONE
+
+    /** The same event with the same reminders, whatever numbers the phone gives them. */
+    fun sameAs(other: EventNow) = copy(alerts = alerts.map { it.copy(id = 0) }) == other.copy(alerts = other.alerts.map { it.copy(id = 0) })
+}
 
 /** What to save: [leads] by [Alert.id] for the ones that were tapped, [extra] for an event that had none. */
-data class EventEdit(val title: String, val place: String, val begin: Long, val end: Long, val leads: Map<Long, Int> = emptyMap(), val extra: Int = Lead.NONE)
+data class EventEdit(val title: String, val place: String, val begin: Long, val end: Long, val leads: Map<Long, Int> = emptyMap(), val extra: Int = Lead.NONE) {
+    /** The same change on top of what the event is [now]: fields the person left as they [was] keep what someone else made of them. */
+    fun onto(was: EventNow, now: EventNow): EventEdit {
+        val moved = begin != was.begin || end != was.end
+        return copy(
+            title = if (title == was.title) now.title else title, place = if (place == was.place) now.place else place,
+            begin = if (moved) begin else now.begin, end = if (moved) end else now.end,
+            leads = leads.filterKeys { id -> now.alerts.any { it.id == id && it.ours } },
+        )
+    }
+}
 
-enum class Why { ACCESS, CALENDAR, PHONE }
+/** UNCLEAR: it was asked for, and the phone couldn't say what came of it. */
+enum class Why { ACCESS, CALENDAR, PHONE, UNCLEAR }
 
 /** Enough to look for an event that may or may not have been added. [before]: the ones just like it that were there already. */
 data class Trace(val source: CalendarSource, val draft: EventDraft, val before: Set<Long>)
@@ -131,7 +148,7 @@ class CalendarEditor(private val context: Context, private val google: GoogleCal
         }
         // A repeat's row holds its first day; the day that was tapped is what's shown.
         val (begin, end) = if (row.repeats) event.begin to event.end else row.begin to row.end
-        return EventNow(row.title, row.place, begin, end, row.allDay, alerts(event.id).orEmpty().sortedBy { it.minutes }, people?.count ?: 0, hold)
+        return EventNow(row.title, row.place, begin, end, row.allDay, alerts(event.id).orEmpty().sortedWith(compareBy({ it.minutes }, { it.method })), people?.count ?: 0, hold)
     }
 
     /** Saves [to] if the event is still as it [was]. */
@@ -140,7 +157,7 @@ class CalendarEditor(private val context: Context, private val google: GoogleCal
         val now = open(event) ?: return Saved.Gone
         if (now.hold == Hold.UNREAD) return Saved.Refused(Why.PHONE)
         if (now.hold != Hold.NONE) return Saved.Held(now)
-        if (now != was) return Saved.Changed(now)
+        if (!now.sameAs(was)) return Saved.Changed(now)
         val values = ContentValues().apply {
             if (to.title != now.title) put(Events.TITLE, to.title)
             if (to.place != now.place) put(Events.EVENT_LOCATION, to.place)
@@ -149,11 +166,20 @@ class CalendarEditor(private val context: Context, private val google: GoogleCal
         }
         if (values.size() > 0) {
             runCatching { phone.update(ContentUris.withAppendedId(Events.CONTENT_URI, event.id), values, null, null) }
-            val after = read(event.id)?.firstOrNull() ?: return Saved.Refused(Why.PHONE)
+            val after = (read(event.id) ?: return Saved.Refused(Why.UNCLEAR)).firstOrNull() ?: return Saved.Gone
             if (after.title != to.title || after.place != to.place || after.begin != to.begin || after.end != to.end) return Saved.Refused(Why.PHONE)
         }
-        val alerts = to.leads.all { (id, lead) -> now.alerts.any { it.id == id && it.ours } && setLead(event.id, id, lead) }
+        // A sync may have renumbered the reminders; they're the same ones, in the same order.
+        val alerts = to.leads.all { (id, lead) -> now.alerts.getOrNull(was.alerts.indexOfFirst { it.id == id })?.takeIf { it.ours }?.let { setLead(event.id, it.id, lead) } == true }
         return if (alerts && (to.extra == Lead.NONE || remind(event.id, to.extra))) Saved.Done(event.id) else Saved.NoReminder(event.id)
+    }
+
+    /** Undo for [change]: back to how it [was], unless someone has changed it since it was [saved]. */
+    fun putBack(event: CalEvent, was: EventNow, saved: EventNow): Boolean {
+        val now = open(event)?.takeIf { it.sameAs(saved) } ?: return false
+        val leads = now.alerts.filter { it.ours }.associate { a -> a.id to (was.alerts.firstOrNull { it.id == a.id }?.minutes ?: Lead.NONE) }
+        if (change(event, now, EventEdit(was.title, was.place, was.begin, was.end, leads)) != Saved.Done(event.id)) return false
+        return was.alerts.filter { it.ours }.all { remind(event.id, it.minutes) }
     }
 
     /** Undo for [add]: removes the event unless someone has changed it since. */

@@ -412,7 +412,7 @@ fun MovingBlock(timeline: Timeline, b: DayBlock, minute: Int, lifted: Boolean, i
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        CalMark(Mark.PLANNED, b.habit)
+        if (b.event != null) EventMark(b.event.source.color, 14.dp) else CalMark(Mark.PLANNED, b.habit, square = b.task != null)
         Column(Modifier.weight(1f)) {
             Text(b.title, style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(clockRange(minute, minute + len, is24), style = MonoMeta, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
@@ -469,7 +469,7 @@ fun AddGhost(timeline: Timeline, a: AddAt, is24: Boolean) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(Icons.Rounded.Add, null, tint = ink, modifier = Modifier.size(16.dp))
-        Text(a.title.ifBlank { if (a.task) "New task" else "Habit" }, style = titleStyle, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        Text(a.title.ifBlank { when (a.kind) { AddKind.TASK -> "New task"; AddKind.EVENT -> "New event"; AddKind.HABIT -> "Habit" } }, style = titleStyle, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         Text(clockRange(a.minute, minOf(a.minute + a.length, 24 * 60), is24), style = MonoMeta, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
     TimeTag(timeline, a.minute, is24, ink = true)
@@ -477,7 +477,7 @@ fun AddGhost(timeline: Timeline, a: AddAt, is24: Boolean) {
 
 /** While dragging (CalendarMove board): how moving works, and where it lands. */
 @Composable
-fun DragHint(minute: Int, is24: Boolean, modifier: Modifier = Modifier) {
+fun DragHint(minute: Int, is24: Boolean, modifier: Modifier = Modifier, habit: Boolean = true) {
     Column(
         modifier
             .fillMaxWidth()
@@ -486,7 +486,7 @@ fun DragHint(minute: Int, is24: Boolean, modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            "Hold a block, then drag. It snaps to quarter hours, and its on-plan window moves with it.",
+            "Hold a block, then drag. It snaps to quarter hours" + if (habit) ", and its on-plan window moves with it." else ".",
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

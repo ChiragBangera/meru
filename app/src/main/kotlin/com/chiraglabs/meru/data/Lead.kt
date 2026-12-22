@@ -34,9 +34,18 @@ object Lead {
         else -> lead
     }
 
+    /** One tap on the button from what it shows now, past the leads that can't ring any more. */
+    fun step(lead: Int, start: Long, now: Long): Int = generateSequence(next(fit(lead, start, now)), ::next).first { it == NONE || fit(it, start, now) == it }
+
     fun at(lead: Int, start: Long): Long? = if (lead < 0) null else start - lead * 60_000L
 
     private const val DAY = 24 * 60
+}
+
+/** The task at a new time, with the reminder it can still have. */
+fun TaskEntity.movedTo(due: Long, now: Long): TaskEntity {
+    val before = (remindBefore ?: 0).takeIf { it <= 0 || Lead.fit(it, due, now) != Lead.AT_START } ?: Lead.AT_START
+    return copy(dueAt = due, remindBefore = if (before == (remindBefore ?: 0)) remindBefore else before)
 }
 
 /** The line under "Remind me": when it rings and who rings it, or why it can't be what was [asked]. */

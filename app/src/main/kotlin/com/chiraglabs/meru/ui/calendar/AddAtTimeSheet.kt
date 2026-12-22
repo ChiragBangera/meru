@@ -1,6 +1,18 @@
 package com.chiraglabs.meru.ui.calendar
 
+import com.chiraglabs.meru.MeruApp
+import com.chiraglabs.meru.calendar.CalendarSource
+import com.chiraglabs.meru.calendar.EventDraft
+import com.chiraglabs.meru.data.Lead
+import com.chiraglabs.meru.ui.components.TimeOfDayDialog
+import com.chiraglabs.meru.ui.tasks.TaskDraft
 import com.chiraglabs.meru.ui.theme.habitAccent
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 
 import androidx.compose.ui.semantics.heading
 
@@ -88,8 +100,8 @@ private data class Pick(val habit: HabitEntity, val fit: Fit, val line: String, 
 /**
  * Add at a time (board Day · tapped 2:15 pm): the day and "Add at 2:15 pm"
  * with − + to step a quarter hour, then a habit put here just for the day or
- * from now on, or a task. The timeline behind shows the ghost block as it's
- * shaped ([onChange] keeps it in step). Past days take tasks only.
+ * from now on, a task, or an event in a Google calendar. The timeline behind shows
+ * the ghost block as it's shaped ([onChange] keeps it in step). Habits aren't put on past days.
  */
 @Composable
 fun AddAtTimeSheet(
@@ -106,6 +118,11 @@ fun AddAtTimeSheet(
     onHabit: (HabitEntity, HabitScope, Int) -> Unit,
     onNewHabit: (Int) -> Unit,
     onCreateTag: (String, String?, String?) -> Unit,
+    onAddEvent: (CalendarSource, EventDraft) -> Unit,
+    /** An event is on its way to the calendar. */
+    saving: Boolean = false,
+    /** Why the last try to add an event didn't work. */
+    problem: Pair<String, String>? = null,
     onDismiss: () -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -115,10 +132,31 @@ fun AddAtTimeSheet(
     val dayWord = if (at.day == today) "today" else "on " + CalendarModel.dayLabel(at.day)
     val pastDay = at.day < today
     // A past day is history: habits are logged from their page, so only tasks go there.
-    var task by rememberSaveable { mutableStateOf(at.task || pastDay) }
+    var kind by rememberSaveable { mutableStateOf(if (pastDay && at.kind == AddKind.HABIT) AddKind.TASK else at.kind) }
+    val task = kind == AddKind.TASK
+    val isEvent = kind == AddKind.EVENT
     var title by rememberSaveable { mutableStateOf(at.title) }
     var dur by rememberSaveable { mutableStateOf(30) }
-    var remind by rememberSaveable { mutableStateOf(true) }
+    var allDay by rememberSaveable { mutableStateOf(false) }
+    // The usual reminder, until this one is given its own.
+    val app = LocalContext.current.applicationContext as MeruApp
+    val scope = rememberCoroutineScope()
+    val usual = rememberUsualReminder()
+    var ownLead by rememberSaveable { mutableStateOf<Int?>(null) }
+    val lead = ownLead ?: usual ?: Lead.NONE
+    var leadsOpen by remember { mutableStateOf(false) }
+    // Waiting for the answer to "Remind you before things start?".
+    var whenAnswered by remember { mutableStateOf<((Int) -> Unit)?>(null) }
+    var pickStart by remember { mutableStateOf(false) }
+    var pickEnd by remember { mutableStateOf(false) }
+    // Events: the calendar picked for this one, else the usual one.
+    val chosen by app.googleCalendar.choices.state.collectAsStateWithLifecycle()
+    val (place, lookAgain) = rememberEventPlace(app.calendarEditor, app.googleCalendar, wanted = isEvent)
+    val write = rememberWriteAccess { lookAgain() }
+    val connect = rememberCalendarConnect(app.googleCalendar, changed = true)
+    var intoKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var pickCalendar by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     var fullEditor by remember { mutableStateOf(false) }
     var repeatOpen by remember { mutableStateOf(false) }
 
@@ -164,30 +202,37 @@ fun AddAtTimeSheet(
     var planScope by rememberSaveable { mutableStateOf(false) }
 
     val habitLen = pick?.let { book.lengthMinutes(it.habit) } ?: 20
-    val length = if (task) dur else habitLen
+    val length = if (kind == AddKind.HABIT) habitLen else dur
 
-    // Typed words can move the day: "tomorrow", "friday".
-    val parsed = remember(title) {
-        if (title.isBlank()) null else QuickAddParser.parse(title, LocalDateTime.now(zone).withHour(start / 60).withMinute(start % 60))
+    // Typed words can move a task's day: "tomorrow", "friday". An event's name goes to Google as typed.
+    var clockPicked by rememberSaveable { mutableStateOf(false) }
+    val parsed = remember(title, isEvent) {
+        if (title.isBlank() || isEvent) null else QuickAddParser.parse(title, LocalDateTime.now(zone).withHour(start / 60).withMinute(start % 60))
     }
     val taskDay = parsed?.let { Schedule.startOfDayMillis(it.dueAt) } ?: at.day
     val parsedHasTime = parsed?.phrase?.any { it.isDigit() } == true
-    val taskMinute = if (parsed != null && parsedHasTime) CalendarModel.minuteOf(parsed.dueAt, taskDay) else start
+    val taskMinute = if (parsed != null && parsedHasTime && !clockPicked) CalendarModel.minuteOf(parsed.dueAt, taskDay) else start
     val taskTitle = parsed?.title ?: title.trim()
 
-    LaunchedEffect(task, title, length, pick?.habit?.id) {
-        // A past day only takes tasks, so its ghost is always a task.
-        val asTask = task || pastDay
-        onChange(at.copy(length = length, title = if (asTask) taskTitle else pick?.habit?.title.orEmpty(), habitId = if (asTask) null else pick?.habit?.id, task = asTask))
+    LaunchedEffect(kind, title, length, pick?.habit?.id) {
+        val habit = pick?.habit?.takeIf { kind == AddKind.HABIT }
+        onChange(at.copy(length = length, title = if (kind == AddKind.HABIT) habit?.title.orEmpty() else taskTitle, habitId = habit?.id, kind = kind))
     }
 
-    fun draftTask(): TaskEntity = TaskEntity(
-        title = taskTitle,
-        dueAt = taskDay + taskMinute * 60_000L,
-        allDay = false,
-        durationMinutes = dur,
-        reminderEnabled = remind,
-    )
+    val begins = clockMoment(taskDay, taskMinute, zone)
+    fun draftTask(lead: Int): TaskEntity = TaskDraft(title = taskTitle, day = CalendarModel.localDate(taskDay), minute = taskMinute)
+        .withLead(lead).toTask(null).copy(durationMinutes = dur)
+
+    fun draftEvent(lead: Int): EventDraft {
+        val date = CalendarModel.localDate(at.day)
+        return if (allDay) EventDraft(taskTitle, allDayMoment(date), allDayMoment(date.plusDays(1)), allDay = true)
+        else EventDraft(taskTitle, begins, begins + dur * 60_000L, lead = Lead.fit(lead, begins, System.currentTimeMillis()))
+    }
+
+    /** Adds with this one's reminder; the first time, asks for the usual one before saving anything. */
+    fun withLead(timed: Boolean, add: (Int) -> Unit) {
+        if (timed && ownLead == null && usual == null && begins > System.currentTimeMillis()) whenAnswered = add else add(lead)
+    }
 
     val ink = MaterialTheme.colorScheme.onSurface
     val ink2 = MaterialTheme.colorScheme.onSurfaceVariant
@@ -197,7 +242,7 @@ fun AddAtTimeSheet(
             Modifier
                 .fillMaxWidth()
                 .imePadding()
-                .heightIn(max = 480.dp)
+                .heightIn(max = 560.dp)
                 .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 24.dp),
         ) {
             // The day, "Add at 2:15 pm", and − + a quarter hour (board Day · tapped 2:15 pm).
@@ -215,69 +260,62 @@ fun AddAtTimeSheet(
                         modifier = Modifier.semantics { heading() },
                     )
                 }
-                StepButton("−", "15 minutes earlier", enabled = start > 0) { onChange(at.copy(minute = (start - 15).coerceAtLeast(0))) }
+                StepButton("−", "15 minutes earlier", enabled = start > 0 && !(isEvent && allDay)) { clockPicked = true; onChange(at.copy(minute = (start - 15).coerceAtLeast(0))) }
                 Spacer(Modifier.width(8.dp))
-                StepButton("+", "15 minutes later", enabled = start < LAST_QUARTER) { onChange(at.copy(minute = (start + 15).coerceAtMost(LAST_QUARTER))) }
+                StepButton("+", "15 minutes later", enabled = start < LAST_QUARTER && !(isEvent && allDay)) { clockPicked = true; onChange(at.copy(minute = (start + 15).coerceAtMost(LAST_QUARTER))) }
             }
             Spacer(Modifier.height(14.dp))
+            // Event is offered once Google calendars are shown: without them Meru stays as it was.
             MeruSegmented(
-                options = listOf(false, true),
-                selectedOption = task,
-                onSelect = { task = it },
-                labelProvider = { if (it) "Task" else "Habit" },
+                options = if (chosen.calendars.isEmpty()) listOf(AddKind.HABIT, AddKind.TASK) else AddKind.entries,
+                selectedOption = kind,
+                onSelect = { kind = it },
+                labelProvider = { it.label },
+                height = 46.dp,
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (task) Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                val cardShape = RoundedCornerShape(18.dp)
-                Column(
-                    Modifier
-                        .padding(top = 12.dp)
-                        .fillMaxWidth()
-                        .elevation(Elevation.E2, cardShape)
-                        .clip(cardShape)
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
+            val source = (place as? EventPlace.Ready)?.let { ready -> ready.places.firstOrNull { it.key == intoKey } ?: ready.source }
+            if (isEvent && source == null) {
+                when (place) {
+                    EventPlace.NoAccess -> NoAccessNote("add") { context.openAppSettings() }
+                    EventPlace.NoneWritable -> NoneWritableNote(connect)
+                    else -> Unit
+                }
+                if (place == EventPlace.NoAccess || place == EventPlace.NoneWritable) {
+                    Spacer(Modifier.height(14.dp))
+                    LineButton("Add it as a task instead") { kind = AddKind.TASK }
+                }
+            } else            if (kind != AddKind.HABIT) {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    TitleCard(title, { title = it.take(120) }, "What happens at $startWords?", if (isEvent) "Event" else "Task") {
+                        if (isEvent && allDay) DateLine(at.day, today, "all day") else {
+                            if (taskDay != at.day) DateLine(taskDay, today, null)
+                            Times(clockWords(taskMinute, is24), clockWords((taskMinute + dur) % (24 * 60), is24), onStart = { pickStart = true }, onEnd = { pickEnd = true })
+                        }
+                    }
+                    problem?.takeIf { isEvent }?.let { Note(it.first, it.second) }
+                    Row(Modifier.padding(top = 10.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(15, 30, 45, 60).forEach { d ->
+                            Chip(if (d < 60) "$d min" else "1 h", d == dur && !(isEvent && allDay), Modifier.weight(1f)) { dur = d; allDay = false }
+                        }
+                        if (isEvent) Chip("All day", allDay, Modifier.weight(1f)) { allDay = !allDay }
+                    }
+                    if (source != null || !allDay || !isEvent) Card(Modifier.padding(top = 10.dp)) {
+                        if (isEvent && source != null) PartRow(source.name, source.account.takeIf { it != source.name }.orEmpty(), divider = false, onClick = { pickCalendar = true }, clickLabel = "Pick another calendar", lead = { EventMark(source.color, 18.dp) }) { Chevron() }
+                        if (!(isEvent && allDay)) RemindRow(lead, begins, is24, by = if (isEvent) "Google" else "Meru", divider = isEvent, onStep = { ownLead = it }, onOpen = { leadsOpen = true })
+                    }
+                    if (task) Row(Modifier.padding(top = 10.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmallLine("Repeat", Modifier.weight(1f)) { repeatOpen = true }
+                        SmallLine("# Tag", Modifier.weight(1f)) { fullEditor = true }
+                    }
+                    Spacer(Modifier.height(2.dp))
+                }
+                Primary(
+                    if (isEvent) "Add to ${source?.name.orEmpty()}" else "Add task at " + clockWords(taskMinute, is24),
+                    enabled = taskTitle.isNotBlank() && !saving && (!isEvent || source != null), modifier = Modifier.padding(top = 12.dp),
                 ) {
-                    val style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = ink)
-                    Box {
-                        if (title.isEmpty()) Text("What happens at $startWords?", style = style.copy(color = Roles.ink3))
-                        BasicTextField(
-                            value = title,
-                            onValueChange = { title = it.take(120) },
-                            textStyle = style,
-                            singleLine = true,
-                            cursorBrush = SolidColor(ink),
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Task" },
-                        )
-                    }
-                    Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(1.dp).background(CalColors.hairline))
-                    val whenWords = when {
-                        taskDay == at.day -> "at "
-                        taskDay == CalendarModel.nextDay(today) -> "tomorrow at "
-                        else -> "on " + CalendarModel.dayLabel(taskDay) + " at "
-                    }
-                    Text(
-                        (if (taskTitle.isNotBlank()) "Task " + whenWords + clockRange(taskMinute, taskMinute + dur, is24) else "A task") +
-                            (if (remind) " · reminder at " + clockWords(taskMinute, is24) else " · no reminder") +
-                            ". Type “tomorrow” or “friday” to change the day.",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
-                        color = ink2,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
-                Row(Modifier.padding(top = 10.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(15, 30, 45, 60).forEach { d ->
-                        Chip(if (d < 60) "$d min" else "1 h", d == dur, Modifier.weight(1f), mono = true) { dur = d }
-                    }
-                }
-                Row(Modifier.padding(top = 6.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Chip(if (remind) "At " + clockWords(taskMinute, is24) else "No reminder", remind, Modifier.weight(1f), bell = true) { remind = !remind }
-                    Chip("Repeat", false, Modifier.weight(1f)) { repeatOpen = true }
-                    Chip("# Tag", false, Modifier.weight(1f)) { fullEditor = true }
-                }
-                Primary("Add task at " + clockWords(taskMinute, is24), enabled = taskTitle.isNotBlank(), modifier = Modifier.padding(top = 12.dp)) {
-                    onAddTask(draftTask(), emptySet())
+                    if (!isEvent) withLead(timed = true) { onAddTask(draftTask(it), emptySet()) }
+                    else if (source != null) withLead(timed = !allDay) { onAddEvent(source, draftEvent(it)) }
                 }
             } else {
                 if (pastDay) {
@@ -360,7 +398,7 @@ fun AddAtTimeSheet(
     if (fullEditor) {
         com.chiraglabs.meru.ui.tasks.TaskEditSheet(
             initial = null,
-            seed = com.chiraglabs.meru.ui.tasks.TaskDraft.of(draftTask(), emptySet()),
+            seed = com.chiraglabs.meru.ui.tasks.TaskDraft.of(draftTask(lead), emptySet()),
             allTags = allTags,
             onSave = { t, tagIds ->
                 fullEditor = false
@@ -373,17 +411,51 @@ fun AddAtTimeSheet(
     }
     if (repeatOpen) {
         com.chiraglabs.meru.ui.tasks.RepeatSheet(
-            draft = com.chiraglabs.meru.ui.tasks.TaskDraft.of(draftTask(), emptySet()),
+            draft = com.chiraglabs.meru.ui.tasks.TaskDraft.of(draftTask(lead), emptySet()),
             typed = title,
             onDone = { d ->
                 if (d.title.isNotBlank()) {
                     repeatOpen = false
-                    onAddTask(d.toTask(null).copy(durationMinutes = dur), emptySet())
+                    withLead(timed = d.minute != null) { onAddTask(d.withLead(it).toTask(null).copy(durationMinutes = dur), emptySet()) }
                 }
             },
             onDismiss = { repeatOpen = false },
         )
     }
+    (place as? EventPlace.Ask)?.takeIf { isEvent }?.let { ask ->
+        FirstEventSheet(
+            ask.places, ask.unlisted,
+            onUse = { app.googleCalendar.choices.aim(it.key); if (!app.calendarEditor.allowed()) write() },
+            onDismiss = { kind = AddKind.TASK },
+        )
+    }
+    (place as? EventPlace.Ready)?.takeIf { pickCalendar }?.let { ready ->
+        PickCalendarSheet(
+            ready.places, intoKey ?: ready.source.key, "Save it to", "Only for this one. The usual calendar is in Settings.",
+            onPick = { intoKey = it.key; pickCalendar = false }, onDismiss = { pickCalendar = false },
+        )
+    }
+    if (leadsOpen) ReminderSheet(
+        listOf(taskTitle, clockWords(taskMinute, is24)).filter { it.isNotBlank() }.joinToString(", "), lead, begins, is24,
+        onDone = { picked, always -> ownLead = picked; leadsOpen = false; if (always) scope.launch { app.settings.setRemindBefore(picked) } },
+        onDismiss = { leadsOpen = false },
+    )
+    whenAnswered?.let { add ->
+        FirstReminderSheet(
+            // Saved from the app, so it's kept even though adding closes this sheet.
+            onAnswer = { answer -> whenAnswered = null; app.appScope.launch { app.settings.setRemindBefore(answer) }; add(answer) },
+            onLater = { whenAnswered = null; add(Lead.NONE) },
+            onDismiss = { whenAnswered = null },
+        )
+    }
+    if (pickStart) TimeOfDayDialog(
+        title = "Starts at", initialMinutes = taskMinute,
+        onConfirm = { pickStart = false; clockPicked = true; onChange(at.copy(minute = it)) }, onDismiss = { pickStart = false },
+    )
+    if (pickEnd) TimeOfDayDialog(
+        title = "Ends at", initialMinutes = (taskMinute + dur) % (24 * 60),
+        onConfirm = { pickEnd = false; lengthTo(taskMinute, it)?.let { d -> dur = d } }, onDismiss = { pickEnd = false },
+    )
 }
 
 /** "this morning" · "this afternoon" · "this evening" from the first start. */
@@ -503,32 +575,29 @@ private fun StepButton(sign: String, label: String, enabled: Boolean, onClick: (
     }
 }
 
-/** Equal-grid chip: ink when on, raised white when off. */
+/** How long it takes: ink when on, outlined when off. */
 @Composable
-private fun Chip(label: String, on: Boolean, modifier: Modifier, mono: Boolean = false, bell: Boolean = false, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    val fg = if (on) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface
-    Row(
-        modifier
-            .height(36.dp)
-            .then(if (on) Modifier else Modifier.elevation(Elevation.E1, shape))
-            .clip(shape)
-            .background(if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surface)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { if (bell || mono) selected = on },
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+private fun Chip(label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier.heightIn(min = 44.dp).clip(shape)
+            .then(if (on) Modifier.background(scheme.primary) else Modifier.border(1.dp, scheme.outline, shape))
+            .selectable(selected = on, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        if (bell) {
-            Icon(Icons.Outlined.Notifications, null, tint = fg, modifier = Modifier.size(13.dp))
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(
-            label,
-            style = if (mono) MeruMono.kicker.copy(fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.sp) else MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold),
-            color = fg,
-            maxLines = 1,
+        BasicText(
+            label, style = MeruMono.kicker.copy(fontSize = 12.sp, letterSpacing = 0.sp, color = if (on) scheme.onPrimary else scheme.onSurface), maxLines = 1, softWrap = false,
+            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp), modifier = Modifier.padding(horizontal = 3.dp),
         )
+    }
+}
+
+@Composable
+private fun SmallLine(label: String, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Box(modifier.heightIn(min = 44.dp).clip(shape).border(1.dp, MaterialTheme.colorScheme.outline, shape).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold))
     }
 }
 

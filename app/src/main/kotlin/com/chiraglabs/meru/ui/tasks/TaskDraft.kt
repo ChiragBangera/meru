@@ -2,6 +2,7 @@ package com.chiraglabs.meru.ui.tasks
 
 import com.chiraglabs.meru.data.CHECKLIST_ENABLED_EMPTY
 import com.chiraglabs.meru.data.ChecklistItem
+import com.chiraglabs.meru.data.Lead
 import com.chiraglabs.meru.data.MAX_CHECKLIST_ITEMS
 import com.chiraglabs.meru.data.QuickAddParser
 import com.chiraglabs.meru.data.RepeatParser
@@ -35,6 +36,8 @@ data class TaskDraft(
     val priority: Int = 1,
     val pinned: Boolean = false,
     val remind: Boolean = false,
+    /** Minutes before its time that it rings, kept while [remind] is off. A task without a time rings at 9 am. */
+    val before: Int = Lead.AT_START,
     val checklist: List<ChecklistItem> = emptyList(),
     /** The checklist shows on the card even with nothing in it yet. */
     val checklistOn: Boolean = false,
@@ -45,6 +48,17 @@ data class TaskDraft(
 ) {
     val allDay: Boolean get() = day != null && minute == null
 
+    val lead: Int get() = if (remind) before else Lead.NONE
+
+    fun withLead(lead: Int): TaskDraft = if (lead == Lead.NONE) copy(remind = false) else copy(remind = true, before = lead)
+
+    /** The usual reminder for a new task with a time; [usual] is null while the person hasn't been asked. */
+    fun withUsual(usual: Int?): TaskDraft = if (day == null || minute == null) copy(remind = false) else withLead(usual ?: Lead.AT_START)
+
+    /** When it's due, or null for No date. All day is that day's midnight. */
+    fun due(zone: ZoneId = ZoneId.systemDefault()): Long? =
+        day?.let { d -> (if (minute == null) d.atStartOfDay(zone) else d.atTime(minute / 60, minute % 60).atZone(zone)).toInstant().toEpochMilli() }
+
     /** Which of When it's done's three is on: a repeat is Comes back. */
     val whenDone: WhenDone get() = when {
         neverEnds -> WhenDone.NEVER
@@ -52,8 +66,11 @@ data class TaskDraft(
         else -> WhenDone.GONE
     }
 
-    fun toTask(base: TaskEntity?, zone: ZoneId = ZoneId.systemDefault()): TaskEntity {
-        val due = day?.let { d -> (if (minute == null) d.atStartOfDay(zone) else d.atTime(minute / 60, minute % 60).atZone(zone)).toInstant().toEpochMilli() }
+    fun toTask(base: TaskEntity?, zone: ZoneId = ZoneId.systemDefault(), now: Long = System.currentTimeMillis()): TaskEntity {
+        val due = due(zone)
+        // A lead that has passed becomes the start, unless nothing about the reminder changed: then it has rung already.
+        val same = base != null && base.dueAt == due && base.reminderEnabled == remind && (base.remindBefore ?: 0) == before
+        val rings = if (same || !remind || due == null || minute == null) before else Lead.fit(before, due, now).let { if (it == Lead.NONE) before else it }
         val json = when {
             checklist.isNotEmpty() -> encodeChecklist(checklist.take(MAX_CHECKLIST_ITEMS))
             checklistOn -> CHECKLIST_ENABLED_EMPTY
@@ -67,6 +84,7 @@ data class TaskDraft(
             priority = priority,
             isPinned = pinned,
             reminderEnabled = remind && day != null,
+            remindBefore = if (base != null && (base.remindBefore ?: 0) == rings) base.remindBefore else rings,
             checklistJson = json,
             neverEnds = neverEnds && repeat == null,
         )
@@ -81,7 +99,7 @@ data class TaskDraft(
         if (day != o.day) add("the date")
         if (minute != o.minute) add("the time")
         if (repeat != o.repeat || neverEnds != o.neverEnds) add("when it's done")
-        if (remind != o.remind) add("the reminder")
+        if (lead != o.lead) add("the reminder")
         if (priority != o.priority) add("the priority")
         if (tagIds != o.tagIds) add("the tags")
         if (pinned != o.pinned) add("pinning")
@@ -98,6 +116,7 @@ data class TaskDraft(
                 priority = task.priority,
                 pinned = task.isPinned,
                 remind = task.reminderEnabled,
+                before = task.remindBefore ?: Lead.AT_START,
                 checklist = decodeChecklist(task.checklistJson),
                 checklistOn = hasChecklistFeature(task.checklistJson),
                 tagIds = tagIds,
@@ -187,12 +206,9 @@ object TaskWords {
         return "$name at ${clock(m, is24)} · lands in the $part part of Today and on the calendar"
     }
 
-    /** Remind me's line: "Exactly at 6 pm, as a heads-up" · "At 9 am on the day" · "No reminder". */
-    fun remind(draft: TaskDraft, is24: Boolean): String = when {
-        !draft.remind || draft.day == null -> "No reminder"
-        draft.minute == null -> "At ${clock(9 * 60, is24)} on the day"
-        else -> "Exactly at ${clock(draft.minute, is24)}, as a heads-up"
-    }
+    /** Remind me's line for a task without a time: "At 9 am on the day" · "No reminder". With one, see [leadLine][com.chiraglabs.meru.data.leadLine]. */
+    fun remind(draft: TaskDraft, is24: Boolean): String =
+        if (!draft.remind || draft.day == null) "No reminder" else "At ${clock(9 * 60, is24)} on the day"
 
     /** Repeat's line: "Weekly on Saturday · next one appears when this is done" · "Doesn't repeat". */
     fun repeatRow(repeat: TaskRepeat?): String =

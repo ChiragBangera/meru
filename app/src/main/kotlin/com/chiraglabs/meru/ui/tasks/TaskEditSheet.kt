@@ -81,6 +81,8 @@ import com.chiraglabs.meru.data.MAX_CHECKLIST_TITLE_LENGTH
 import com.chiraglabs.meru.data.TagEntity
 import com.chiraglabs.meru.data.TaskEntity
 import com.chiraglabs.meru.data.TrackingMode
+import com.chiraglabs.meru.ui.calendar.RemindRow
+import com.chiraglabs.meru.ui.calendar.ReminderSheet
 import com.chiraglabs.meru.ui.components.DialogAction
 import com.chiraglabs.meru.ui.components.Hairline
 import com.chiraglabs.meru.ui.components.MeruSheet
@@ -98,6 +100,7 @@ import com.chiraglabs.meru.ui.theme.isDarkScheme
 import com.chiraglabs.meru.ui.theme.tagAccent
 import java.time.LocalDate
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 
 private val danger: Color
     @Composable get() = if (isDarkScheme) InkSaffron.DangerDark else InkSaffron.Danger
@@ -131,6 +134,8 @@ fun TaskEditSheet(
 
     var asking by remember { mutableStateOf(false) }
     var repeatOpen by remember { mutableStateOf(false) }
+    var remindOpen by remember { mutableStateOf(false) }
+    val settingsScope = androidx.compose.runtime.rememberCoroutineScope()
     var tagsOpen by remember { mutableStateOf(false) }
     var pendingTag by remember { mutableStateOf<String?>(null) }
 
@@ -218,7 +223,10 @@ fun TaskEditSheet(
 
                 Section("OPTIONS")
                 Panel {
-                    Row(
+                    val due = d.due()
+                    if (due != null && d.minute != null) {
+                        RemindRow(d.lead, due, is24, by = "Meru", divider = false, onStep = { d = d.withLead(it) }, onOpen = { remindOpen = true })
+                    } else Row(
                         Modifier
                             .fillMaxWidth()
                             .toggleable(value = d.remind && d.day != null, enabled = d.day != null, role = Role.Switch) { d = d.copy(remind = it) }
@@ -275,6 +283,21 @@ fun TaskEditSheet(
                 }
             }
         }
+    }
+
+    val due = d.due()
+    val minute = d.minute
+    if (remindOpen && due != null && minute != null) {
+        val settings = (LocalContext.current.applicationContext as MeruApp).settings
+        ReminderSheet(
+            listOf(d.title.trim(), TaskWords.clock(minute, is24)).filter { it.isNotEmpty() }.joinToString(", "), d.lead, due, is24,
+            onDone = { lead, usual ->
+                d = d.withLead(lead)
+                if (usual) settingsScope.launch { settings.setRemindBefore(lead) }
+                remindOpen = false
+            },
+            onDismiss = { remindOpen = false },
+        )
     }
 
     if (repeatOpen) {

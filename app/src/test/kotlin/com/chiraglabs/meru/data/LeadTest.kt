@@ -60,4 +60,18 @@ class LeadTest {
         assertEquals("At 11:55 pm the day before, by Google", line(10, at("23T00:05")))
         assertEquals("At 5 pm on Sun 20 Dec, by Google", line(2 * 1440, five, at("19T12:00")))
     }
+
+    @Test fun tappingSkipsWhatCantRingAnyMore() {
+        fun taps(from: Int, now: Long) = generateSequence(from) { Lead.step(it, five, now) }.drop(1).take(4).toList()
+        assertEquals(listOf(5, Lead.AT_START, Lead.NONE, 30), taps(10, noon))
+        assertEquals("10 shows as the start, so none comes next", listOf(Lead.NONE, 5, Lead.AT_START, Lead.NONE), taps(10, at("22T16:52")))
+        assertEquals(listOf(Lead.NONE, Lead.NONE), taps(10, at("22T18:00")).take(2))
+    }
+
+    @Test fun aMovedTaskKeepsEverythingButItsTime() {
+        val task = TaskEntity(id = 1, title = "Send invoice", dueAt = noon, durationMinutes = 45, reminderEnabled = true, remindBefore = 10)
+        assertEquals(task.copy(dueAt = five), task.movedTo(five, noon))
+        assertEquals("ten minutes before has passed", Lead.AT_START, task.movedTo(five, at("22T16:55")).remindBefore)
+        assertNull("older tasks ring at their time", task.copy(remindBefore = null).movedTo(five, noon).remindBefore)
+    }
 }

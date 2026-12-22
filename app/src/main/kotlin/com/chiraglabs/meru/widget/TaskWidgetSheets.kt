@@ -360,6 +360,7 @@ private fun NewSheet(onDone: () -> Unit) {
     val ink2 = MaterialTheme.colorScheme.onSurfaceVariant
     val is24 = DateFormat.is24HourFormat(ctx)
     val today = remember { LocalDate.now() }
+    val usual = com.chiraglabs.meru.ui.calendar.rememberUsualReminder()
     var name by remember { mutableStateOf("") }
     var choice by remember { mutableStateOf(NewWhen.TODAY) }
     var picked by remember { mutableStateOf<Pair<LocalDate, Int?>?>(null) }
@@ -380,8 +381,8 @@ private fun NewSheet(onDone: () -> Unit) {
             NewWhen.PICKED -> picked?.first to picked?.second
         }
         scope.launch {
-            // As in the app's quick add: a task with a time reminds at that time.
-            val task = com.chiraglabs.meru.ui.tasks.TaskDraft(title = title, day = day, minute = minute, remind = day != null && minute != null).toTask(null)
+            // As in the app's quick add: a task with a time takes the usual reminder.
+            val task = com.chiraglabs.meru.ui.tasks.TaskDraft(title = title, day = day, minute = minute).withUsual(usual).toTask(null)
             val id = app.repository.saveTask(task)
             TasksWidget.added(app, id)
             onDone()
@@ -453,6 +454,13 @@ private fun NewSheet(onDone: () -> Unit) {
                         Icon(com.chiraglabs.meru.ui.tasks.TaskIcons.Calendar, null, tint = ink, modifier = Modifier.size(18.dp))
                     }
                 }
+            }
+            val timed = picked?.takeIf { choice == NewWhen.PICKED }?.let { (d, m) -> com.chiraglabs.meru.ui.tasks.TaskDraft(day = d, minute = m).withUsual(usual) }
+            timed?.takeIf { it.minute != null }?.let { d ->
+                Text(
+                    com.chiraglabs.meru.data.leadLine(d.lead, d.due()!!, System.currentTimeMillis(), is24, "Meru").let { if (d.remind) "Reminder: " + it.replaceFirstChar(Char::lowercase) else "No reminder" },
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp), color = ink2,
+                )
             }
         }
     }

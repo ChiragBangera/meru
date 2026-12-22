@@ -257,4 +257,45 @@ class CalendarEditorTest {
         assertFalse(editor.remove(10, slides))
         assertEquals(0, phone.writes)
     }
+
+    @Test fun myChangeKeepsWhatWasChangedElsewhere() {
+        val was = EventNow("Client call", "Room 4", 100, 200, false, listOf(Alert(1, 10, Reminders.METHOD_ALERT), Alert(2, 30, Reminders.METHOD_ALERT)))
+        val now = was.copy(title = "Call with Lee", begin = 150, end = 250, alerts = was.alerts.take(1))
+        assertEquals("only the place is mine", EventEdit("Call with Lee", "Room 5", 150, 250), EventEdit("Client call", "Room 5", 100, 200).onto(was, now))
+        assertEquals("my time wins", 300L to 400L, EventEdit("Client call", "Room 4", 300, 400).onto(was, now).let { it.begin to it.end })
+        assertEquals("a reminder that's gone isn't changed", mapOf(1L to 5), EventEdit("Client call", "Room 4", 100, 200, mapOf(1L to 5, 2L to 5)).onto(was, now).leads)
+    }
+
+    @Test fun undoPutsAChangeBack() {
+        clientCall(); phone.reminder(10, 10); phone.reminder(10, 30)
+        val event = call(); val was = editor.open(event)!!
+        val (ten, thirty) = was.alerts
+        editor.change(event, was, edit(was).copy(title = "Call", begin = at("15:30"), end = at("16:15"), leads = mapOf(ten.id to 5, thirty.id to Lead.NONE)))
+        assertTrue(editor.putBack(event, was, editor.open(event)!!))
+        val back = editor.open(event)!!
+        assertEquals(was.copy(alerts = emptyList()), back.copy(alerts = emptyList()))
+        assertEquals(listOf(10, 30), back.alerts.map { it.minutes })
+    }
+
+    @Test fun undoRemovesAReminderThatWasAdded() {
+        clientCall(); val event = call(); val was = editor.open(event)!!
+        editor.change(event, was, edit(was).copy(extra = 15))
+        assertTrue(editor.putBack(event, was, editor.open(event)!!))
+        assertTrue(phone.reminders.isEmpty())
+    }
+
+    @Test fun undoLeavesWhatSomeoneElseChangedAfterwards() {
+        clientCall(); val event = call(); val was = editor.open(event)!!
+        editor.change(event, was, edit(was).copy(title = "Call"))
+        val saved = editor.open(event)!!
+        phone.events.getValue(10)[Events.TITLE] = "Call, moved online"
+        assertFalse(editor.putBack(event, was, saved))
+        assertEquals("Call, moved online", phone.events.getValue(10)[Events.TITLE])
+    }
+
+    @Test fun aSaveThatCantBeReadBackIsNotCalledUnsaved() {
+        clientCall(); val event = call(); val was = editor.open(event)!!
+        phone.loseAnswer = { phone.blind = true; false }
+        assertEquals(Saved.Refused(Why.UNCLEAR), editor.change(event, was, edit(was).copy(title = "Call")))
+    }
 }

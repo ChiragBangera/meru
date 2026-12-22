@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 class MeruApp : Application(), Configuration.Provider {
 
     /** Lives as long as the process: start-up jobs and the tables screens share. */
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    internal val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val database: AppDatabase by lazy { AppDatabase.get(this) }
     val repository: Repository by lazy { Repository(database, appScope) }
@@ -34,6 +34,7 @@ class MeruApp : Application(), Configuration.Provider {
     val googleCalendar: com.chiraglabs.meru.calendar.GoogleCalendar by lazy {
         com.chiraglabs.meru.calendar.GoogleCalendar(this, com.chiraglabs.meru.calendar.CalendarChoices(noBackupFilesDir.resolve("google_calendars.json")))
     }
+    val calendarEditor: com.chiraglabs.meru.calendar.CalendarEditor by lazy { com.chiraglabs.meru.calendar.CalendarEditor(this, googleCalendar) }
     val appUpdateHelper: com.chiraglabs.meru.update.InAppUpdateHelper by lazy {
         com.chiraglabs.meru.update.InAppUpdateHelper(this)
     }
