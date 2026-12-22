@@ -11,7 +11,7 @@ class FakeDomainParityTest {
         val before = mutableListOf<MeruState>()
         fun action(name: String, request: String) {
             before += meru.snapshot()
-            val reply = meru.call(name, JSONObject(request))
+            val reply = meru.call(name, JSONObject(request), listOf("Put the race in my calendar on the 2nd of January"))
             assertTrue(reply.toString(), reply.optBoolean("ok"))
             assertNotEquals(before.last(), meru.snapshot())
             assertEquals(before.size, notifications)

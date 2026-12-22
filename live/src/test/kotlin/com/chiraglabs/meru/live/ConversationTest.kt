@@ -99,4 +99,107 @@ class ConversationTest {
         c.result("log", JSONObject().put("ok", true).put("changed", false).put("say", "Nothing saved."))
         assertEquals(1, c.completed)
     }
+
+    // ------------------------------------------------------------ events and their card
+
+    private fun card(kind: EventCard.Kind, line: String, notice: String? = null, undo: Boolean = false, choices: List<EventCard.Choice> = emptyList()) =
+        EventCard(kind, "X", line, choices = choices, undo = undo, notice = notice).json()
+    private fun added() = JSONObject().put("ok", true).put("say", "Added Salary review, today 17:00–17:30, in Work.").put(EventCard.KEY, card(EventCard.Kind.DONE, "Salary review, today 5–5:30 pm", "Added to your calendar", undo = true))
+
+    @Test fun anEventShowsItsCardAndTellsOthersNoName() {
+        chat.result("add_events", added())
+        assertEquals("Salary review, today 5–5:30 pm", chat.card!!.line)
+        assertEquals("Added to your calendar", chat.doneLine)
+        chat.speech(true, "And", true)
+        assertNull("the card goes when you say the next thing", chat.card)
+        assertNull(chat.doneLine)
+    }
+
+    @Test fun okayKeepsTheCard() {
+        chat.result("add_events", added())
+        chat.speech(true, "Okay", true)
+        chat.stands(true)
+        assertEquals("Salary review, today 5–5:30 pm", chat.card!!.line)
+        chat.speech(true, ", and move it", false)
+        chat.stands(false)
+        assertNull(chat.card)
+    }
+
+    @Test fun anotherSaveTakesTheCardAway() {
+        chat.result("add_events", added())
+        chat.result("log", JSONObject().put("ok", true).put("say", "Lunch logged at 12:00."))
+        assertNull(chat.card)
+        assertEquals("Lunch logged at 12:00", chat.doneLine)
+    }
+
+    @Test fun anEventThatWasThereAlreadyIsNotNamedOutside() {
+        chat.result("add_events", JSONObject().put("ok", true).put("changed", false).put("say", "Salary review is already in Work, today 17:00. Nothing added."))
+        assertEquals("Already in your calendar", chat.doneLine)
+        assertTrue("it is named on the card, in Meru", chat.card!!.line.contains("Salary review"))
+    }
+
+    @Test fun aQuestionWaitsForAnAnswerWithItsCard() {
+        chat.result("update_event", JSONObject().put("needs_answer", true).put("say", "Two fit.").put(EventCard.KEY,
+            card(EventCard.Kind.ASK, "Which design review?", choices = listOf(EventCard.Choice("a1", "Design review", "Today, 5–6 pm · Work")))))
+        assertFalse("not the looked-up list's question", chat.reminderChoice)
+        chat.finishReply("")
+        assertEquals(Phase.Asking, chat.phase)
+        assertEquals("a1", chat.card!!.choices.single().id)
+        chat.result("add_events", JSONObject().put("needs_answer", true).put("say", "Which calendar?").put(EventCard.KEY, card(EventCard.Kind.ASK, "Which calendar should new events go to?")))
+        assertFalse(chat.reminderChoice)
+    }
+
+    @Test fun undoReplacesTheCard() {
+        chat.result("add_events", added())
+        chat.result("undo", JSONObject().put("ok", true).put("say", "Undone.").put(EventCard.KEY, card(EventCard.Kind.DONE, "Undone. Salary review is out of Work")))
+        assertEquals("Undone. Salary review is out of Work", chat.card!!.line)
+        assertEquals("Undone", chat.doneLine)
+        assertEquals(-1, chat.lastChange)
+    }
+
+    @Test fun anUndoWithNoAnswerCanBeTriedAgain() {
+        chat.result("add_events", added())
+        chat.result("undo", JSONObject().put("error", "no answer").put("again", true).put(EventCard.KEY, card(EventCard.Kind.FAIL, "Try Undo again", undo = true)))
+        assertEquals(EventCard.Kind.FAIL, chat.card!!.kind)
+        assertEquals(0, chat.lastChange)
+        assertNull("nothing was done", chat.doneLine)
+    }
+
+    @Test fun anUndoMeruGaveUpOnNeverReachesTheChangeBeforeIt() {
+        chat.result("log", JSONObject().put("ok", true).put("say", "Lunch logged at 12:00."))
+        chat.result("add_events", added())
+        chat.result("undo", JSONObject().put("error", "changed since").put(EventCard.KEY, card(EventCard.Kind.FAIL, "Salary review was changed since, so it’s still in Work")))
+        assertEquals(2, chat.saved.size)
+        assertEquals("Undo now would take back lunch", 0, chat.lastChange)
+        assertFalse("so it isn't offered here", chat.receiptVisible)
+    }
+
+    @Test fun halfAnUndoCanBeFinished() {
+        chat.result("add_events", added())
+        chat.result("undo", JSONObject().put("ok", true).put("again", true).put("say", "Removed 1 of 3.").put(EventCard.KEY, card(EventCard.Kind.DONE, "Two couldn’t be removed", undo = true)))
+        assertEquals(0, chat.lastChange)
+        assertTrue(chat.receiptVisible)
+    }
+
+    @Test fun anOlderMeruWithNoCardShowsAsBefore() {
+        chat.result("add_task", JSONObject().put("ok", true).put("say", "Added \"Milk\", tomorrow."))
+        assertNull(chat.card)
+        assertEquals("Added \"Milk\", tomorrow", chat.doneLine)
+    }
+
+    @Test fun endingBringsBackWhatWasSavedWithItsCard() {
+        chat.result("add_events", added())
+        chat.speech(true, "Hmm", true)
+        chat.end()
+        assertEquals("Added to your calendar", chat.doneLine)
+        assertEquals("Salary review, today 5–5:30 pm", chat.card!!.line)
+    }
+
+    @Test fun leaveItTakesTheQuestionAway() {
+        chat.result("update_event", JSONObject().put("needs_answer", true).put("say", "Still move it?").put(EventCard.KEY, card(EventCard.Kind.ASK, "Still move it to 3:30?")))
+        chat.result("update_event", JSONObject().put("ok", true).put("changed", false).put("say", "Okay. Nothing changed."))
+        assertNull("its buttons do nothing any more", chat.card)
+        chat.finishReply("")
+        assertFalse(chat.question)
+    }
 }

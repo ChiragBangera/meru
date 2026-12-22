@@ -132,14 +132,14 @@ class CalendarEditorTest {
 
     @Test fun undoRemovesWhatWasAdded() {
         val id = (editor.add(source("Work"), slides) as Saved.Done).id
-        assertTrue(editor.remove(id, slides))
+        assertEquals(Undone.DONE, editor.remove(id, slides))
         assertEquals(1, phone.events.getValue(id)[Events.DELETED])
     }
 
     @Test fun undoLeavesAnEventSomeoneHasChangedSince() {
         val id = (editor.add(source("Work"), slides) as Saved.Done).id
         phone.events.getValue(id)[Events.DTSTART] = at("16:00")
-        assertFalse(editor.remove(id, slides))
+        assertEquals(Undone.CHANGED, editor.remove(id, slides))
         assertEquals(0, phone.events.getValue(id)[Events.DELETED])
     }
 
@@ -254,7 +254,7 @@ class CalendarEditorTest {
         phone.blind = true
         assertEquals(Hold.UNREAD, editor.open(event)?.hold)
         assertEquals(Saved.Refused(Why.PHONE), editor.change(event, was, edit(was).copy(title = "Call")))
-        assertFalse(editor.remove(10, slides))
+        assertEquals(Undone.NO_ANSWER, editor.remove(10, slides))
         assertEquals(0, phone.writes)
     }
 
@@ -271,7 +271,7 @@ class CalendarEditorTest {
         val event = call(); val was = editor.open(event)!!
         val (ten, thirty) = was.alerts
         editor.change(event, was, edit(was).copy(title = "Call", begin = at("15:30"), end = at("16:15"), leads = mapOf(ten.id to 5, thirty.id to Lead.NONE)))
-        assertTrue(editor.putBack(event, was, editor.open(event)!!))
+        assertEquals(Undone.DONE, editor.putBack(event, was, editor.open(event)!!))
         val back = editor.open(event)!!
         assertEquals(was.copy(alerts = emptyList()), back.copy(alerts = emptyList()))
         assertEquals(listOf(10, 30), back.alerts.map { it.minutes })
@@ -280,7 +280,7 @@ class CalendarEditorTest {
     @Test fun undoRemovesAReminderThatWasAdded() {
         clientCall(); val event = call(); val was = editor.open(event)!!
         editor.change(event, was, edit(was).copy(extra = 15))
-        assertTrue(editor.putBack(event, was, editor.open(event)!!))
+        assertEquals(Undone.DONE, editor.putBack(event, was, editor.open(event)!!))
         assertTrue(phone.reminders.isEmpty())
     }
 
@@ -289,7 +289,7 @@ class CalendarEditorTest {
         editor.change(event, was, edit(was).copy(title = "Call"))
         val saved = editor.open(event)!!
         phone.events.getValue(10)[Events.TITLE] = "Call, moved online"
-        assertFalse(editor.putBack(event, was, saved))
+        assertEquals(Undone.CHANGED, editor.putBack(event, was, saved))
         assertEquals("Call, moved online", phone.events.getValue(10)[Events.TITLE])
     }
 
@@ -297,5 +297,70 @@ class CalendarEditorTest {
         clientCall(); val event = call(); val was = editor.open(event)!!
         phone.loseAnswer = { phone.blind = true; false }
         assertEquals(Saved.Refused(Why.UNCLEAR), editor.change(event, was, edit(was).copy(title = "Call")))
+    }
+
+    // Three different answers to Undo
+
+    @Test fun guestsNotesOrARepeatAddedSinceKeepAnEventFromUndo() {
+        for (change in listOf<(Long) -> Unit>(
+            { phone.guest(it, "asha@example.com") }, { phone.events.getValue(it)[Events.DESCRIPTION] = "Bring the plan" }, { phone.events.getValue(it)[Events.RRULE] = "FREQ=WEEKLY" },
+        )) {
+            val id = (editor.add(source("Work"), slides) as Saved.Done).id
+            change(id)
+            assertEquals(Undone.CHANGED, editor.remove(id, slides))
+            assertEquals(0, phone.events.getValue(id)[Events.DELETED])
+            phone.events.remove(id)
+        }
+    }
+
+    @Test fun anUndoThePhoneDidntAnswerCanBeTriedAgain() {
+        val id = (editor.add(source("Work"), slides) as Saved.Done).id
+        phone.refuse = { it.startsWith("delete") }
+        assertEquals(Undone.NO_ANSWER, editor.remove(id, slides))
+        phone.refuse = { false }
+        assertEquals(Undone.DONE, editor.remove(id, slides))
+        assertEquals("already gone", Undone.GONE, editor.remove(id, slides))
+    }
+
+    @Test fun puttingAChangeBackSaysWhatHappened() {
+        clientCall()
+        val event = call()
+        val was = editor.open(event)!!
+        assertEquals(Saved.Done(10), editor.change(event, was, edit(was).copy(begin = at("15:30"), end = at("16:15"))))
+        val saved = editor.open(event)!!
+        phone.blind = true
+        assertEquals(Undone.NO_ANSWER, editor.putBack(event, was, saved))
+        phone.blind = false
+        phone.refuse = { it.startsWith("update") }
+        assertEquals(Undone.NO_ANSWER, editor.putBack(event, was, saved))
+        phone.refuse = { false }
+        phone.events.getValue(10)[Events.DELETED] = 1
+        assertEquals(Undone.GONE, editor.putBack(event, was, saved))
+    }
+
+    @Test fun aReminderThatDidntComeBackIsFinishedByTheNextUndo() {
+        clientCall(); phone.reminder(10, 30)
+        val event = call()
+        val was = editor.open(event)!!
+        editor.change(event, was, edit(was).copy(begin = at("15:30"), end = at("16:15"), leads = mapOf(was.alerts.single().id to Lead.NONE)))
+        val saved = editor.open(event)!!
+        phone.refuse = { it.startsWith("insert reminders") }
+        assertEquals(Undone.NO_ANSWER, editor.putBack(event, was, saved))
+        phone.refuse = { false }
+        assertEquals(Undone.DONE, editor.putBack(event, was, saved))
+        assertEquals(30, editor.open(event)!!.lead)
+    }
+
+    // Every year
+
+    @Test fun aYearlyEventIsStoredWithALengthAndNoEnd() {
+        val birthday = EventDraft("Sam’s birthday", utcDay("2027-03-03"), utcDay("2027-03-04"), allDay = true, yearly = true)
+        val saved = editor.add(source("Personal"), birthday)
+        val row = row(saved)
+        assertEquals(listOf<Any?>("FREQ=YEARLY", "P1D", null), listOf(row[Events.RRULE], row[Events.DURATION], row[Events.DTEND]))
+        assertEquals("found again, not added twice", saved, editor.look(Trace(source("Personal"), birthday, emptySet())))
+        assertEquals(Undone.DONE, editor.remove((saved as Saved.Done).id, birthday))
+        val call = EventDraft("Yearly call", at("17:00"), at("17:30"), yearly = true)
+        assertEquals("P1800S", row(editor.add(source("Work"), call))[Events.DURATION])
     }
 }

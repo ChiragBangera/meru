@@ -99,7 +99,9 @@ name, on this repository's releases only).
   checklist item, not the whole shopping task), "the report is done".
 - **Events**: "add this season's race weekends". It looks them up, keeps only dates it
   found written in a source, and asks before adding anything without a start time.
-  Events go to Meru as tasks, or to your phone's calendar once you allow it.
+  Something with a time and no place named becomes a task in Meru. Say "event" or
+  "calendar" and it goes to your Google Calendar, once you turn that on in Meru. You can
+  also ask what's on, and rename or move a single event.
 - **How it went**: "how was my week?", "how much did I read this month?". The answers
   come from the same calculation as Meru's Effort page, so the numbers match.
 - **Undo**: every saved change shows on screen with Undo, newest first.
@@ -136,7 +138,7 @@ background audio without one).
 3. Paste a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey).
    Optionally add a [Tavily](https://app.tavily.com) key for better web search; without
    one, lookups use Wikipedia.
-4. Optionally allow the phone calendar.
+4. Optionally turn on Google Calendar for voice, in Meru: Settings → Talk to Meru.
 
 In Meru itself none of this is needed: its own Settings → Talk to Meru has the keys.
 
@@ -182,8 +184,8 @@ named websites, nothing from the tests.
 ## Your data and keys
 
 During a session, Meru Live sends your voice or text, a short summary of your day, the
-results of its actions and, if allowed, your calendar's next 7 days to Google's Gemini
-API under your key. Lookups send search terms to Tavily or Wikipedia. Your keys are
+results of its actions to Google's Gemini API under your key. If you turned the calendar
+on, that includes the names, times and places of the events it finds, only when you ask. Lookups send search terms to Tavily or Wikipedia. Your keys are
 encrypted with Android Keystore and leave the phone only to the service they belong to.
 The conversation is held in memory for the session and not saved. There are no
 accounts, analytics or servers of ours. Full policy: [docs/PRIVACY.md](../docs/PRIVACY.md).
@@ -228,7 +230,10 @@ nothing.
 | `LiveSession.kt` | The Gemini Live connection: audio in and out, interruptions, the claim and language checks. |
 | `MeruPort.kt` | The door into Meru, and finding the right Meru. |
 | `FakeMeru.kt` | A pretend Meru for tests and evals; also checks events before they're saved. |
-| `PhoneCalendar.kt` | The phone's calendar through `CalendarContract`. |
+| `VoiceEvents.kt`, `SaidWords.kt`, `EventMatch.kt` | Every rule about spoken events: what was said, which event fits, when to ask, save, or undo. Runs inside Meru. |
+| `EventBook.kt`, `PretendEventBook.kt` | The calendar those rules use. Meru gives them the phone's; tests a pretend one. |
+| `EventActions.kt`, `Where.kt` | Whether something goes to the calendar or becomes a task. |
+| `EventCard.kt`, `EventCardView.kt` | The card with the event, its choices and Undo. |
 | `WebSearch.kt`, `Grounding.kt` | Lookups, and keeping only dates the source actually states. |
 | `LiveCall.kt`, `Live.kt`, `LiveService.kt` | The session: one per process, held by a foreground service. |
 | `VoiceScreen.kt`, `VoiceRing.kt`, `HoldMic.kt`, `SettingsPanel.kt` | The screens, the animated ring and the mic. |

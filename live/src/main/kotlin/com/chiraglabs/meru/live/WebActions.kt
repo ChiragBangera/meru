@@ -7,7 +7,7 @@ internal class WebActions(
     private val web: Web?,
     private val note: (String) -> Unit,
     private val heard: () -> List<String>,
-    private val eventDesk: EventDesk,
+    private val found: FoundLists,
     private val evidence: ActionEvidence,
 ) {
     /**
@@ -22,7 +22,15 @@ internal class WebActions(
         return u in openable || heard().any { it.contains(u, ignoreCase = true) }
     }
 
+    /** What was just read in their calendar must not end up in a search nobody asked for. */
+    private fun unasked(): JSONObject? {
+        val last = heard().lastOrNull()?.lowercase() ?: return null
+        if (last != evidence.calendarLookedUpFor || ASKS_WEB.containsMatchIn(last)) return null
+        return JSONObject().put("error", "they asked about their calendar, not for a web search. Answer from what find_events gave.")
+    }
+
     fun search(args: JSONObject): JSONObject {
+        unasked()?.let { return it }
         evidence.lookedUpFor = heard().lastOrNull()?.lowercase()
         val w = web ?: return JSONObject().put("error", "no web here")
         val q = args.optString("query").trim()
@@ -32,10 +40,11 @@ internal class WebActions(
         val r = w.search(q, need)
         r.optJSONArray("sources")?.let { src -> (0 until src.length()).mapNotNull { src.optJSONObject(it)?.optString("url") }
             .forEach { openable += it.substringBefore('#').trimEnd('/') } }
-        return if (r.has("error")) r else small(secondLook(w, need, r, eventDesk.keepList(need, r.optString("answer"))))
+        return if (r.has("error")) r else small(secondLook(w, need, r, found.keepList(need, r.optString("answer"))))
     }
 
     fun read(args: JSONObject): JSONObject {
+        unasked()?.let { return it }
         evidence.lookedUpFor = heard().lastOrNull()?.lowercase()
         val w = web ?: return JSONObject().put("error", "no web here")
         val url = args.optString("url").trim()
@@ -43,8 +52,8 @@ internal class WebActions(
         if (!canOpen(url)) return JSONObject().put("error", "only pages your searches found this session can be opened: search first")
         note("→ reading: $url")
         val r = w.readPage(url, args.optString("need").ifBlank { "the main facts" })
-        eventDesk.pageRead()
-        return if (r.has("error")) r else small(eventDesk.keepList(args.optString("need"), r.optString("answer"), fromPage = true).put("via", url))
+        found.pageRead()
+        return if (r.has("error")) r else small(found.keepList(args.optString("need"), r.optString("answer"), fromPage = true).put("via", url))
     }
 
     /**
@@ -63,12 +72,12 @@ internal class WebActions(
             note("→ reading: $url")
             val page = w.readPage(url, need)
             if (page.has("error")) continue
-            eventDesk.pageRead()
-            val better = eventDesk.keepList(need, page.optString("answer"), fromPage = true)
+            found.pageRead()
+            val better = found.keepList(need, page.optString("answer"), fromPage = true)
             val untimed = { o: JSONObject -> if (o.has("list")) o.optInt("without_time") else Int.MAX_VALUE }
-            val found = better.has("list") && (!first.has("list") || untimed(better) < untimed(first))
+            val dated = better.has("list") && (!first.has("list") || untimed(better) < untimed(first))
             val answered = !better.has("list") && !first.has("list") && !better.optString("answer").let { it.contains("MISSING") || it.startsWith("NOT FOUND") }
-            if (found || answered) return better.put("via", url)
+            if (dated || answered) return better.put("via", url)
             return first.put("also_read", host(url)).put("still_missing", better.optString("missing").ifBlank { better.optString("answer").take(160) })
         }
         return first
@@ -83,4 +92,8 @@ internal class WebActions(
     }
 
     private fun host(url: String) = url.substringAfter("://").substringBefore("/")
+
+    private companion object {
+        val ASKS_WEB = Regex("""\b(search|web|online|internet|google(?! calendar)|look (it|them|that|this) up|look up(?! (what|my|the calendar|in my)))\b""")
+    }
 }

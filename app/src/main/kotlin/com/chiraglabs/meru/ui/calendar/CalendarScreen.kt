@@ -30,6 +30,7 @@ import com.chiraglabs.meru.calendar.EventEdit
 import com.chiraglabs.meru.calendar.EventNow
 import com.chiraglabs.meru.calendar.Hold
 import com.chiraglabs.meru.calendar.Saved
+import com.chiraglabs.meru.calendar.Undone
 import com.chiraglabs.meru.calendar.Why
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.Schedule
@@ -191,12 +192,21 @@ fun CalendarScreen(
         }
     }
 
+    /** Undo for an event. When the phone doesn't answer it's offered again; what someone else changed since is [kept]. */
+    fun undoableEvent(message: String, detail: String?, kept: String, undo: () -> Undone) {
+        undoable(message, detail) {
+            when (withContext(Dispatchers.IO) { undo() }) {
+                Undone.CHANGED -> note(kept)
+                Undone.NO_ANSWER -> undoableEvent("Your phone’s calendar didn’t answer", "Try Undo again.", kept, undo)
+                Undone.DONE, Undone.GONE -> Unit
+            }
+        }
+    }
+
     /** Says an event was added, with Undo that removes it unless it has changed since. */
     fun added(id: Long, source: CalendarSource, draft: EventDraft) {
         adding = null; unsure = null; unreminded = null; addProblem = null
-        undoable("${draft.title} added to ${source.name}", addedWords(draft, CalendarModel.localDate(today), is24, context.online())) {
-            if (!withContext(Dispatchers.IO) { editor.remove(id, draft) }) note("It has changed since, so it’s still in ${source.name}.")
-        }
+        undoableEvent("${draft.title} added to ${source.name}", addedWords(draft, CalendarModel.localDate(today), is24, context.online()), "It has changed since, so it’s still in ${source.name}.") { editor.remove(id, draft) }
     }
 
     fun showAdded(result: Saved, source: CalendarSource, draft: EventDraft) {
@@ -239,8 +249,8 @@ fun CalendarScreen(
                 val name = edit.title.ifBlank { "Event" }
                 val draft = EventDraft(name, edit.begin, edit.end, was.allDay, lead = (now ?: was).lead)
                 val clock = clockWords(CalendarModel.minuteOf(edit.begin, edit.begin), is24)
-                undoable(if (moved) "$name moved to $clock" else "$name saved to ${event.source.name}", addedWords(draft, CalendarModel.localDate(today), is24, context.online())) {
-                    if (now == null || !withContext(Dispatchers.IO) { editor.putBack(event, was, now) }) note("It was changed again, so it stays as it is.")
+                undoableEvent(if (moved) "$name moved to $clock" else "$name saved to ${event.source.name}", addedWords(draft, CalendarModel.localDate(today), is24, context.online()), "It was changed again, so it stays as it is.") {
+                    if (now == null) Undone.CHANGED else editor.putBack(event, was, now)
                 }
             }
             when (result) {

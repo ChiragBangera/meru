@@ -5,8 +5,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,12 +49,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.chiraglabs.meru.MeruApp
-import com.chiraglabs.meru.live.LiveCalendar
 import com.chiraglabs.meru.live.LiveWidget
 import com.chiraglabs.meru.live.Voice
 import com.chiraglabs.meru.ui.components.AppPanel
+import com.chiraglabs.meru.ui.calendar.rememberCalendarConnect
 import com.chiraglabs.meru.ui.components.AppRow
 import com.chiraglabs.meru.ui.components.ChoiceSheet
 import com.chiraglabs.meru.ui.components.MeruSheet
@@ -64,10 +64,14 @@ import com.chiraglabs.meru.ui.components.SectionLabel
 import com.chiraglabs.meru.ui.components.SheetScaffold
 import com.chiraglabs.meru.ui.theme.MeruMono
 import com.chiraglabs.meru.ui.theme.Roles
+import com.chiraglabs.meru.ui.voice.rememberVoiceCalendar
+import com.chiraglabs.meru.voice.VoiceCalendar
 import kotlinx.coroutines.launch
 
 /** What Talk back does as it stands now: one meaning at a time. */
 internal fun talkBackLine(on: Boolean) = if (on) "Also says what it saved" else "Saves quietly and shows a tick"
+
+internal fun calendarLine(on: Boolean) = if (on) "Finds, adds and changes events when you ask" else "Events you mention go into Meru as tasks"
 
 /** Voice on the main Settings page: what people change, and the way to the rest. */
 @Composable
@@ -113,10 +117,16 @@ internal fun VoicePage(onBack: () -> Unit, startAfter: Boolean = false, onReady:
     val habits by repo.allHabits.collectAsStateWithLifecycle(initialValue = emptyList())
     var sheet by remember { mutableStateOf(if (startAfter && !voice.ready) VoiceSheet.GoogleKey else null) }
     var more by remember { mutableStateOf(false) }
-    var calendar by remember { mutableStateOf(LiveCalendar.on(context)) }
-    val askCalendar = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        LiveCalendar.set(context, LiveCalendar.permitted(context))
-        calendar = LiveCalendar.on(context)
+    // On means it works: allowed here and by Android.
+    fun calendarOn() = VoiceCalendar.on(context) && VoiceCalendar.permitted(context)
+    var calendar by remember { mutableStateOf(calendarOn()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { calendar = calendarOn() }
+    val google = (context.applicationContext as MeruApp).googleCalendar
+    val chooseCalendars = rememberCalendarConnect(google, changed = true)
+    val letVoice = rememberVoiceCalendar { on ->
+        calendar = calendarOn()
+        // Voice sees only what Meru shows, so with nothing shown there's one more thing to pick.
+        if (on && google.choices.state.value.calendars.isEmpty()) chooseCalendars()
     }
     BackHandler(onBack = onBack)
 
@@ -155,10 +165,9 @@ internal fun VoicePage(onBack: () -> Unit, startAfter: Boolean = false, onReady:
             SwitchRow("Talk back", talkBackLine(voice.talkBack), voice.talkBack, divider = false) { voice.talkBack = it }
             AppRow("Voice", value = voice.voice, onClick = { sheet = VoiceSheet.Voice })
             AppRow("Sound", value = Voice.sounds.firstOrNull { it.first == voice.sound }?.second ?: "Auto", onClick = { sheet = VoiceSheet.Sound })
-            SwitchRow("Phone calendar", if (calendar) "Meru can read it and add to it" else "Events go into Meru", calendar) { on ->
-                if (on) askCalendar.launch(LiveCalendar.permissions)
-                else {
-                    LiveCalendar.set(context, false)
+            SwitchRow("Google Calendar", calendarLine(calendar), calendar) { on ->
+                if (on) letVoice() else {
+                    VoiceCalendar.set(context, false)
                     calendar = false
                 }
             }

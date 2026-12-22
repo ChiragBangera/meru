@@ -33,28 +33,32 @@ class FakeMeru(
     override val actions = setOf("report", "get_today", "find", "check_habit", "add_count", "log_minutes", "tick_step",
         "add_habit", "update_habit", "start_timer", "stop_timer", "pause_timer", "resume_timer",
         "pause_habit", "resume_habit", "delete_habit", "add_task", "update_task", "complete_task",
-        "tick_checklist_item", "delete_task", "undo", "log_day", "add_note", "get_stats")
+        "tick_checklist_item", "delete_task", "undo", "log_day", "add_note", "get_stats",
+        "find_events", "add_events", "update_event", "answer_event")
 
-    override fun call(name: String, args: JSONObject, heard: List<String>): JSONObject = call(name, args)
+    override fun call(name: String, args: JSONObject, heard: List<String>): JSONObject = store.call(name, args, heard)
 
     private val store = FakeState(now, zone, existingLunch, onChange)
-    internal val eventDesk get() = store.eventDesk
+    /** The pretend calendar. The rules over it are the real ones ([VoiceEvents]). */
+    val book: PretendEventBook get() = store.book
+    /** Looked-up lists, for a conversation with this Meru. */
+    internal val desk = EventPreparation(now, zone)
     fun snapshot(): MeruState = store.snapshot()
     override fun brief(): String = store.brief()
-    fun call(name: String, a: JSONObject): JSONObject = store.call(name, a)
+    fun call(name: String, a: JSONObject): JSONObject = store.call(name, a, emptyList())
     val dayLog get() = store.state.dayLog
     val notes get() = store.state.notes
     fun currentDate(): LocalDate = store.now().toLocalDate()
     fun keepList(what: String, answer: String, fromPage: Boolean = false) =
-        eventDesk.keepList(what, answer, fromPage)
-    fun pageRead() = eventDesk.pageRead()
+        desk.found.keepList(what, answer, fromPage)
+    fun pageRead() = desk.found.pageRead()
 
-    fun whenOf(e: Event): String = eventDesk.preparation.whenOf(e)
-    fun human(d: LocalDate?, t: LocalTime?): String = eventDesk.preparation.human(d, t)
+    fun whenOf(e: Event): String = desk.whenOf(e)
+    fun human(d: LocalDate?, t: LocalTime?): String = desk.human(d, t)
 
     companion object {
         /** Minutes before a timed task or event that Meru reminds, as Meru does (VoiceActions.DEFAULT_BEFORE). */
-        const val DEFAULT_BEFORE = EventPreparation.DEFAULT_BEFORE
+        const val DEFAULT_BEFORE = 10
         /** The moments every Meru starts with, for planning habits after/before one. */
         val MOMENTS = listOf("Waking up", "Coffee", "Shower", "Lunch", "Work ends", "Dinner", "Bedtime")
         fun norm(s: String) = VoiceNames.norm(s)

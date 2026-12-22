@@ -17,6 +17,7 @@ internal class Recorder : LiveEvents {
     val idles = mutableListOf<String>()
     val claims = mutableListOf<String>()
     val tools = mutableListOf<String>()
+    val results = mutableListOf<JSONObject>()
     val yours = mutableListOf<Pair<String, Boolean>>()
     @Volatile var silentSaves = 0
     @Volatile var nothingDone = 0
@@ -29,7 +30,7 @@ internal class Recorder : LiveEvents {
     override fun latency(fromLastWordMs: Long?, fromServerEndMs: Long?) = Unit
     override fun tokens(total: Int) = Unit
     override fun searched(queries: String) = Unit
-    override fun tool(name: String, args: JSONObject, result: JSONObject) { synchronized(this) { tools += name } }
+    override fun tool(name: String, args: JSONObject, result: JSONObject) { synchronized(this) { tools += name; results += result } }
     override fun ended(reason: String) = Unit
     override fun ready() { ready = true }
     override fun idle(reply: String) { synchronized(this) { idles += reply } }

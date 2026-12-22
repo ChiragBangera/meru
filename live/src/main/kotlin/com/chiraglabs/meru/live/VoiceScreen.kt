@@ -95,7 +95,7 @@ internal fun VoiceScreen(call: LiveCall, talk: () -> Unit, panel: (Sheet) -> Uni
         // After a session ends, go back to a clean start: a new session re-reads less than a
         // long one. Saved changes stay on screen a little longer, with their Undo.
         if (done && !call.demo && chat.error == null) LaunchedEffect(chat) {
-            kotlinx.coroutines.delay(if (chat.saved.isEmpty()) 2_500 else 8_000)
+            kotlinx.coroutines.delay(if (chat.saved.isEmpty() && chat.card == null) 2_500 else 10_000)
             if (!call.active && call.phase == Phase.Done) call.reset()
         }
         val scale by animateFloatAsState(when (phase) { Phase.Done -> .68f; Phase.Asking -> .84f; else -> 1f })
@@ -125,20 +125,23 @@ internal fun VoiceScreen(call: LiveCall, talk: () -> Unit, panel: (Sheet) -> Uni
             }
             when {
                 done -> {
+                    chat.card?.let { EventPanel(it, call) }
                     val saved = chat.saved
                     Caption(when (saved.size) { 0 -> "No changes saved"; 1 -> "1 change saved"; else -> "${saved.size} changes saved" })
-                    saved.asReversed().forEachIndexed { i, turn -> Receipt(turn, i == 0 && call.canUndo, call::undo) }
+                    if (chat.card == null) saved.asReversed().forEachIndexed { i, turn -> Receipt(turn, i == 0 && call.canUndo, call::undo) }
                     Note("${chat.tokens} tokens this session")
                 }
                 phase == Phase.Ready -> Caption(if (call.configured) "Tap the mic, or hold it to talk" else "Tap the mic to set up")
                 phase == Phase.Muted -> Caption(if (call.holdMode) "Hold the mic to talk" else "Tap the mic to resume")
                 else -> {
-                    if (call.options.captions || phase == Phase.Asking) {
+                    val card = chat.card
+                    if (card != null) EventPanel(card, call)
+                    else if (call.options.captions || phase == Phase.Asking) {
                         val words = chat.caption
                         val text = if (words.length > 120) "…" + words.takeLast(115).substringAfter(' ') else words
                         Caption(text + if (phase == Phase.Listening && words.isNotBlank() && chat.turns.lastOrNull()?.user == true) "│" else "")
                     }
-                    if (chat.receiptVisible && chat.lastChange >= 0) Receipt(chat.turns[chat.lastChange], call.canUndo, call::undo)
+                    if (card == null && chat.receiptVisible && chat.lastChange >= 0) Receipt(chat.turns[chat.lastChange], call.canUndo, call::undo)
                     if (chat.reminderChoice && phase == Phase.Asking) ReminderChoices(call)
                 }
             }
@@ -180,6 +183,28 @@ private fun Caption(text: String) {
     Text(text, Modifier.widthIn(max = 292.dp).fillMaxWidth(), fontSize = 25.sp, lineHeight = 33.sp, textAlign = TextAlign.Center,
         style = LocalTextStyle.current.copy(lineBreak = LineBreak.Heading),
         letterSpacing = (-.55).sp, fontWeight = FontWeight.Medium, color = White)
+}
+
+/** What Meru answered about an event. Its calendars and its Android settings are Meru's, so those buttons open Meru. */
+@Composable
+private fun EventPanel(card: EventCard, call: LiveCall) {
+    val context = LocalContext.current
+    val meru = remember { RealMeru.installed(context) }
+    val tint = when (card.kind) { EventCard.Kind.DONE -> Color(0xff86dabb); EventCard.Kind.ASK -> Gold; EventCard.Kind.FAIL -> Color(0xffffab9d) }
+    Column(Modifier.fillMaxWidth().background(Raised, RoundedCornerShape(19.dp)).padding(14.dp)) {
+        Text(card.kicker, color = tint, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = .6.sp)
+        Text(card.line, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold)
+        EventCardLines(card)
+        if (card.undo && call.canUndo) TextButton(onClick = call::undo, contentPadding = PaddingValues(0.dp)) { Text("Undo") }
+        EventCardActions(card, { call.answer(it.id) }, { b ->
+            when (b.act) {
+                EventCard.Act.ANSWER -> call.answer(b.value)
+                EventCard.Act.UNDO -> call.undo()
+                else -> if (!context.openFor(b, meru ?: context.packageName) && meru != null)
+                    context.packageManager.getLaunchIntentForPackage(meru)?.let { runCatching { context.startActivity(it) } }
+            }
+        })
+    }
 }
 
 @Composable

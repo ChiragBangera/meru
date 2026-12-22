@@ -28,6 +28,5 @@ object Brain {
     internal fun days(now: LocalDateTime) = VoiceInstructions.days(now)
     fun resolve(name: String, args: JSONObject) = ActionNames.resolve(name, args)
     fun forModel(result: JSONObject) = ActionNames.forModel(result)
-    fun tools(real: Boolean = false, report: Boolean = true, actions: Set<String> = emptySet()) =
-        ActionCatalogue.tools(real, report, actions)
+    fun tools(report: Boolean = true, actions: Set<String> = emptySet()) = ActionCatalogue.tools(report, actions)
 }

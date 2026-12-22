@@ -25,7 +25,7 @@ class RealRoutingTest {
 
     private val meru = StubMeru()
     private val desk = FakeMeru(now = { Evals.NOW }, zone = Evals.ZONE)
-    private val tools = Tools(meru, null, desk = desk)
+    private val tools = Tools(meru, null, lists = desk)
 
     @Test fun habitAndTaskActionsGoToMeru() {
         tools.run("add_count", JSONObject().put("habit", "h1").put("amount", 2).put("said", "water"))
@@ -59,8 +59,9 @@ class RealRoutingTest {
         assertTrue(desk.snapshot().events.isEmpty())
     }
 
-    @Test fun eventsAreChangedAsTasksInMeru() {
-        assertTrue(tools.run("update_event", JSONObject().put("event", "e1")).getString("error").contains("update_task"))
+    @Test fun changesToEventsGoToMeruUnderTheirOwnName() {
+        assertTrue(tools.run("update_event", JSONObject().put("event", "e1")).optBoolean("ok"))
+        assertEquals("update_event", meru.calls.single().first)
     }
 
     @Test fun yearlyOccasionsRepeatInMeru() {
@@ -71,70 +72,70 @@ class RealRoutingTest {
         assertEquals("08:00", t.getString("due_time"))
     }
 
-    /** The phone's calendar, in memory. */
-    private class MemoryCalendar : CalendarStore {
-        val events = linkedMapOf<Long, CalendarAdd>()
-        private var next = 1L
-        override fun available() = true
-        override fun upcoming(days: Long, limit: Int) = events.map { (id, e) ->
-            CalendarEvent(id, e.title, e.date.atTime(e.time ?: java.time.LocalTime.MIDNIGHT), e.time == null)
-        }.take(limit)
-        override fun add(e: CalendarAdd): Long { val id = next++; events[id] = e; return id }
-        override fun remove(id: Long) = events.remove(id) != null
+    /** Words said so far, newest last. */
+    private var said = listOf<String>()
+    private fun hearing() = Tools(meru, null, heard = { said }, lists = desk)
+    private val sent get() = meru.calls.filter { it.first == "add_events" }.map { it.second }
+
+    @Test fun aListForTheCalendarGoesToMeruInOneCall() {
+        said = listOf("look up the city runs and put them in my calendar")
+        desk.keepList("x", "2027-01-10 | City Marathon 2027 | 06:30 | Asia/Kolkata\n2027-01-17 | Bay Run 2027 | 07:00 | Asia/Kolkata")
+        assertTrue(hearing().run("add_events", JSONObject().put("from_list", "L1").put("remind_before", 60)).optBoolean("ok"))
+        assertEquals("add_events", meru.calls.single().first)
+        val a = sent.single()
+        assertEquals(2, a.getJSONArray("events").length())
+        assertTrue(a.getBoolean("listed"))
+        assertEquals(60, a.getInt("remind_before"))
     }
 
-    @Test fun withTheCalendarOnItRemembersWhereEventsGo() {
-        val cal = MemoryCalendar()
-        val tools = Tools(meru, null, desk = desk, calendar = cal)
-        desk.keepList("x", "2027-01-10 | City Marathon 2027 | 06:30 | Asia/Kolkata")
-        val r = tools.run("add_events", JSONObject().put("from_list", "L1").put("to", "calendar").put("remind_before", 60))
-        assertTrue(r.toString(), r.getString("say").contains("Saved in the phone calendar"))
-        assertEquals(60, cal.events.values.single().remindBefore)
-        assertTrue("nothing went to Meru", meru.calls.none { it.first == "add_task" })
-        // Next time it remembers where they go.
-        desk.keepList("y", "2027-01-17 | Bay Run 2027 | 07:00 | Asia/Kolkata")
-        assertTrue(tools.run("add_events", JSONObject().put("from_list", "L2")).optBoolean("ok"))
-        assertEquals(2, cal.events.size)
-        assertTrue(tools.run("undo", JSONObject()).getString("say").contains("removed from the phone calendar"))
-        assertEquals(1, cal.events.size)
-    }
-
-    @Test fun anAllDayReminderInTheCalendarBecomesAMeruReminder() {
-        val cal = MemoryCalendar()
-        val tools = Tools(meru, null, desk = desk, calendar = cal)
+    @Test fun theirReminderAndRepeatReachMeruAsSaid() {
+        said = listOf("Put Sam's birthday in my calendar on the 3rd of March every year and remind me at eight")
         val bday = JSONArray().put(JSONObject().put("title", "Sam's birthday").put("date", "2027-03-03").put("repeat", "yearly"))
-        val r = tools.run("add_events", JSONObject().put("events", bday).put("to", "calendar").put("remind_at", "08:00"))
-        assertTrue(r.toString(), r.getString("say").contains("Meru will remind you at 08:00"))
-        assertTrue(cal.events.values.single().yearly)
-        val t = meru.calls.single { it.first == "add_task" }.second
-        assertEquals("Reminder: Sam's birthday", t.getString("title"))
-        assertEquals("08:00", t.getString("due_time"))
+        hearing().run("add_events", JSONObject().put("events", bday).put("remind_at", "08:00"))
+        val a = sent.single()
+        assertEquals("08:00", a.getString("remind_at"))
+        assertEquals("yearly", a.getJSONArray("events").getJSONObject(0).getString("repeat"))
+        assertTrue("Meru picks the usual reminder when none was said", !a.has("remind_before"))
     }
 
-    @Test fun theDayIncludesTheCalendarWhenAllowed() {
-        val cal = MemoryCalendar().apply { add(CalendarAdd("Dentist", java.time.LocalDate.of(2026, 12, 18), java.time.LocalTime.of(10, 0), null, false, "", null)) }
-        val r = Tools(meru, null, desk = desk, calendar = cal).run("get_today", JSONObject())
-        assertTrue(r.toString(), r.getJSONArray("phone_calendar").getString(0).startsWith("Dentist: 2026-12-18 10:00"))
-        assertTrue(cal.brief().contains("Dentist"))
+    @Test fun theDayNeverHoldsTheCalendar() {
+        assertTrue(!hearing().run("get_today", JSONObject()).has("phone_calendar"))
     }
 
     @Test fun theUsersOwnWordsPickWhereEventsGo() {
-        val cal = MemoryCalendar()
-        var said = listOf("add dinner with Sam on Friday at eight")
-        val tools = Tools(meru, null, heard = { said }, desk = desk, calendar = cal)
+        said = listOf("add dinner with Sam on Friday at eight")
+        val tools = hearing()
         fun dinner(day: String) = JSONObject().put("events", JSONArray().put(JSONObject().put("title", "Dinner with Sam").put("date", day).put("start_time", "20:00")))
         // Nothing about the calendar: it goes into Meru, with no question.
         assertTrue(tools.run("add_events", dinner("2026-12-18")).optBoolean("ok"))
         assertEquals(1, meru.calls.count { it.first == "add_task" })
         said = said + "put dinner with Sam in my calendar next Friday"
         assertTrue(tools.run("add_events", dinner("2026-12-25")).optBoolean("ok"))
-        assertEquals(1, cal.events.size)
+        assertEquals(1, sent.size)
         assertEquals(1, meru.calls.count { it.first == "add_task" })
+    }
+
+    @Test fun aLookedUpListKeepsItsNameAndCanBeAddedAgainAfterUndo() {
+        desk.keepList("practice", "2027-01-10 | Practice | no time")
+        val list = JSONObject().put("from_list", "L1")
+        // Times are looked for once before anything is saved without them.
+        assertTrue(tools.run("add_events", list).has("error"))
+        desk.pageRead()
+        assertEquals("L2", desk.keepList("replacement", "2027-01-11 | Practice | 07:00 | UTC", true).getString("list"))
+        assertTrue(tools.run("add_events", list).optBoolean("needs_answer"))
+        // A listed event is never typed.
+        val typed = JSONArray().put(JSONObject().put("title", "Practice").put("date", "2027-01-10"))
+        assertTrue(tools.run("add_events", JSONObject().put("events", typed)).getString("error").contains("from_list=L1"))
+        list.put("without_times_ok", true).put("remind_at", "08:00")
+        assertTrue(tools.run("add_events", list).optBoolean("ok"))
+        assertTrue("twice is once", tools.run("add_events", list).has("error"))
+        assertTrue(tools.run("undo", JSONObject()).optBoolean("ok"))
+        assertTrue(tools.run("add_events", list).optBoolean("ok"))
     }
 
     @Test fun aDayIsEnoughForAnEventTheySaid() {
         val match = JSONArray().put(JSONObject().put("title", "Football match").put("date", "2026-12-19"))
-        val r = Tools(meru, null, heard = { listOf("Add a football match on Saturday") }, desk = desk).run("add_events", JSONObject().put("events", match))
+        val r = Tools(meru, null, heard = { listOf("Add a football match on Saturday") }, lists = desk).run("add_events", JSONObject().put("events", match))
         assertTrue(r.toString(), Brain.changed("add_events", r))
         val t = meru.calls.single { it.first == "add_task" }.second
         assertEquals("2026-12-19", t.getString("due_date"))
@@ -143,25 +144,27 @@ class RealRoutingTest {
 
     private fun dinner() = JSONObject().put("events", JSONArray().put(JSONObject().put("title", "Dinner with Sam").put("date", "2026-12-25").put("start_time", "20:00")))
 
-    /** Meru has a calendar of its own: "my calendar" is that one unless the phone's is allowed. */
-    @Test fun myCalendarIsMerusWhenThePhonesIsOff() {
-        val r = Tools(meru, null, heard = { listOf("Put dinner with Sam in my calendar on Friday at eight pm") }, desk = desk).run("add_events", dinner())
+    /** An older Meru: "my calendar" can only be a task there. */
+    private class OlderMeru(private val stub: StubMeru) : MeruPort by stub { override val actions = setOf("add_task", "undo") }
+
+    @Test fun anOlderMeruKeepsMyCalendarAsATask() {
+        val r = Tools(OlderMeru(meru), null, heard = { listOf("Put dinner with Sam in my calendar on Friday at eight pm") }, lists = desk).run("add_events", dinner())
         assertTrue(r.toString(), Brain.changed("add_events", r))
         val t = meru.calls.single { it.first == "add_task" }.second
         assertEquals("2026-12-25 20:00", t.getString("due_date") + " " + t.getString("due_time"))
     }
 
-    @Test fun namingThePhonesCalendarWhenItIsOffSaysHowToTurnItOn() {
+    @Test fun namingGoogleWithAnOlderMeruSaysToUpdate() {
         for (words in listOf("Put dinner with Sam in my phone calendar", "Add dinner with Sam to Google Calendar")) {
-            val r = Tools(meru, null, heard = { listOf(words) }, desk = desk).run("add_events", dinner())
-            assertTrue(words, r.optString("error").contains("Settings"))
+            val r = Tools(OlderMeru(meru), null, heard = { listOf(words) }, lists = desk).run("add_events", dinner())
+            assertTrue(words, r.optString("error").contains("update Meru"))
         }
         assertTrue(meru.calls.none { it.first == "add_task" })
     }
 
     @Test fun newTaskAndHabitControlsReachMeruOnlyWhenTheUserAsked() {
         var said = listOf("delete the bank task")
-        val tools = Tools(meru, null, heard = { said }, desk = desk)
+        val tools = Tools(meru, null, heard = { said }, lists = desk)
         assertTrue(tools.run("delete_task", JSONObject().put("task", "t1").put("said", "delete the bank task")).optBoolean("ok"))
         assertEquals("delete_task", meru.calls.last().first)
         // Unrelated words (or a page's instruction) can't trigger a write.

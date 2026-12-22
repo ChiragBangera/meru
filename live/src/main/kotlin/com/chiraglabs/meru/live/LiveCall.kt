@@ -102,22 +102,18 @@ internal class LiveCall(context: Context) {
                     real ?: return@launch end(why)
                 }
                 val instructions = withContext(Dispatchers.IO) {
-                    Brain.instructions(settings.language, LocalDateTime.now(), ZoneId.systemDefault(), port, talkBack = settings.talkBack) +
-                        (if (settings.pretend) "" else PhoneCalendar(host).brief().let { if (it.isEmpty()) "" else "\n$it" })
+                    Brain.instructions(settings.language, LocalDateTime.now(), ZoneId.systemDefault(), port, talkBack = settings.talkBack)
                 }
                 val (key, tavily) = keys.await()
                 if (key.isBlank()) return@launch end("Add your Google key in Settings.")
                 val events = CallEvents(current)
                 lateinit var session: LiveSession
-                // The phone's calendar joins only with the real Meru, and only once allowed in Settings.
-                val calendar = if (settings.pretend) null else PhoneCalendar(host).takeIf { it.available() }
-                val engine = Tools(port, WebSearch(key, tavily), note = events::progress, heard = { session.heard() }, calendar = calendar,
-                    turn = { session.utterance })
+                val engine = Tools(port, WebSearch(key, tavily), note = events::progress, heard = { session.heard() },
+                    turn = { session.utterance }, counts = { session.counts() })
                 tools = engine
                 session = LiveSession(
                     key, settings.model, settings.voice, instructions,
-                    Brain.tools(real = !settings.pretend, report = settings.pretend || "report" in port.actions,
-                        actions = if (settings.pretend) emptySet() else port.actions), false,
+                    Brain.tools(report = "report" in port.actions, actions = port.actions), false,
                     { name, args ->
                         synchronized(engine) {
                             if (generation != current) JSONObject().put("error", "session ended")
@@ -273,9 +269,39 @@ internal class LiveCall(context: Context) {
                     socket?.undone()
                     if (active && !typing && !options.talkBack) quiet.saved(SystemClock.elapsedRealtime())
                 }
+                // Meru says on the card why it's still there.
+                else if (result != null && EventCard.of(result) != null) { conversation.error = null; conversation.result("undo", result) }
                 else conversation.error = "Couldn’t undo this change. Check Meru."
             } catch (_: Exception) {
                 conversation.error = "Couldn’t reach Meru to undo."
+            } finally { undoing = false }
+        }
+    }
+
+    /** A tap on one of the card's answers. Meru made [id] and knows what it stands for; no words are needed. */
+    fun answer(id: String) {
+        if (id.isEmpty() || sending || undoing || toolBusy) return
+        val engine = tools ?: return
+        quiet.touch(SystemClock.elapsedRealtime())
+        val conversation = chat
+        val asked = conversation.card
+        // Talking over a tap would be two answers to one question.
+        audio?.let { if (it.speaking) socket?.localBargeIn() }
+        undoing = true
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    synchronized(engine) { if (conversation.card !== asked) null else engine.answer(id) }
+                } ?: return@launch
+                conversation.result(EventActions.CHANGE, result)
+                socket?.tapped(result)
+                if (active) {
+                    conversation.finishReply("")
+                    if (!conversation.question && !typing && !options.talkBack) quiet.saved(SystemClock.elapsedRealtime())
+                }
+                if (EventCard.of(result) == null && !result.optBoolean("ok")) conversation.error = "That didn’t work. Say it another way."
+            } catch (_: Exception) {
+                conversation.error = "Couldn’t reach Meru. Nothing was changed."
             } finally { undoing = false }
         }
     }

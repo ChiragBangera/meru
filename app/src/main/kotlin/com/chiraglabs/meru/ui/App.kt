@@ -780,7 +780,20 @@ fun MeruApp(
                 )
             }
         }
-            com.chiraglabs.meru.ui.voice.VoiceCard(voice, micAt)
+            // The card's buttons that need one of Meru's own sheets. The sheet can outlast the card.
+            var turnOn by remember { mutableStateOf<com.chiraglabs.meru.live.EventCard.Button?>(null) }
+            val chooseCalendars = com.chiraglabs.meru.ui.calendar.rememberCalendarConnect(app.googleCalendar, changed = true)
+            val letVoice = com.chiraglabs.meru.ui.voice.rememberVoiceCalendar { on ->
+                turnOn?.let { if (on) voice.carryOn(it) }
+                turnOn = null
+            }
+            com.chiraglabs.meru.ui.voice.VoiceCard(voice, micAt) { button ->
+                when (button.act) {
+                    com.chiraglabs.meru.live.EventCard.Act.TURN_ON -> { turnOn = button; letVoice() }
+                    com.chiraglabs.meru.live.EventCard.Act.CHOOSE_CALENDARS -> chooseCalendars()
+                    else -> Unit
+                }
+            }
             }
             }
     }

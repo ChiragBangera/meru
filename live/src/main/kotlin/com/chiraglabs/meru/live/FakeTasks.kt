@@ -43,6 +43,7 @@ internal fun FakeState.addTask(a: JSONObject): JSONObject = write("add task") {
 internal fun FakeState.reminderBefore(a: JSONObject, date: LocalDate?, time: LocalTime?, had: Int?): Int? {
     if (time == null) return null
     val asked = if (a.has("remind_before")) a.optInt("remind_before", DEFAULT_BEFORE) else had ?: DEFAULT_BEFORE
+    if (asked < 0) return null
     val m = asked.coerceIn(0, 24 * 60)
     val due = ZonedDateTime.of(date ?: now().toLocalDate(), time, zone).toInstant().toEpochMilli()
     return if (due - m * 60_000L <= now().atZone(zone).toInstant().toEpochMilli()) 0 else m
@@ -51,7 +52,7 @@ internal fun FakeState.reminderBefore(a: JSONObject, date: LocalDate?, time: Loc
 /** As Meru says it: ", reminder at 14:50 (10 minutes before)". */
 internal fun FakeState.taskReminder(t: Task): String {
     val at = t.dueTime ?: return ""
-    val m = t.remindBefore ?: 0
+    val m = t.remindBefore ?: return ", no reminder"
     val when_ = at.minusMinutes(m.toLong()).format(DateTimeFormatter.ofPattern("HH:mm"))
     return if (m == 0) ", reminder at $when_" else ", reminder at $when_ ($m minutes before)"
 }

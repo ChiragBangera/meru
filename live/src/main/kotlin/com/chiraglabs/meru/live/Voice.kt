@@ -49,6 +49,8 @@ class Voice private constructor(context: Context) {
     val words get() = call.chat.caption
     /** What was just saved, or undone. */
     val done get() = call.doneLine
+    /** What Meru shows about an event, or a timed task, just asked about: the words, the choices and the buttons. */
+    val card get() = call.chat.card
     val error get() = call.chat.error
     val savedCount get() = call.chat.saved.size
     val canUndo get() = call.canUndo && call.chat.receiptVisible
@@ -70,6 +72,18 @@ class Voice private constructor(context: Context) {
     /** A scripted session on a pretend day, to look at: no key, no connection, no mic, nothing saved. */
     fun preview() = call.preview()
     fun undo() = call.undo()
+    fun choose(choice: EventCard.Choice) = call.answer(choice.id)
+    /** "Turn on" was answered with yes in Meru's sheet: do what was asked before it. */
+    fun carryOn(button: EventCard.Button) = call.answer(button.value)
+    /** A button's tap. True when it was for the voice session; the rest open something ([openFor]) or a sheet of Meru's. */
+    fun press(button: EventCard.Button): Boolean {
+        when (button.act) {
+            EventCard.Act.ANSWER -> call.answer(button.value)
+            EventCard.Act.UNDO -> call.undo()
+            else -> return false
+        }
+        return true
+    }
     fun toggleMute() = call.toggleMute()
     fun holdStart() = call.holdStart()
     fun holdEnd() = call.holdEnd()
@@ -132,7 +146,19 @@ class Voice private constructor(context: Context) {
     fun permissionChanged() = Thread { runCatching { LiveWidget.refresh(app) } }.start()
 
     /** Green is only for what worked: an error leaves the ring grey. */
-    internal val phase get() = if (error != null && !on) Phase.Muted else call.phase
+    internal val phase get() = call.phase.let { now ->
+        val quiet = now == Phase.Listening || now == Phase.Done || now == Phase.Asking
+        when {
+            error != null && !on -> Phase.Muted
+            quiet -> when (card?.kind) {
+                EventCard.Kind.DONE -> Phase.Done
+                EventCard.Kind.ASK -> Phase.Asking
+                EventCard.Kind.FAIL -> Phase.Muted
+                null -> now
+            }
+            else -> now
+        }
+    }
     internal fun volume() = call.volume()
 }
 

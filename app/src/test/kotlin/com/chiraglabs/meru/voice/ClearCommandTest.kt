@@ -62,7 +62,7 @@ class ClearCommandTest {
             override val label = "Meru"
             override fun brief() = runBlocking { voice.brief() }
             override fun call(name: String, args: JSONObject, heard: List<String>) = runBlocking { voice.call(name, args, heard) }
-        }, null, heard = { heard.toList() }, desk = FakeMeru(now = { LocalDateTime.ofInstant(Instant.ofEpochMilli(clock), zone) }, zone = zone))
+        }, null, heard = { heard.toList() }, lists = FakeMeru(now = { LocalDateTime.ofInstant(Instant.ofEpochMilli(clock), zone) }, zone = zone))
     }
 
     @After fun tearDown() = db.close()

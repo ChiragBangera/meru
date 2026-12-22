@@ -1,9 +1,12 @@
 package com.chiraglabs.meru.voice
 
+import android.text.format.DateFormat
 import com.chiraglabs.meru.MeruApp
 import com.chiraglabs.meru.live.MeruPort
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import kotlin.random.Random
 
 /**
  * Meru Live inside Meru: voice calls Meru's actions directly, in the same app. No door, no
@@ -11,7 +14,7 @@ import org.json.JSONObject
  * the same code the voice door uses for the separate app. One per session, so undo is per session.
  */
 class LocalMeru(app: MeruApp) : MeruPort {
-    private val voice = VoiceActions(app.repository, app.database, timer = AppVoiceTimer(app))
+    private val voice = voiceActions(app)
 
     override val label = "Meru"
     override val actions: Set<String> get() = VoiceContract.ACTIONS.toSet()
@@ -21,3 +24,12 @@ class LocalMeru(app: MeruApp) : MeruPort {
 
     override fun brief(): String = runBlocking { voice.brief() }
 }
+
+/** Meru's actions over its real data, for voice in Meru and for the voice door. */
+internal fun voiceActions(app: MeruApp) = VoiceActions(
+    app.repository, app.database, timer = AppVoiceTimer(app),
+    usual = { app.settings.remindBefore.first() },
+    book = GoogleEventBook(app.googleCalendar, app.calendarEditor) { VoiceCalendar.state(app) },
+    is24 = { DateFormat.is24HourFormat(app) },
+    firstRef = Random.nextInt(100, 900),
+)

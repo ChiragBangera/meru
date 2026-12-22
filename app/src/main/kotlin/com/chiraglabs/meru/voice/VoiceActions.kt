@@ -1,7 +1,14 @@
 package com.chiraglabs.meru.voice
 
 import androidx.room.withTransaction
+import com.chiraglabs.meru.live.BookTask
+import com.chiraglabs.meru.live.EventBook
+import com.chiraglabs.meru.live.EventCard
 import com.chiraglabs.meru.live.HabitCreation
+import com.chiraglabs.meru.live.Outcome
+import com.chiraglabs.meru.live.TaskBook
+import com.chiraglabs.meru.live.VoiceEvents
+import com.chiraglabs.meru.data.Lead
 import com.chiraglabs.meru.data.AppDatabase
 import com.chiraglabs.meru.data.BEFORE_MOMENT_MINUTES
 import com.chiraglabs.meru.data.ChecklistItem
@@ -56,8 +63,8 @@ import java.util.Locale
  * - dates and times that have passed are refused, and ambiguous names get one question;
  * - every change can be undone.
  *
- * Ids are short and typed: "h12" a habit, "t5" a task. No calendar events here: those are
- * either timed tasks (add_task with a time) or the phone's calendar, which Meru Live writes.
+ * Ids are short and typed: "h12" a habit, "t5" a task, "e3" an event. Events follow the rules in
+ * [VoiceEvents], over the calendars shown in Meru. Undo is one list for all of them.
  */
 class VoiceActions(
     private val repo: Repository,
@@ -65,9 +72,19 @@ class VoiceActions(
     private val now: () -> Long = System::currentTimeMillis,
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val timer: VoiceTimer? = null,
+    /** The usual reminder; null until the person has picked one. */
+    private val usual: suspend () -> Int? = { null },
+    /** The calendars shown in Meru. Without one, the event actions say so. */
+    book: EventBook? = null,
+    is24: () -> Boolean = { false },
+    /** The first event reference; Meru starts each time somewhere else, so an old one never fits. */
+    firstRef: Int = 1,
 ) {
     private val lock = Mutex()
-    private val undo = ArrayDeque<Pair<String, suspend () -> Unit>>()
+    /** The way back for each change; it answers with its own words, or null for the usual ones. */
+    private val undo = ArrayDeque<Pair<String, suspend () -> JSONObject?>>()
+    private val wording = PhoneWording(now, { zone }, is24)
+    private val events: VoiceEvents? = book?.let { VoiceEvents(it, EventTasks(), wording, now, zone, usual, firstRef) }
 
     private val liveLog = LiveLog(repo, db, now, zone, ::remember)
 
@@ -79,7 +96,7 @@ class VoiceActions(
         val spoken = current.ifBlank { args.optString("said") }
         // A model may verify today's list between asking about a meal and routing the answer.
         if (name !in setOf(VoiceContract.LOG_DAY, VoiceContract.CHECK_HABIT, VoiceContract.ADD_HABIT,
-                VoiceContract.GET_TODAY, VoiceContract.FIND, VoiceContract.REPORT, VoiceContract.GET_STATS)) liveLog.clear()
+                VoiceContract.GET_TODAY, VoiceContract.FIND, VoiceContract.REPORT, VoiceContract.GET_STATS, VoiceContract.FIND_EVENTS)) liveLog.clear()
         val out = runCatching {
             when (name) {
                 VoiceContract.BRIEF -> JSONObject().put("brief", brief())
@@ -110,6 +127,10 @@ class VoiceActions(
                 VoiceContract.TICK_CHECKLIST_ITEM -> tickItem(args.optString("task"), args.optString("item"), args.optBoolean("done", true), args.optString("said"))
                 VoiceContract.DELETE_TASK -> deleteTask(args.optString("task"))
                 VoiceContract.UNDO -> undoLast()
+                VoiceContract.FIND_EVENTS -> events?.find(args, heard) ?: noCalendar()
+                VoiceContract.ADD_EVENTS -> events?.add(args, heard)?.let(::keep) ?: noCalendar()
+                VoiceContract.UPDATE_EVENT -> events?.change(args, heard)?.let(::keep) ?: noCalendar()
+                VoiceContract.ANSWER_EVENT -> events?.answer(args)?.let(::keep) ?: noCalendar()
                 VoiceContract.LOG_DAY -> countedDrink(args, spoken) ?: liveLog.run(args, spoken, hasTranscript = current.isNotBlank())
                 VoiceContract.ADD_NOTE -> addNote(args)
                 else -> err("unknown action $name")
@@ -772,11 +793,12 @@ class VoiceActions(
             ?: return err("no stage '$stageWord'. Stages: ${stages.joinToString { it.name }}")
         if (stage != null && stage.id == STAGE_DONE) return err("Add the task first, then complete it.")
         val tagIds = resolveTags(strings(a.optJSONArray("tags"))) ?: return miss!!
+        val lead = if (dueAt != null && !allDay) before(a, dueAt, null) else Lead.NONE
         var t = TaskEntity(
             title = title, dueAt = dueAt, allDay = allDay, priority = priority(a.optString("priority"), 1),
             checklistJson = encodeChecklist(strings(a.optJSONArray("checklist")).map { ChecklistItem(it) }),
-            notes = a.optString("notes").trim(), reminderEnabled = dueAt != null && !allDay,
-            remindBefore = if (dueAt != null && !allDay) before(a, dueAt, null) else null,
+            notes = a.optString("notes").trim(), reminderEnabled = lead != Lead.NONE,
+            remindBefore = lead.takeIf { it != Lead.NONE },
             stage = (stage?.id ?: 0L).toInt(),
             createdAt = now(), updatedAt = now(),
         )
@@ -796,7 +818,17 @@ class VoiceActions(
                 (if (saved.priority != 1) ", ${priorityName(saved.priority)} priority" else "") +
                 (if (items > 0) ", with $items checklist items" else "") +
                 (if (tagIds.isNotEmpty()) ", tagged ${strings(a.optJSONArray("tags")).joinToString(", ")}" else "") + ".",
-        ).put("id", "t$id")
+        ).put("id", "t$id").put(EventCard.KEY, taskCard(saved).json())
+    }
+
+    /** "Review slides, today 5 pm" over "Task in Meru · reminder at 4:50 pm". */
+    private fun taskCard(t: TaskEntity): EventCard {
+        val at = t.dueAt
+        val day = at?.let { wording.day(localDate(it), true) }?.let { if (it == "Today" || it == "Tomorrow") it.lowercase() else it }
+        val lead = if (at == null || t.allDay || !t.reminderEnabled) null else t.remindBefore ?: 0
+        val under = listOfNotNull("Task in Meru", TaskRepeat.words(t), lead?.let { "reminder at ${wording.clock(at!! - it * 60_000L)}" })
+        return EventCard(EventCard.Kind.DONE, "DONE", t.title + (day?.let { ", $it" } ?: "") + if (at != null && !t.allDay) " ${wording.clock(at)}" else "",
+            listOf(EventCard.Line(under.joinToString(" · "), task = true)), undo = true)
     }
 
     private suspend fun updateTask(a: JSONObject, spoken: String): JSONObject {
@@ -812,14 +844,16 @@ class VoiceActions(
             }
         } else if (a.has("due_date") || a.has("due_time")) {
             val (d, allDay) = due(a, keep = t, spoken) ?: return miss!!
-            u = u.copy(dueAt = d, allDay = allDay, reminderEnabled = d != null && !allDay,
-                remindBefore = if (d != null && !allDay) before(a, d, t.remindBefore) else null)
+            val lead = if (d != null && !allDay) before(a, d, had(t)) else Lead.NONE
+            u = u.copy(dueAt = d, allDay = allDay, reminderEnabled = lead != Lead.NONE, remindBefore = lead.takeIf { it != Lead.NONE })
             changed += "due ${whenOf(u)}" + reminderWords(u)
         }
         if (a.has("remind_before") && !clearDue && !a.has("due_date") && !a.has("due_time")) {
             val d = u.dueAt
             if (d == null || u.allDay) return err("\"${u.title}\" has no due time to remind before. Ask for one.")
-            u = u.copy(remindBefore = before(a, d, t.remindBefore), reminderEnabled = true); changed += reminderWords(u).removePrefix(", ")
+            val lead = before(a, d, had(t))
+            u = u.copy(remindBefore = lead.takeIf { it != Lead.NONE }, reminderEnabled = lead != Lead.NONE)
+            changed += reminderWords(u).removePrefix(", ").ifEmpty { "no reminder" }
         }
         a.optString("priority").takeIf { it.isNotBlank() }?.let { s ->
             val p = priority(s, t.priority)
@@ -935,11 +969,40 @@ class VoiceActions(
 
     private suspend fun undoLast(): JSONObject {
         val (label, back) = undo.lastOrNull() ?: return err("nothing to undo")
-        back()
-        undo.removeLast()
+        val said = back()
+        // The phone didn't answer: it stays the next thing to undo.
+        if (said?.optBoolean("again") != true) undo.removeLast()
+        events?.close()
         // Said again after an undo, a drink is a new one.
         counted = null
-        return ok("Undone ($label).")
+        return said ?: ok("Undone ($label).")
+    }
+
+    // ---------------------------------------------------------------- events
+
+    private fun noCalendar() = err("this Meru has no calendar for voice")
+
+    /** One undo entry for the whole request, with the rest. */
+    private fun keep(o: Outcome): JSONObject {
+        o.undo?.let { push("event", it) }
+        return o.json
+    }
+
+    /** Tasks for the event rules: the same saving, whose way back goes with the event's. Runs inside [call]'s lock. */
+    private inner class EventTasks : TaskBook {
+        override suspend fun timed(from: Long, until: Long) = db.taskDao().observeAll().first()
+            .filter { !it.done && !it.allDay && it.dueAt != null && it.dueAt in from until until }
+            .map { BookTask("t${it.id}", it.title, it.dueAt!!, it.durationMinutes ?: 0) }
+
+        override suspend fun add(args: JSONObject, heard: List<String>) = taking { addTask(args, heard.lastOrNull().orEmpty()) }
+        override suspend fun change(id: String, args: JSONObject, heard: List<String>) = taking { updateTask(args.put("task", id), heard.lastOrNull().orEmpty()) }
+
+        private suspend fun taking(act: suspend () -> JSONObject): Outcome {
+            val before = undo.lastOrNull()
+            val out = act()
+            val mine = undo.lastOrNull()?.takeIf { it !== before }?.also { undo.removeLast() } ?: return Outcome(out)
+            return Outcome(out) { mine.second() ?: ok("Undone (${mine.first}).") }
+        }
     }
 
     // ---------------------------------------------------------------- the day log and notes
@@ -958,6 +1021,12 @@ class VoiceActions(
     }
 
     private fun remember(label: String, back: suspend () -> Unit) {
+        // Something else was saved, so an open question about an event is over.
+        events?.close()
+        push(label) { back(); null }
+    }
+
+    private fun push(label: String, back: suspend () -> JSONObject?) {
         undo.addLast(label to back)
         while (undo.size > 30) undo.removeFirst()
     }
@@ -1052,15 +1121,17 @@ class VoiceActions(
     private fun localDate(ms: Long): LocalDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
 
     /**
-     * Minutes before a timed due time to remind. What the user said ([a] remind_before, 0 = at the
-     * time), else what the task had, else 10: something at 3 reminds at 2:50 unless told otherwise.
-     * Too close to now to remind earlier: at the time.
+     * Minutes before a timed due time to remind, or [Lead.NONE]. What the user said ([a]
+     * remind_before, 0 = at the time, -1 = none), else what the task had, else the usual
+     * reminder, else 10. Too close to now to ring early: at the time.
      */
-    private fun before(a: JSONObject, due: Long, had: Int?): Int {
-        val asked = if (a.has("remind_before")) a.optInt("remind_before", DEFAULT_BEFORE).coerceIn(0, 24 * 60) else null
-        val m = asked ?: had ?: DEFAULT_BEFORE
-        return if (due - m * 60_000L <= now()) 0 else m
+    private suspend fun before(a: JSONObject, due: Long, had: Int?): Int {
+        val asked = if (a.has("remind_before")) a.optInt("remind_before", Lead.SUGGESTED).coerceIn(Lead.NONE, 24 * 60) else null
+        return Lead.fit(asked ?: had ?: usual() ?: Lead.SUGGESTED, due, now())
     }
+
+    /** The reminder a timed task has now. Null for one without a time: it gets the usual one when it's given one. */
+    private fun had(t: TaskEntity): Int? = if (t.dueAt == null || t.allDay) null else if (!t.reminderEnabled) Lead.NONE else t.remindBefore ?: Lead.AT_START
 
     /** ", I'll remind you at 14:50 (10 minutes before)", for the voice to say. */
     private fun reminderWords(t: TaskEntity): String {
@@ -1240,7 +1311,6 @@ class VoiceActions(
 
     companion object {
         /** Minutes before a timed task or event that Meru reminds, unless the user says otherwise. */
-        const val DEFAULT_BEFORE = 10
         private const val MAX_TEXT = 1_000
         private const val MAX_ANSWER = 8_000
         private const val SAME_DRINK_MS = 15_000L

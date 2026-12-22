@@ -14,7 +14,7 @@ import com.chiraglabs.meru.data.Lead
 import java.time.ZoneId
 
 /** A new event. An all-day one runs from midnight to midnight UTC, as Android stores it. */
-data class EventDraft(val title: String, val begin: Long, val end: Long, val allDay: Boolean = false, val place: String = "", val lead: Int = Lead.NONE)
+data class EventDraft(val title: String, val begin: Long, val end: Long, val allDay: Boolean = false, val place: String = "", val lead: Int = Lead.NONE, val yearly: Boolean = false)
 
 /** One reminder stored with an event. Meru changes only pop-ups with a time of their own, never emails or the calendar's usual one. */
 data class Alert(val id: Long, val minutes: Int, val method: Int) {
@@ -76,6 +76,9 @@ sealed interface Saved {
     data class Held(val now: EventNow) : Saved
 }
 
+/** What Undo came to. NO_ANSWER: the phone couldn't say or refused, so it can be tried again. */
+enum class Undone { DONE, GONE, CHANGED, NO_ANSWER }
+
 /**
  * The only place Meru writes to Google's calendars on the phone. It looks again right before a
  * change and right after it, writes only the fields that differ, and says what it found.
@@ -105,7 +108,8 @@ class CalendarEditor(private val context: Context, private val google: GoogleCal
                 put(Events.TITLE, draft.title)
                 if (draft.place.isNotBlank()) put(Events.EVENT_LOCATION, draft.place)
                 put(Events.DTSTART, draft.begin)
-                put(Events.DTEND, draft.end)
+                // Android keeps a repeating event's length, never its end.
+                if (draft.yearly) { put(Events.RRULE, YEARLY); put(Events.DURATION, draft.duration) } else put(Events.DTEND, draft.end)
                 put(Events.ALL_DAY, if (draft.allDay) 1 else 0)
                 put(Events.EVENT_TIMEZONE, if (draft.allDay) "UTC" else zone.id)
             })
@@ -175,19 +179,31 @@ class CalendarEditor(private val context: Context, private val google: GoogleCal
     }
 
     /** Undo for [change]: back to how it [was], unless someone has changed it since it was [saved]. */
-    fun putBack(event: CalEvent, was: EventNow, saved: EventNow): Boolean {
-        val now = open(event)?.takeIf { it.sameAs(saved) } ?: return false
-        val leads = now.alerts.filter { it.ours }.associate { a -> a.id to (was.alerts.firstOrNull { it.id == a.id }?.minutes ?: Lead.NONE) }
-        if (change(event, now, EventEdit(was.title, was.place, was.begin, was.end, leads)) != Saved.Done(event.id)) return false
-        return was.alerts.filter { it.ours }.all { remind(event.id, it.minutes) }
+    fun putBack(event: CalEvent, was: EventNow, saved: EventNow): Undone {
+        if (!allowed()) return Undone.NO_ANSWER
+        val now = open(event) ?: return Undone.GONE
+        if (now.hold == Hold.UNREAD) return Undone.NO_ANSWER
+        fun EventNow.times() = copy(alerts = emptyList())
+        // Back already, all but its reminder: an Undo that was cut short is finished.
+        val half = was.times() != saved.times() && now.times() == was.times()
+        if (!half && !now.sameAs(saved)) return Undone.CHANGED
+        val leads = now.alerts.filter { it.ours }.associate { a -> a.id to (was.alerts.firstOrNull { it.id == a.id }?.minutes ?: if (half && was.alerts.any { it.ours && it.minutes == a.minutes }) a.minutes else Lead.NONE) }
+        return when (change(event, now, EventEdit(was.title, was.place, was.begin, was.end, leads))) {
+            is Saved.Done -> if (was.alerts.filter { it.ours }.all { remind(event.id, it.minutes) }) Undone.DONE else Undone.NO_ANSWER
+            Saved.Gone -> Undone.GONE
+            is Saved.Changed, is Saved.Held -> Undone.CHANGED
+            else -> Undone.NO_ANSWER
+        }
     }
 
-    /** Undo for [add]: removes the event unless someone has changed it since. */
-    fun remove(id: Long, draft: EventDraft): Boolean {
-        val row = (read(id) ?: return false).firstOrNull() ?: return true
-        if (row.title != draft.title || row.place != draft.place || row.begin != draft.begin || row.end != draft.end) return false
+    /** Undo for [add]: removes the event unless someone has changed it since, or added guests, notes or a repeat. */
+    fun remove(id: Long, draft: EventDraft): Undone {
+        val row = (read(id) ?: return Undone.NO_ANSWER).firstOrNull() ?: return Undone.GONE
+        if (row.title != draft.title || row.place != draft.place || row.begin != draft.begin || row.end != draft.end || row.repeats != draft.yearly || row.notes) return Undone.CHANGED
+        val source = google.sources().firstOrNull { it.id == row.calendar } ?: return Undone.NO_ANSWER
+        if ((people(id, source) ?: return Undone.NO_ANSWER).any) return Undone.CHANGED
         runCatching { phone.delete(ContentUris.withAppendedId(Events.CONTENT_URI, id), null, null) }
-        return read(id)?.isEmpty() == true
+        return if (read(id)?.isEmpty() == true) Undone.DONE else Undone.NO_ANSWER
     }
 
     private fun setLead(event: Long, id: Long, lead: Int): Boolean {
@@ -198,7 +214,7 @@ class CalendarEditor(private val context: Context, private val google: GoogleCal
         return stored() == true
     }
 
-    private class Row(val calendar: Long, val title: String, val place: String, val begin: Long, val end: Long, val allDay: Boolean, val repeats: Boolean, val organizer: String)
+    private class Row(val calendar: Long, val title: String, val place: String, val begin: Long, val end: Long, val allDay: Boolean, val repeats: Boolean, val organizer: String, val notes: Boolean)
 
     /** Empty once it's deleted; null when the phone couldn't say. */
     private fun read(id: Long): List<Row>? = rows(
@@ -206,18 +222,20 @@ class CalendarEditor(private val context: Context, private val google: GoogleCal
         listOf(
             Events.CALENDAR_ID, Events.TITLE, Events.EVENT_LOCATION, Events.DTSTART, Events.DTEND, Events.ALL_DAY, Events.DELETED,
             Events.RRULE, Events.RDATE, Events.ORIGINAL_ID, Events.ORIGINAL_SYNC_ID, Events.ORGANIZER,
+            Events.DURATION, Events.DESCRIPTION,
         ),
     ) { c ->
         if (c.getInt(6) == 1) null else Row(
-            c.getLong(0), c.getString(1).orEmpty(), c.getString(2).orEmpty(), c.getLong(3), c.getLong(4), c.getInt(5) == 1,
-            repeats = (7..10).any { !c.getString(it).isNullOrBlank() }, organizer = c.getString(11).orEmpty(),
+            c.getLong(0), c.getString(1).orEmpty(), c.getString(2).orEmpty(), c.getLong(3), if (c.isNull(4)) c.getLong(3) + (length(c.getString(12)) ?: 0) else c.getLong(4), c.getInt(5) == 1,
+            repeats = (7..10).any { !c.getString(it).isNullOrBlank() }, organizer = c.getString(11).orEmpty(), notes = !c.getString(13).isNullOrBlank(),
         )
     }
 
     /** Events in the same calendar with the same name and time. Null when the phone couldn't say. */
     private fun like(source: CalendarSource, draft: EventDraft): Set<Long>? = rows(
         Events.CONTENT_URI, listOf(Events._ID, Events.DELETED),
-        listOf(Events.CALENDAR_ID, Events.TITLE, Events.DTSTART, Events.DTEND), listOf(source.id.toString(), draft.title, draft.begin.toString(), draft.end.toString()),
+        listOf(Events.CALENDAR_ID, Events.TITLE, Events.DTSTART) + if (draft.yearly) listOf(Events.RRULE, Events.DURATION) else listOf(Events.DTEND),
+        listOf(source.id.toString(), draft.title, draft.begin.toString()) + if (draft.yearly) listOf(YEARLY, draft.duration) else listOf(draft.end.toString()),
     ) { c -> c.getLong(0).takeIf { c.getInt(1) == 0 } }?.toSet()
 
     private fun alerts(id: Long): List<Alert>? =
@@ -240,5 +258,13 @@ class CalendarEditor(private val context: Context, private val google: GoogleCal
 
     private companion object {
         const val DAY = 86_400_000L
+        const val YEARLY = "FREQ=YEARLY"
+
+        val EventDraft.duration get() = if (allDay) "P${(end - begin) / DAY}D" else "P${(end - begin) / 1000}S"
+
+        /** "P1D", "P1800S", "PT1H30M" as milliseconds. */
+        fun length(duration: String?): Long? = duration?.let { d ->
+            Regex("""(\d+)([WDHMS])""").findAll(d).sumOf { m -> m.groupValues[1].toLong() * when (m.groupValues[2]) { "W" -> 7 * DAY; "D" -> DAY; "H" -> 3_600_000L; "M" -> 60_000L; else -> 1000L } }
+        }
     }
 }

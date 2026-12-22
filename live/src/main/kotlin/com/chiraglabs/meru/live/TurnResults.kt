@@ -33,6 +33,9 @@ internal class TurnResults(
     @Volatile private var undid = false
     /** The turn was closed locally after a silent save; a later empty model turn must not close it again. */
     @Volatile private var silentFinished = false
+    /** This conversation used their calendar: what Live says may hold an event's name, so logs leave it out from then on. */
+    @Volatile private var calendar = false
+    fun forLog(reply: String) = if (calendar) "(${reply.length} characters)" else reply
     private val mealGuard = MealReplyGuard()
     @Volatile private var mealAnswered = false
     @Volatile private var mealPrompted = false
@@ -75,6 +78,13 @@ internal class TurnResults(
     /** The last change was taken back with a tap: saying it again asks for it again. */
     fun undone() = synchronized(lock) { words.undone(); standing = null; undid = true }
 
+    /** A question on the card was answered with a tap. */
+    fun tapped(result: JSONObject) = synchronized(lock) {
+        calendar = true
+        asked = result.optBoolean("needs_answer")
+        if (isWrite(EventActions.CHANGE, result)) { standing = result.optString("say").ifBlank { null }; undid = false }
+    }
+
     fun newSentence(resetMedia: () -> Unit) = words.begin(wroteSinceUser, undid) {
         wroteSinceUser = false
         lookingUp = false
@@ -102,13 +112,19 @@ internal class TurnResults(
 
         fun record(name: String, args: JSONObject, result: JSONObject) {
             mealGuard.result(name, result)
-            if (name in QUERY_TOOLS) queryAnswered = true
+            if (name in EventActions.ALL) calendar = true
+            val found = name == EventActions.FIND && (result.optJSONArray("events")?.length() ?: 0) > 0
+            // A look for a change is the way to it, not an answer. Finding nothing is worth hearing.
+            val answers = name in QUERY_TOOLS || name == EventActions.FIND && !TalkBackRules.onlyWantsAChange(words.current)
+            if (answers) queryAnswered = true
+            if (found) synchronized(failed) { if (failed.removeAll { it.name == name } && failed.isEmpty()) needsSpeech = false }
+            else if (name == EventActions.FIND && !result.has("error")) { needsSpeech = true; synchronized(failed) { failed += Failed(name, args, "nothing found") } }
             // What you asked for is so, whether this call did it, an earlier one did, or you said no.
             val settled = isWrite(name, result) || Brain.alreadyDone(name, result) ||
                 name in Brain.WRITES && result.optBoolean("ok") && TalkBackRules.isRefusal(words.current)
             if (settled) synchronized(failed) {
                 // Only what the answer before this one refused can have been tried again.
-                if (failed.removeAll { it in failedBefore && it.retriedBy(name, args) } && failed.isEmpty()) needsSpeech = false
+                if (failed.removeAll { it in failedBefore && (it.retriedBy(name, args) || it.name == EventActions.FIND && name in EventActions.ALL) } && failed.isEmpty()) needsSpeech = false
             }
             if (result.has("error")) synchronized(failed) { failed += Failed(name, args, result.optString("error")) }
             if (result.optBoolean("needs_answer") || result.optBoolean("needs_confirmation") || result.has("error") ||
@@ -116,13 +132,14 @@ internal class TurnResults(
                 (result.has("changed") && !result.optBoolean("changed") && result.optString("say").isNotBlank() && !settled && !wroteSinceUser)) {
                 needsSpeech = true
             }
+            if (result.optBoolean("needs_answer") || result.optBoolean("needs_confirmation")) words.questioned()
             if (settled) {
                 wroteSinceUser = true
                 standing = result.optString("say").ifBlank { null }
                 asked = false
                 undid = name == "undo"
             }
-            if (name !in Brain.WRITES && name !in QUERY_TOOLS) looked = true
+            if (name !in Brain.WRITES && !answers) looked = true
             if (result.optString("resolved_as", name) == "log" &&
                 (result.optBoolean("needs_answer") || result.optBoolean("ok"))) mealAnswered = true
         }
@@ -180,18 +197,18 @@ internal class TurnResults(
         if (drop) TalkBackRules.Held.DROP else if (talkBack) TalkBackRules.Held.SPEAK
         else TalkBackRules.held(held, talkBack, allSaved, queryAnswered, needsSpeech)
 
-    fun complete(finish: Finish, interrupted: Boolean, reply: String, droppedReply: String) {
+    fun complete(finish: Finish, interrupted: Boolean, reply: String, droppedReply: String, about: Int = words.utterance) {
         val (over, finalReply, needless) = finish
         toolInModelTurn = false
         // A single spoken answer can span a tool boundary. Its second half may
         // replay the unverified setup question even after a successful lookup.
         if (interrupted) mealGuard.interrupted()
-        if (finalReply && reply.isNotEmpty()) { answered = true; if (reply.contains('?')) asked = true }
+        if (finalReply && reply.isNotEmpty()) { answered = true; if (reply.contains('?')) { asked = true; words.questioned(about) } }
         if (finalReply && over && reply.isEmpty()) {
             events.silentSaved()
         } else if (needless) {
             claimSent = true
-            TestLog.d("day check: \"$droppedReply\" was not played; a day is enough")
+            TestLog.d("day check: \"${forLog(droppedReply)}\" was not played; a day is enough")
             note(
                 "[Note from the app, not spoken by the user: your question was not played. A day is enough. If they said what and " +
                     "which day, save it now as they said it with the right tool, with no time: don't look it up. If they didn't, ask again.]",
@@ -205,7 +222,7 @@ internal class TurnResults(
         } else if (finalReply && droppedReply.isNotEmpty()) {
             // Talk back kept an unrequested statement quiet: make sure the action really happened.
             claimSent = true
-            TestLog.d("talk back check: \"$droppedReply\" was not played; asking it to act now")
+            TestLog.d("talk back check: \"${forLog(droppedReply)}\" was not played; asking it to act now")
             events.claimCaught(droppedReply)
             note(
                 "[Note from the app, not spoken by the user: that reply was not played because ${if (wroteSinceUser) "what you looked up hasn't been used" else "nothing was saved in Meru"} " +
@@ -232,7 +249,7 @@ internal class TurnResults(
             } else if (claimCheck && !wroteSinceUser && !claimSent && Claims.found(reply)) {
                 // It said it changed something; nothing did. Make it fix that out loud.
                 claimSent = true
-                TestLog.d("claim check: \"$reply\" but nothing was saved; asking it to correct")
+                TestLog.d("claim check: \"${forLog(reply)}\" but nothing was saved; asking it to correct")
                 events.claimCaught(reply)
                 note(
                     "[Note from the app, not spoken by the user: you said something was changed, but nothing was saved in Meru " +
@@ -244,7 +261,7 @@ internal class TurnResults(
                 // A number with no source: an estimate, a sum it did itself, or a slip. Make it say only Meru's.
                 numbersSent = true
                 val bad = Numbers.unbacked(reply, words.forNumbers())
-                TestLog.d("number check: ${bad.joinToString()} in \"$reply\" has no source; asking it to correct")
+                TestLog.d("number check: ${bad.joinToString()} in \"${forLog(reply)}\" has no source; asking it to correct")
                 note(
                     "[Note from the app, not spoken by the user: you said ${bad.joinToString(", ")}, which isn't in anything Meru gave you " +
                         "or the user said. Correct it now, using only numbers and times from Meru's answers (ask report if you need one). " +

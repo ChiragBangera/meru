@@ -88,8 +88,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.chiraglabs.meru.live.EventCard
+import com.chiraglabs.meru.live.EventCardActions
+import com.chiraglabs.meru.live.EventCardLines
 import com.chiraglabs.meru.live.Voice
 import com.chiraglabs.meru.live.VoiceRing
+import com.chiraglabs.meru.live.openFor
 import com.chiraglabs.meru.ui.focus.Focus
 import com.chiraglabs.meru.ui.theme.Elevation
 import com.chiraglabs.meru.ui.theme.InkSaffron
@@ -145,16 +149,25 @@ fun rememberVoiceStart(voice: Voice, onSetUp: () -> Unit): () -> Unit {
  * Talking to Meru, over whatever page you're on. The card grows out of the mic you tapped and
  * goes back into it; the page stays live underneath, so you see the thing you named tick itself.
  * Dark ink in both themes, like the focusing bar: something is running now.
+ * [onSheet]: a button that needs one of Meru's own sheets, like choosing calendars.
  */
 @Composable
-fun VoiceCard(voice: Voice, mic: Offset?, modifier: Modifier = Modifier) {
+fun VoiceCard(voice: Voice, mic: Offset?, modifier: Modifier = Modifier, onSheet: (EventCard.Button) -> Unit = {}) {
     // An ended session stays a moment, so its result and Undo can be used.
     var seen by remember { mutableStateOf(false) }
     val state = voice.state
-    LaunchedEffect(voice.on, state, voice.error, voice.done) {
+    val card = voice.card
+    LaunchedEffect(voice.on, state, voice.error, voice.done, card) {
         if (voice.on) { seen = true; return@LaunchedEffect }
         if (!seen) return@LaunchedEffect
-        delay(when { voice.error != null -> 6_000L; voice.savedCount > 0 -> 3_000L; else -> 0L })
+        // Something to tap needs time to read first; so does a refusal.
+        val tappable = card != null && (card.buttons.isNotEmpty() || card.choices.isNotEmpty())
+        delay(when {
+            voice.error == null && tappable -> 10_000L
+            voice.error != null || card?.kind == EventCard.Kind.FAIL -> 6_000L
+            voice.savedCount > 0 || card != null -> 3_000L
+            else -> 0L
+        })
         seen = false
     }
     val shown = voice.on || seen
@@ -195,7 +208,7 @@ fun VoiceCard(voice: Voice, mic: Offset?, modifier: Modifier = Modifier) {
                     .background(lerp(micColor, InkCard, if (reduce) 1f else (grow.value * 1.8f).coerceIn(0f, 1f))),
             ) {
                 Box(Modifier.graphicsLayer { alpha = if (reduce) 1f else ((grow.value - .4f) / .6f).coerceIn(0f, 1f) }) {
-                    Inside(voice, state) { if (voice.on) voice.end(); seen = false }
+                    Inside(voice, state, onSheet) { if (voice.on) voice.end(); seen = false }
                 }
             }
         }
@@ -216,14 +229,21 @@ private class Bubble(private val p: Float, private val mic: Offset) : Shape {
 }
 
 @Composable
-private fun Inside(voice: Voice, state: Voice.State, onClose: () -> Unit) {
+private fun Inside(voice: Voice, state: Voice.State, onSheet: (EventCard.Button) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     var noMic by remember { mutableStateOf(!micAllowed(context)) }
     LifecycleResumeEffect(Unit) { noMic = !micAllowed(context); onPauseOrDispose { } }
     val error = voice.error
     val kept = InkSaffron.KeptDark
+    // Meru's own words about an event, until you say the next thing.
+    val card = voice.card.takeIf { error == null }
     val (kicker, tint) = when {
         error != null -> "Couldn't do that" to InkSaffron.DangerDark
+        card != null -> card.kicker to when (card.kind) {
+            EventCard.Kind.DONE -> kept
+            EventCard.Kind.ASK -> Focus.SaffronLight
+            EventCard.Kind.FAIL -> InkSaffron.DangerDark
+        }
         state == Voice.State.Saved -> "Done" to kept
         state == Voice.State.Ended -> (if (voice.savedCount > 0) "Done" else "Ended") to (if (voice.savedCount > 0) kept else Focus.ink(.6f))
         state == Voice.State.Connecting -> "One moment" to Focus.ink(.6f)
@@ -237,6 +257,7 @@ private fun Inside(voice: Voice, state: Voice.State, onClose: () -> Unit) {
     val done = voice.done
     val line = when {
         error != null -> error
+        card != null -> card.line
         (state == Voice.State.Saved || state == Voice.State.Ended) && done != null -> done
         state == Voice.State.Ended -> ""
         state == Voice.State.Muted -> "Tap the ring to talk"
@@ -249,7 +270,7 @@ private fun Inside(voice: Voice, state: Voice.State, onClose: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (state == Voice.State.Saved && error == null) {
+                    if (if (card != null) card.kind == EventCard.Kind.DONE else state == Voice.State.Saved && error == null) {
                         Icon(Icons.Rounded.Check, null, tint = kept, modifier = Modifier.padding(end = 5.dp).size(16.dp))
                     }
                     Text(
@@ -273,14 +294,15 @@ private fun Inside(voice: Voice, state: Voice.State, onClose: () -> Unit) {
                         line,
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold),
                         color = Focus.Ink,
-                        maxLines = 4,
+                        maxLines = if (card != null) 6 else 4,
                         overflow = TextOverflow.Ellipsis,
                         // Read out what was saved or went wrong, not your own words as they arrive.
                         modifier = Modifier.padding(end = 8.dp, bottom = 2.dp)
-                            .then(if (line == error || line == done) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
+                            .then(if (line == error || line == done || card != null) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
                     )
                 }
-                if (voice.canUndo && done != null && error == null && state != Voice.State.Asking) {
+                if (card != null) EventCardLines(card, Modifier.padding(end = 8.dp))
+                if (voice.canUndo && if (card != null) card.undo else done != null && error == null && state != Voice.State.Asking) {
                     Text(
                         "Undo",
                         style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.ExtraBold),
@@ -294,6 +316,7 @@ private fun Inside(voice: Voice, state: Voice.State, onClose: () -> Unit) {
                 }
             }
         }
+        if (card != null) EventCardActions(card, voice::choose, { b -> if (!voice.press(b) && !context.openFor(b)) onSheet(b) }, Modifier.padding(end = 2.dp))
         if (voice.typing && voice.on) TypeField(voice)
     }
 }
@@ -334,7 +357,8 @@ private fun TalkRing(voice: Voice, state: Voice.State) {
         contentAlignment = Alignment.Center,
     ) {
         VoiceRing(voice, Modifier.fillMaxSize())
-        if (state == Voice.State.Saved || (state == Voice.State.Ended && voice.savedCount > 0 && voice.error == null)) {
+        val card = voice.card.takeIf { voice.error == null }
+        if (if (card != null) card.kind == EventCard.Kind.DONE else state == Voice.State.Saved || (state == Voice.State.Ended && voice.savedCount > 0 && voice.error == null)) {
             Icon(Icons.Rounded.Check, null, tint = InkSaffron.KeptDark, modifier = Modifier.size(34.dp))
         }
     }

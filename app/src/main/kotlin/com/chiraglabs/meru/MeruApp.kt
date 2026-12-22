@@ -74,7 +74,7 @@ class MeruApp : Application(), Configuration.Provider {
         val scope = appScope
 
         // Before Meru's own calendar can ask for the same permission, note whether Live already had it.
-        scope.launch { com.chiraglabs.meru.live.LiveCalendar.settle(this@MeruApp) }
+        scope.launch { com.chiraglabs.meru.voice.VoiceCalendar.settle(this@MeruApp) }
 
         // A process kill mid-session can orphan Do-Not-Disturb; restore the
         // saved filter before anything else touches notification policy.

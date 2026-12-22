@@ -2,9 +2,12 @@ package com.chiraglabs.meru.live
 
 import org.json.JSONObject
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 /**
- * Routes one conversation through its Meru port, lookup lists and event destination.
+ * Routes one conversation to Meru, and keeps its lookup lists. The pretend Meru and the real
+ * one are the same thing here.
  * What goes back to the model is kept small, because it is re-read on every later turn.
  */
 class Tools(
@@ -13,34 +16,31 @@ class Tools(
     note: (String) -> Unit = {},
     /** What the user actually said lately, newest last. Creation always requires current evidence. */
     private val heard: () -> List<String> = { emptyList() },
-    /**
-     * Looked-up lists and calendar events. With the pretend Meru it is the pretend Meru itself;
-     * with the real one it checks events (dates, times, duplicates, reminders) before they are
-     * saved in Meru as timed tasks, or in the phone's calendar.
-     */
-    desk: FakeMeru? = meru as? FakeMeru,
-    /** The phone's calendar, when the user allowed it in Settings. Only used with the real Meru. */
-    private val calendar: CalendarStore? = null,
+    /** A pretend Meru whose clock and looked-up lists are used. Tests and the walkthrough put lists in it. */
+    lists: FakeMeru? = meru as? FakeMeru,
     /** Which sentence the user is on ([LiveSession.utterance]); below zero: not known. */
     turn: () -> Int = { -1 },
     /** Milliseconds, to tell an echo of the last sentence from a second helping. */
     clock: () -> Long = System::currentTimeMillis,
+    /** This sentence and the ones before it that Live's own questions followed ([LiveSession.counts]): all an event may be based on. */
+    counts: () -> List<String> = { heard().takeLast(1) },
 ) {
-    private val real = meru !== desk
-    private val eventDesk = desk?.eventDesk ?: StagedEvents()
+    /** Looked-up lists, and events checked before they are saved. */
+    private val desk = lists?.desk ?: EventPreparation(LocalDateTime::now, ZoneId.systemDefault())
     // Preserve the question across lookups. Meru still checks expiry, eligibility and identity.
     private enum class LogQuestion { REPORT, CREATION }
     private var logQuestion: LogQuestion? = null
     /** The last change was a report: a short "just log it" is about that one, not another meal. */
     private var justLogged = false
-    /** The app asked when to remind about an untimed event: the user's short reply is its answer. */
-    private var awaitingEventAnswer = false
+    /** The app asked about a looked-up list (no start times, or whether to add so many): their short reply is its answer. */
+    private var awaitingListAnswer = false
 
     private val evidence = ActionEvidence(heard)
     private val repeats = RepeatActions(turn, clock, heard)
-    private val lookups = WebActions(web, note, heard, eventDesk, evidence)
-    private val history = ActionUndo(real, meru, calendar, eventDesk, repeats)
-    private val events = EventActions(real, meru, calendar, eventDesk, heard, history)
+    private val lookups = WebActions(web, note, heard, desk.found, evidence)
+    private val history = ActionUndo(meru, repeats)
+    private val events = EventActions(meru, desk, heard, counts, turn, history)
+    private val said = counts
 
     fun run(name: String, args: JSONObject): JSONObject =
         repeats.run(name, args, { route(name, args) }, { result -> after(name, result) })
@@ -60,7 +60,10 @@ class Tools(
                 }
             }
         }
+        // Said here because the model may think a task was all there was to find.
+        if (name == "find" && events.calendar) result.put("note", "Their Google Calendar wasn't searched: that is find_events.")
         if (name in Brain.WRITES) {
+            if (name !in EventActions.ALL && Brain.changed(name, result)) events.moved()
             val action = result.optString("resolved_as", name)
             logQuestion = when {
                 !result.optBoolean("needs_answer") || action !in setOf("log", "check_habit", "add_habit") -> null
@@ -69,7 +72,7 @@ class Tools(
                 else -> LogQuestion.REPORT
             }
             justLogged = action == "log" && result.optBoolean("ok")
-            awaitingEventAnswer = name == "add_events" && result.optBoolean("needs_answer")
+            awaitingListAnswer = name == "add_events" && result.optBoolean("needs_answer") && !events.open
         }
     }
 
@@ -83,6 +86,8 @@ class Tools(
             // guessed a habit id or tried to create it. Never infer this from tool arguments.
             val meal = MEAL_REPORT.matchEntire(words)?.groupValues?.get(1)
             val aboutLog = logQuestion != null || justLogged && name == "log"
+            // "No" to Meru's question about an event is that question's answer, whatever the model called.
+            if (events.open && TalkBackRules.isRefusal(words)) return events.refuse().also { if (name !in EventActions.ALL) it.put("resolved_as", EventActions.CHANGE) }
             val normalized = when {
                 meal != null -> JSONObject().put("kind", "meal").put("label", meal)
                 aboutLog && EXISTING_CHECK.matches(words) ->
@@ -98,15 +103,15 @@ class Tools(
             }
             if (normalized != null) {
                 normalized.put("said", words)
-                evidence.fromUser("log", normalized, awaitingEventAnswer)?.let { return it }
+                evidence.fromUser("log", normalized, awaitingListAnswer)?.let { return it }
                 return dispatch("log", normalized).also { if (name != "log") it.put("resolved_as", "log") }
             }
             // An answer to an open event question ("no reminder", "nine am") is not a cancellation of a meal question.
-            if (awaitingEventAnswer && name == "add_events" && words in setOf("cancel", "never mind")) {
-                awaitingEventAnswer = false
+            if (awaitingListAnswer && name == "add_events" && words in setOf("cancel", "never mind")) {
+                awaitingListAnswer = false
                 return JSONObject().put("ok", true).put("say", "Cancelled. Nothing added.").put("changed", false)
             }
-            if (words in setOf("no", "nope", "no thanks", "cancel", "never mind") && !(awaitingEventAnswer && name == "add_events")) {
+            if (words in setOf("no", "nope", "no thanks", "cancel", "never mind") && !(awaitingListAnswer && name == "add_events")) {
                 return dispatch("log", JSONObject().put("kind", "reply").put("choice", "cancel"))
             }
             if (name != "log" && Regex("""^no[,\s]+(?:just|only) (?:log|save|record)\b""").containsMatchIn(words)) {
@@ -128,10 +133,9 @@ class Tools(
         // looked-up rows alongside from_list (the list is authoritative; drop the typed copy).
         if (name == "add_events") {
             if (args.optString("from_list").trim().isNotEmpty()) args.remove("events")
-            if (args.optString("remind_at").trim().isEmpty() && NO_REMINDER.containsMatchIn(heard().lastOrNull().orEmpty().lowercase())) {
-                args.put("remind_at", "none")
-            }
+            if (args.optString("remind_at").trim().isEmpty() && noReminder()) args.put("remind_at", "none")
         }
+        if (name in setOf("add_events", "add_task") && events.calendar && !args.has("remind_before") && noReminder()) args.put("remind_before", NO_REMINDER)
         // The model can be a day off on "tomorrow" near midnight (UTC vs the phone's date): fix the day it meant.
         if (name in setOf("add_task", "update_task", "add_events")) {
             relativeDay(heard().lastOrNull().orEmpty())?.let { day ->
@@ -142,7 +146,7 @@ class Tools(
                         if (events != null) for (i in 0 until events.length()) {
                             val e = events.optJSONObject(i) ?: continue
                             val date = e.optString("date")
-                            if (events.length() == 1 || date.isBlank() || date == eventDesk.currentDate().toString()) {
+                            if (events.length() == 1 || date.isBlank() || date == desk.currentDate().toString()) {
                                 e.put("date", day.toString())
                             }
                         }
@@ -150,9 +154,15 @@ class Tools(
                 }
             }
         }
-        if (name in Brain.WRITES) evidence.fromUser(name, args, awaitingEventAnswer)?.let { return it }
+        if (name in Brain.WRITES) evidence.fromUser(name, args, awaitingListAnswer)?.let { return it }
+        // They said "calendar" and it made a task of it.
+        if (name == "add_task" && events.calendar && Where.notATask(said())) {
+            return JSONObject().put("error", "they asked for their calendar, not a task: use add_events with events, its date and start_time.")
+        }
         return dispatch(name, args)
     }
+
+    private fun noReminder() = SAYS_NO_REMINDER.containsMatchIn(heard().lastOrNull().orEmpty().lowercase())
 
     /** The day the user last meant by "today", "tonight", "tomorrow" or "the day after tomorrow", if any. */
     private fun relativeDay(words: String): LocalDate? {
@@ -162,11 +172,11 @@ class Tools(
             "tomorrow" -> 1L
             else -> 0L
         }
-        return eventDesk.currentDate().plusDays(days)
+        return desk.currentDate().plusDays(days)
     }
 
     /** Actions the model was given. Anything else is refused, never passed on to Meru. */
-    private val known = listOf(true, false).flatMap { r -> Brain.tools(real = false, report = r).let { t -> (0 until t.length()).map { t.getJSONObject(it).getString("name") } } }.toSet() + Brain.WRITES
+    private val known = listOf(true, false).flatMap { r -> Brain.tools(report = r).let { t -> (0 until t.length()).map { t.getJSONObject(it).getString("name") } } }.toSet() + Brain.WRITES
 
     private fun dispatch(name: String, args: JSONObject): JSONObject = when (name) {
         // One action for the model, two in Meru: a note is kept apart from the day log.
@@ -174,8 +184,12 @@ class Tools(
             history.tracked("log", meru.call("add_note", JSONObject().put("text", args.optString("what")), heard()))
             else history.tracked("log", meru.call("log_day", args, heard()))
         "add_habit" -> evidence.userAskedForHabit(args) ?: history.tracked(name, meru.call(name, args, heard()))
-        "get_today" -> events.today(args)
-        "add_events", "update_event" -> events.save(name, args)
+        EventActions.FIND -> {
+            evidence.calendarLookedUpFor = heard().lastOrNull()?.lowercase()
+            events.find(args)
+        }
+        EventActions.ADD -> events.add(args)
+        EventActions.CHANGE -> events.change(args)
         "undo" -> history.undo()
         "web_search" -> lookups.search(args)
         "read_page" -> lookups.read(args)
@@ -188,6 +202,14 @@ class Tools(
         return history.undo()
     }
 
+    /** A tap on one of the card's choices or buttons: [id] is Meru's own, never the model's. */
+    internal fun answer(id: String): JSONObject {
+        logQuestion = null
+        justLogged = false
+        awaitingListAnswer = false
+        return events.answer(id)
+    }
+
     companion object {
         // Full utterances only. A named time, food, correction or negation needs normal parsing.
         internal const val ECHO_MS = 15_000L
@@ -196,7 +218,7 @@ class Tools(
         internal val SPOKEN_PAUSE = Regex("""[\s,.!…—–]+""")
         private val MEAL_REPORT = Regex("""(?:i(?:'ve| have)? )?(?:(?:just now|just|now|already) )?(?:had|ate|finished) (?:my )?(breakfast|lunch|dinner)(?: just now| now| today)?""")
         private val CREATE_MEAL = Regex("""(?:please )?(?:add|create|make) (?:a )?(?:new )?(breakfast|lunch|dinner) habit(?: and (?:mark it (?:as )?done|check it off))?""")
-        private val NO_REMINDER = Regex("""\b(no|without|skip|don'?t|do not)\b(?:\s+\w+){0,4}\s+remind(?:er|ers|ing)?\b""")
+        private val SAYS_NO_REMINDER = Regex("""\b(no|without|skip|don'?t|do not)\b(?:\s+\w+){0,4}\s+remind(?:er|ers|ing)?\b""")
 
         internal fun requestedMealHabit(user: String) =
             CREATE_MEAL.matchEntire(user.trim().trimEnd('.', '!').lowercase())?.groupValues?.get(1)

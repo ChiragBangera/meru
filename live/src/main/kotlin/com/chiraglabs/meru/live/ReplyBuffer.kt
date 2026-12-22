@@ -7,6 +7,7 @@ import android.os.SystemClock
 internal class ReplyBuffer(
     private val audio: () -> CallAudio?,
     private val events: LiveEvents,
+    private val forLog: (String) -> String,
 ) {
     /** A command's reply waiting to see whether a tool settles it; dropped if it was only chatter. */
     private val heldText = StringBuilder()
@@ -46,7 +47,7 @@ internal class ReplyBuffer(
         val heardLen = synchronized(marks) { marks.lastOrNull { it.first <= heardBytes }?.second ?: 0 }
         val heard = said.take(heardLen).trim()
         events.geminiCut(heard)
-        TestLog.d("local barge-in: heard ${heardBytes / 48} ms of ${replyReceived / 48} ms | heard: \"$heard\" | not heard: \"${said.drop(heardLen).trim()}\"")
+        TestLog.d("local barge-in: heard ${heardBytes / 48} ms of ${replyReceived / 48} ms | heard: \"${forLog(heard)}\" | not heard: \"${forLog(said.drop(heardLen).trim())}\"")
         return heard
     }
 
@@ -102,7 +103,7 @@ internal class ReplyBuffer(
             }
         }
         if (sc.interrupted) {
-            TestLog.d("interrupted (you cut in) after gemini said: ${geminiText.toString().takeLast(60)}")
+            TestLog.d("interrupted (you cut in) after gemini said: ${forLog(geminiText.toString().takeLast(60))}")
             audio()?.flush()
             muteTurn = false
             events.status("Listening (you cut in)")

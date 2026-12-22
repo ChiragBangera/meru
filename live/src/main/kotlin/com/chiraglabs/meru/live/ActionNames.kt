@@ -32,5 +32,9 @@ internal object ActionNames {
     )
 
     /** An answer as the model gets it: Meru's hints name its actions, the model knows the short tools. */
-    fun forModel(result: JSONObject): JSONObject = JSONObject(SHORT.fold(result.toString()) { t, (from, to) -> from.replace(t, to) })
+    fun forModel(result: JSONObject): JSONObject {
+        // The card is for the screen: accounts and choices the model has no use for.
+        val own = JSONObject(result.toString()).apply { remove(EventCard.KEY) }
+        return JSONObject(SHORT.fold(own.toString()) { t, (from, to) -> from.replace(t, to) })
+    }
 }

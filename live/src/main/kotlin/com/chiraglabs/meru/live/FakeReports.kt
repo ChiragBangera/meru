@@ -78,13 +78,11 @@ internal fun FakeState.today(): JSONObject = synchronized(lock) {
     s.tasks.filter { !it.done }.sortedWith(compareBy({ it.dueDate ?: LocalDate.MAX }, { -it.priority })).forEach { t ->
         tasks.put(taskJson(t, d))
     }
-    val upcoming = s.events.filter { it.date >= d }.sortedWith(compareBy({ it.date }, { it.time ?: LocalTime.MIN }))
     JSONObject()
         .put("now", now().format(DateTimeFormatter.ofPattern("EEE d MMM yyyy, HH:mm", Locale.ENGLISH)) + " ($zone)")
         .put("habits", habits)
         .put("timer", s.timer?.let { "${it.title} (${it.targetId}), ${elapsed(it)} so far" + (it.plannedMinutes?.let { p -> " of $p min" } ?: "") + (if (it.pausedAt != null) ", paused" else "") } ?: "none")
         .put("open_tasks", tasks)
-        .put("calendar", JSONObject().put("count", s.events.size).put("next", JSONArray(upcoming.take(5).map { "${it.id} ${it.title}: ${whenOf(it)}" })))
         .put("moments", JSONArray(MOMENTS))
 }
 
@@ -105,8 +103,7 @@ internal fun FakeState.brief(): String = synchronized(lock) {
             it.checklist.filter { c -> !c.done }.takeIf { l -> l.isNotEmpty() }?.let { l -> " (items: ${l.take(6).joinToString(", ") { c -> c.title }})" }.orEmpty()
     }
     "Habits: ${h.ifBlank { "none" }}. Timer: ${state.timer?.let { "${it.title} ${if (it.pausedAt != null) "paused" else "running"}" } ?: "none"}. Due now: ${t.ifBlank { "nothing" }}" +
-        (if (open.size > now.size) "; ${open.size - now.size} more open tasks" else "") + ". Moments: ${MOMENTS.joinToString(", ")}. Calendar: ${state.events.size} events" +
-        state.events.filter { it.date >= d }.sortedBy { it.date }.take(2).joinToString("") { "; ${it.id} ${it.title} ${human(it.date, it.time)}" } + "."
+        (if (open.size > now.size) "; ${open.size - now.size} more open tasks" else "") + ". Moments: ${MOMENTS.joinToString(", ")}."
 }
 
 internal fun FakeState.taskJson(t: Task, d: LocalDate): JSONObject {
@@ -131,8 +128,6 @@ internal fun FakeState.find(query: String, kind: String): JSONObject = synchroni
     }
     if (kind.isBlank() || kind == "task") state.tasks.filter { matches(q, it.title) || it.checklist.any { c -> matches(q, c.title) } }
         .forEach { out.put(taskJson(it, now().toLocalDate()).put("done", it.done)) }
-    if (kind.isBlank() || kind == "event") state.events.filter { matches(q, it.title) }.take(10)
-        .forEach { out.put(JSONObject().put("id", it.id).put("event", it.title).put("when", human(it.date, it.time))) }
     // Like Meru: a habit already done today is said plainly, so no second one is offered.
     val done = if (kind.isBlank() || kind == "habit") active.filter { it.complete && matches(q, it.title) }.map { it.title } else emptyList()
     JSONObject().put("matches", out).put("count", out.length())
