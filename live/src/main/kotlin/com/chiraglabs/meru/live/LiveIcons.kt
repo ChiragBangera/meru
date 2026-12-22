@@ -38,4 +38,5 @@ internal object LiveIcons {
     val Science = icon("M9 3h6M10 3v6L4 19q-1 2 1 2h14q2 0 1-2L14 9V3M8 14h8")
     val HourglassTop = icon("M5 3h14M5 21h14M7 3v4l10 10v4M17 3v4L7 17v4")
     val Settings = icon("M4 6h5m4 0h7M4 12h10m4 0h2M4 18h2m4 0h10M11 4a2 2 0 1 1-.01 0ZM16 10a2 2 0 1 1-.01 0ZM8 16a2 2 0 1 1-.01 0Z")
+    val OpenOutside = icon("M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4", 2f)
 }

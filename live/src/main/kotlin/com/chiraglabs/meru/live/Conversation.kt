@@ -8,7 +8,8 @@ internal enum class Phase(val label: String) {
     Speaking("Speaking"), Asking("Your turn"), Muted("Mic muted"), Done("Session ended")
 }
 
-internal data class Turn(val user: Boolean, val text: String, val change: Boolean = false, val undone: Boolean = false)
+/** [kept]: Undo was tried and Meru can't take it back any more, so it stays saved. */
+internal data class Turn(val user: Boolean, val text: String, val change: Boolean = false, val undone: Boolean = false, val kept: Boolean = false)
 
 /** Presentation only. The action return value is authoritative, including a successful no-op. */
 internal class Conversation {
@@ -20,7 +21,7 @@ internal class Conversation {
     var question by mutableStateOf(false)
     val turns = mutableStateListOf<Turn>()
     val saved get() = turns.filter { it.change && !it.undone }
-    val lastChange get() = turns.indexOfLast { it.change && !it.undone }
+    val lastChange get() = turns.indexOfLast { it.change && !it.undone && !it.kept }
     /** Bumped by every save or undo, and by "already done", so the widget can show Done briefly. */
     var completed by mutableIntStateOf(0)
         private set
@@ -29,6 +30,10 @@ internal class Conversation {
     var doneLine by mutableStateOf<String?>(null)
         private set
     private var lastDone: String? = null
+    /** What Meru shows for an answer about an event, or a timed task, until you say the next thing. Drawn only in the app itself. */
+    var card by mutableStateOf<EventCard?>(null)
+        private set
+    private var lastCard: EventCard? = null
     var error by mutableStateOf<String?>(null)
 
     fun speech(user: Boolean, words: String, fresh: Boolean) {
@@ -37,6 +42,7 @@ internal class Conversation {
             logQuestion = null
             receiptVisible = false
             doneLine = null
+            card = null
             error = null
         }
         val last = turns.lastOrNull()
@@ -61,8 +67,18 @@ internal class Conversation {
     }
 
     fun result(name: String, result: JSONObject) {
-        if (name == "add_events") reminderChoice = result.optBoolean("needs_answer")
+        val shown = EventCard.of(result)
+        if (name == "add_events") reminderChoice = result.optBoolean("needs_answer") && shown == null
         val action = result.optString("resolved_as", name)
+        if (shown != null) { card = shown; lastCard = shown }
+        if (action == "undo" && result.has("error") && shown != null) {
+            doneLine = null
+            if (!result.optBoolean("again")) {
+                // Meru has let go of it: the next Undo would be for the change before.
+                lastChange.let { if (it >= 0) turns[it] = turns[it].copy(kept = true) }
+                receiptVisible = false
+            }
+        }
         if (action in setOf("log", "check_habit", "add_habit")) {
             logQuestion = result.optString("say").takeIf { result.optBoolean("needs_answer") && it.isNotBlank() }
             logQuestion?.let { caption = it }
@@ -70,19 +86,31 @@ internal class Conversation {
         if (Brain.alreadyDone(name, result)) {
             completed++
             caption = result.optString("say").trim()
-            doneLine = brief(caption)
+            if (name in EventActions.ALL) {
+                doneLine = "Already in your calendar"
+                card = EventCard(EventCard.Kind.DONE, "DONE", caption.trimEnd('.'))
+            } else {
+                doneLine = brief(caption)
+                card = shown
+            }
+            lastCard = card
             lastDone = doneLine
             return
         }
         if (!Brain.changed(name, result)) return
         completed++
         val text = result.optString("say").trim()
-        doneLine = if (action == "undo") "Undone" else brief(text)
+        doneLine = if (action == "undo") "Undone" else shown?.notice ?: if (name in EventActions.ALL && shown != null && shown.subs.none { it.task }) "Saved" else brief(text)
         lastDone = doneLine
+        card = shown
+        lastCard = shown
         if (action == "undo") {
-            val i = lastChange
-            if (i >= 0) turns[i] = turns[i].copy(undone = true)
-            receiptVisible = false
+            // Part of it is still there, and Undo can be tried again for that.
+            if (!result.optBoolean("again")) {
+                val i = lastChange
+                if (i >= 0) turns[i] = turns[i].copy(undone = true)
+                receiptVisible = false
+            }
             caption = text
             return
         }
@@ -95,17 +123,23 @@ internal class Conversation {
     }
 
     /** "Okay, thanks", or the same thing again, asks for nothing new: what was done is still what there is to show. */
-    fun stands(still: Boolean) { doneLine = if (still) lastDone else null }
+    fun stands(still: Boolean) {
+        doneLine = if (still) lastDone else null
+        card = if (still) lastCard else null
+    }
 
     fun finishReply(reply: String) {
-        question = logQuestion != null || reminderChoice || reply.trimEnd().endsWith('?') || reply.trimEnd().endsWith('？')
+        question = logQuestion != null || reminderChoice || card?.kind == EventCard.Kind.ASK || reply.trimEnd().endsWith('?') || reply.trimEnd().endsWith('？')
         caption = logQuestion ?: reply.ifBlank { caption }
         phase = if (question) Phase.Asking else Phase.Listening
     }
 
     fun end() {
         phase = Phase.Done
-        if (doneLine == null && saved.isNotEmpty()) doneLine = lastDone
+        if (doneLine == null && saved.isNotEmpty()) {
+            doneLine = lastDone
+            if (lastCard?.kind == EventCard.Kind.DONE) card = lastCard
+        }
         question = false
         reminderChoice = false
         logQuestion = null

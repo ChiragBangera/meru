@@ -269,9 +269,39 @@ internal class LiveCall(context: Context) {
                     socket?.undone()
                     if (active && !typing && !options.talkBack) quiet.saved(SystemClock.elapsedRealtime())
                 }
+                // Meru says on the card why it's still there.
+                else if (result != null && EventCard.of(result) != null) { conversation.error = null; conversation.result("undo", result) }
                 else conversation.error = "Couldn’t undo this change. Check Meru."
             } catch (_: Exception) {
                 conversation.error = "Couldn’t reach Meru to undo."
+            } finally { undoing = false }
+        }
+    }
+
+    /** A tap on one of the card's answers. Meru made [id] and knows what it stands for; no words are needed. */
+    fun answer(id: String) {
+        if (id.isEmpty() || sending || undoing || toolBusy) return
+        val engine = tools ?: return
+        quiet.touch(SystemClock.elapsedRealtime())
+        val conversation = chat
+        val asked = conversation.card
+        // Talking over a tap would be two answers to one question.
+        audio?.let { if (it.speaking) socket?.localBargeIn() }
+        undoing = true
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    synchronized(engine) { if (conversation.card !== asked) null else engine.answer(id) }
+                } ?: return@launch
+                conversation.result(EventActions.CHANGE, result)
+                socket?.tapped(result)
+                if (active) {
+                    conversation.finishReply("")
+                    if (!conversation.question && !typing && !options.talkBack) quiet.saved(SystemClock.elapsedRealtime())
+                }
+                if (EventCard.of(result) == null && !result.optBoolean("ok")) conversation.error = "That didn’t work. Say it another way."
+            } catch (_: Exception) {
+                conversation.error = "Couldn’t reach Meru. Nothing was changed."
             } finally { undoing = false }
         }
     }

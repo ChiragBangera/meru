@@ -84,6 +84,11 @@ class RealMeru private constructor(private val context: Context, private val aut
             isMeru(pkg, certs, same)
         }.getOrDefault(false)
 
+        /** The Meru on this phone, to open it. Asks it nothing. */
+        internal fun installed(context: Context): String? = AUTHORITIES.firstNotNullOfOrNull { auth ->
+            context.packageManager.resolveContentProvider(auth, 0)?.packageName?.takeIf { trusted(context, it) }
+        }
+
         /** The Meru that answers this app, or why none does. */
         fun find(context: Context): Pair<RealMeru?, String> {
             var why = "Meru isn't installed on this phone."
