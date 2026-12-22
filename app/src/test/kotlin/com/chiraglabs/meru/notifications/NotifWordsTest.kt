@@ -77,4 +77,43 @@ class NotifWordsTest {
         assertEquals("Your week in Meru", NotifWords.lookBack(null, null, late = false, focusSet = true).title)
         assertEquals("Meditate drifted early. One suggestion inside.", NotifWords.lookBack(70, "Meditate", late = false, focusSet = true).body)
     }
+
+    private val rest = java.time.ZoneId.of("America/Los_Angeles")
+    private fun on(at: String) = java.time.LocalDateTime.parse(at).atZone(rest).toInstant().toEpochMilli()
+    private fun said(news: com.chiraglabs.meru.calendar.News, now: String, is24: Boolean = false) = NotifWords.event(news, "Football", on(now), is24, rest)
+
+    @Test
+    fun `an event's reminder says what starts, when, and whose it is`() {
+        val eight = on("2026-12-26T20:00")
+        assertEquals(CardWords("City v Spurs at 8 pm", "In 10 min · Football"), said(com.chiraglabs.meru.calendar.News.Starts("City v Spurs", eight, null), "2026-12-26T19:50:03"))
+        assertEquals(CardWords("City v Spurs at 20:00", "In 1 h · Football"), said(com.chiraglabs.meru.calendar.News.Starts("City v Spurs", eight, null), "2026-12-26T19:00", is24 = true))
+        assertEquals(CardWords("City v Spurs at 8 pm", "Starting now · Football"), said(com.chiraglabs.meru.calendar.News.Starts("City v Spurs", eight, null), "2026-12-26T20:00:05"))
+        assertEquals(CardWords("City v Spurs tomorrow at 8 pm", "In 1 day · Football"), said(com.chiraglabs.meru.calendar.News.Starts("City v Spurs", eight, null), "2026-12-25T20:00"))
+        assertEquals(CardWords("An event starts at 8 pm", "In 10 min · Football"), said(com.chiraglabs.meru.calendar.News.Starts(null, eight, null), "2026-12-26T19:50"))
+    }
+
+    @Test
+    fun `an event that moved says what time it was`() {
+        val eight = on("2026-12-26T20:00")
+        assertEquals(
+            CardWords("City v Spurs at 9 pm", "In 10 min · moved from 8 pm · Football"),
+            said(com.chiraglabs.meru.calendar.News.Starts("City v Spurs", on("2026-12-26T21:00"), eight), "2026-12-26T20:50"),
+        )
+        assertEquals(
+            CardWords("City v Spurs at 9 pm", "In 10 min · moved from Sat 8 pm · Football"),
+            said(com.chiraglabs.meru.calendar.News.Starts("City v Spurs", on("2026-12-27T21:00"), eight), "2026-12-27T20:50"),
+        )
+        assertEquals(
+            CardWords("City v Spurs started at 7:30 pm", "It was 8 pm when you set this · Football"),
+            said(com.chiraglabs.meru.calendar.News.Started("City v Spurs", on("2026-12-26T19:30"), eight), "2026-12-26T19:40"),
+        )
+    }
+
+    @Test
+    fun `late, gone and unread events are said plainly`() {
+        val eight = on("2026-12-26T20:00")
+        assertEquals(CardWords("City v Spurs started at 8 pm", "Football"), said(com.chiraglabs.meru.calendar.News.Started("City v Spurs", eight, null), "2026-12-26T21:00"))
+        assertEquals(CardWords("An event started at 8 pm", "Football"), said(com.chiraglabs.meru.calendar.News.Started(null, eight, null), "2026-12-26T20:30"))
+        assertEquals(CardWords("The event you set this for is gone", "It was at 8 pm · Football"), said(com.chiraglabs.meru.calendar.News.Gone(eight), "2026-12-26T19:50"))
+    }
 }

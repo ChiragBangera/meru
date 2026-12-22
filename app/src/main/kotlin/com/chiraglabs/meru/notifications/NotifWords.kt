@@ -1,7 +1,12 @@
 package com.chiraglabs.meru.notifications
 
-import com.chiraglabs.meru.data.clockWords
+import com.chiraglabs.meru.calendar.News
 import com.chiraglabs.meru.data.Schedule
+import com.chiraglabs.meru.data.clockWords
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** A card's two lines. */
 data class CardWords(val title: String, val body: String)
@@ -174,6 +179,39 @@ object NotifWords {
 
     fun taskDue(title: String, notes: String): CardWords =
         CardWords("$title · due now", notes.trim().ifBlank { "Due now" })
+
+    /** An event Meru rings for. [calendar] says whose it is; an event without a name is one Meru couldn't read. */
+    fun event(news: News, calendar: String, now: Long, is24: Boolean, zone: ZoneId): CardWords {
+        fun time(at: Long) = Instant.ofEpochMilli(at).atZone(zone)
+        val today = time(now).toLocalDate()
+        fun clock(at: Long) = time(at).let { clockWords(it.hour * 60 + it.minute, is24) }
+        fun weekday(at: Long) = time(at).format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault()))
+        // "at 8 pm", "tomorrow at 8 pm", "Sat at 8 pm".
+        fun on(at: Long) = when (time(at).toLocalDate()) { today -> ""; today.plusDays(1) -> "tomorrow "; else -> weekday(at) + " " } + "at " + clock(at)
+        fun was(at: Long, start: Long) = (if (time(at).toLocalDate() == time(start).toLocalDate()) "" else weekday(at) + " ") + clock(at)
+        fun body(vararg parts: String?) = (parts.toList() + calendar).filterNotNull().joinToString(" · ")
+        return when (news) {
+            is News.Starts -> CardWords(
+                (news.title ?: "An event starts") + " " + on(news.start),
+                body(soon(news.start - now), news.was?.let { "moved from " + was(it, news.start) }),
+            )
+            is News.Started -> CardWords("${news.title ?: "An event"} started ${on(news.start)}", body(news.was?.let { "It was ${was(it, news.start)} when you set this" }))
+            is News.Gone -> CardWords("The event you set this for is gone", body("It was " + on(news.start)))
+        }
+    }
+
+    /** "In 10 min", counting the seconds an alarm comes late as part of it. */
+    private fun soon(left: Long): String {
+        val minutes = ((left + 59_999) / 60_000).toInt()
+        val days = minutes / (24 * 60)
+        return when {
+            minutes <= 0 -> "Starting now"
+            minutes % (24 * 60) == 0 -> if (days == 1) "In 1 day" else "In $days days"
+            minutes < 60 -> "In $minutes min"
+            minutes % 60 == 0 -> "In ${minutes / 60} h"
+            else -> "In ${minutes / 60} h ${minutes % 60} m"
+        }
+    }
 
     fun overdue(titles: List<String>, firstNotes: String, dueWords: String): CardWords = when (titles.size) {
         0 -> CardWords("", "")

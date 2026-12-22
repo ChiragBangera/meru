@@ -1,5 +1,6 @@
 package com.chiraglabs.meru.ui.calendar
 
+import com.chiraglabs.meru.calendar.Alert
 import com.chiraglabs.meru.calendar.CalEvent
 import com.chiraglabs.meru.calendar.CalendarSource
 import com.chiraglabs.meru.calendar.EventDraft
@@ -73,5 +74,33 @@ class EventSheetWordsTest {
     @Test fun movingKeepsTheRealLength() {
         val now = EventNow("Client call", "", at("2026-12-22T14:00"), at("2026-12-22T14:45"), false)
         assertEquals(at("2026-12-22T15:30") to at("2026-12-22T16:15"), movedTo(now, day("2026-12-22"), 15 * 60 + 30, zone))
+    }
+
+    private val football = source("Football", canEdit = false)
+    private val game = CalEvent(10, at("2026-12-26T20:00"), at("2026-12-26T22:00"), false, "City v Spurs", "", null, true, football, false)
+    private fun read(hold: Hold = Hold.SEE_ONLY, vararg alerts: Alert) = EventNow(game.title, "", game.begin, game.end, false, alerts.toList(), hold = hold)
+    private val before = at("2026-12-26T12:00")
+
+    @Test fun meruRemindsOnlyWhereNothingElseCan() {
+        assertEquals(true, meruRings(game, read(), false, before))
+        assertEquals("it can be changed, so Google's own reminder is set", false, meruRings(game, read(Hold.NONE), false, before))
+        assertEquals("Google rings already", false, meruRings(game, read(Hold.SEE_ONLY, Alert(1, 15, 1)), false, before))
+        assertEquals("not read yet", false, meruRings(game, null, false, before))
+        assertEquals("it has started", false, meruRings(game, read(), false, game.begin))
+        assertEquals("all day", false, meruRings(game.copy(allDay = true), read(), false, before))
+        assertEquals("only Busy", false, meruRings(game.copy(busyOnly = true), read(Hold.BUSY), false, before))
+    }
+
+    @Test fun oneThatsSetStaysInReachSoItCanBeTakenAway() {
+        assertEquals(true, meruRings(game, read(Hold.NONE), true, before))
+        assertEquals(true, meruRings(game, read(Hold.SEE_ONLY, Alert(1, 15, 1)), true, before))
+        assertEquals(false, meruRings(game, read(), true, game.begin))
+    }
+
+    @Test fun theFirstTapIsTheUsualReminder() {
+        assertEquals(30, firstLead(30, game.begin, before))
+        assertEquals("never chosen", 10, firstLead(null, game.begin, before))
+        assertEquals("usually none, but they asked for one here", 10, firstLead(Lead.NONE, game.begin, before))
+        assertEquals("too late for that", Lead.AT_START, firstLead(30, game.begin, at("2026-12-26T19:45")))
     }
 }

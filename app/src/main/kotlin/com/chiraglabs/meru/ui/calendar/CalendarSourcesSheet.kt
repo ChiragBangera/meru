@@ -304,12 +304,14 @@ private fun ChooseSheet(app: MeruApp, sources: List<CalendarSource>, before: Lis
     var picked by remember { mutableStateOf(before.filter { c -> sources.any { it.key == c.key } }.associateBy { it.key }) }
     var refused by remember { mutableStateOf(emptyList<String>()) }
     var missing by rememberSaveable { mutableStateOf(false) }
+    val kept by app.eventReminders.state.collectAsStateWithLifecycle()
+    val reminders = remember(kept) { app.eventReminders.counts() }
     // A calendar removed while this is open can't stay ticked.
     LaunchedEffect(sources) { picked = picked.filterKeys { k -> sources.any { it.key == k } } }
     val startSync = rememberStartSync(app.calendarEditor) { refused = it; onSynced() }
     MeruSheet(onDismissRequest = onDismiss) {
         ChooseSheetBody(
-            sources, before.size, picked, emptyMap(), refused, app.googleCalendar,
+            sources, before.size, picked, reminders, refused, app.googleCalendar,
             onChange = { picked = it }, onSync = { startSync(listOf(it)) }, onMissing = { missing = true },
         ) { onSave(sources.mapNotNull { s -> picked[s.key]?.copy(name = s.name) }) }
     }

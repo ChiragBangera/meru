@@ -7,20 +7,22 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.database.Cursor
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.debounce
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
 
 /** NONE: no calendar chosen. OFF: some are, but Android's permission is off. */
 enum class Access { NONE, OFF, ON }
@@ -137,6 +139,53 @@ class GoogleCalendar(
             Events.CONTENT_URI, arrayOf(Events._ID), "${Events.CALENDAR_ID} = ? AND ${Events.DELETED} = ?", arrayOf(source.id.toString(), "0"), null,
         )?.use { it.moveToFirst() }
     }.getOrNull() == true
+
+    /**
+     * Where a reminder's event is now. One day of a repeating event that was moved is an event of its
+     * own to Android, tied to the day it replaces. One that Google gave a new number is the only
+     * event of its calendar at the start it had.
+     */
+    fun find(r: EventReminder): Found {
+        if (!allowed()) return Found.Unread
+        val choice = choices.state.value.calendars.firstOrNull { it.key == r.calendar } ?: return Found.Unread
+        val source = readSources()?.firstOrNull { it.key == r.calendar } ?: return Found.Unread
+        val busy = choice.busyOnly || source.sharedAsBusy
+        fun instances(from: Long) = events(source, busy, from, from + 1)?.filter { it.begin == from && !it.allDay }
+        fun CalEvent.found() = Found.At(id, begin, end, title.takeIf { !busy })
+        val own = rows(source, busy, ContentUris.withAppendedId(Events.CONTENT_URI, r.event)) ?: return Found.Unread
+        own.firstOrNull()?.let { row ->
+            if (row.cancelled) return Found.Gone
+            if (!row.repeats) return row.at
+            val changed = rows(source, busy, Events.CONTENT_URI, "${Events.ORIGINAL_ID} = ? AND ${Events.ORIGINAL_INSTANCE_TIME} = ?", arrayOf(r.event.toString(), r.set.toString()))
+                ?: return Found.Unread
+            changed.firstOrNull()?.let { return if (it.cancelled) Found.Gone else it.at }
+            (instances(r.set) ?: return Found.Unread).firstOrNull { it.id == r.event }?.let { return it.found() }
+        }
+        return (instances(r.seen) ?: return Found.Unread).singleOrNull()?.found() ?: Found.Gone
+    }
+
+    private class EventRow(val at: Found.At, val repeats: Boolean, val cancelled: Boolean)
+
+    /** Event rows of [source] that aren't deleted. Null when the phone couldn't say. */
+    private fun rows(source: CalendarSource, busy: Boolean, uri: Uri, where: String? = null, args: Array<String>? = null): List<EventRow>? {
+        val columns = listOf(Events._ID, Events.CALENDAR_ID, Events.DTSTART, Events.DTEND, Events.ALL_DAY, Events.RRULE, Events.RDATE, Events.STATUS, Events.DELETED) +
+            if (busy) emptyList() else listOf(Events.TITLE)
+        return runCatching {
+            context.contentResolver.query(uri, columns.toTypedArray(), where, args, null)?.use { c ->
+                c.rows {
+                    val allDay = c.getInt(4) == 1
+                    // An all-day event is a date: its midnight here, not in UTC.
+                    fun local(at: Long) = if (allDay) Instant.ofEpochMilli(at).atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli() else at
+                    val begin = local(c.getLong(2))
+                    EventRow(
+                        Found.At(c.getLong(0), begin, if (c.isNull(3)) begin else local(c.getLong(3)), if (busy) null else c.getString(9).orEmpty().ifBlank { "(No title)" }),
+                        repeats = !c.getString(5).isNullOrBlank() || !c.getString(6).isNullOrBlank(),
+                        cancelled = !c.isNull(7) && c.getInt(7) == Events.STATUS_CANCELED,
+                    ).takeIf { c.getLong(1) == source.id && c.getInt(8) == 0 }
+                }
+            }
+        }.getOrNull()
+    }
 
     /** False once the event is deleted or moved. A read that fails proves neither, so it counts as there. */
     fun stillThere(event: CalEvent): Boolean {
