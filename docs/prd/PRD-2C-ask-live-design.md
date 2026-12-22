@@ -1,6 +1,6 @@
 # PRD 2 · Phase C design: ask Live about your calendar
 
-**Waiting for the owner's approval. Nothing here is built.**
+**Approved by the owner on 22 Dec 2026, with the screens. Being built.**
 
 [PRD 2](PRD-2-one-calendar.md) holds the requirements (CAL-R14 to R17, CAL-E18 to E20, and VOI-R07 and VOI-E13 from PRD 1) and the owner's choices Q5 to Q8. This page says how they are met.
 
