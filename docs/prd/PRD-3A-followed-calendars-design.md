@@ -1,6 +1,6 @@
 # PRD 3 · Phase A design: calendars you already follow
 
-**Approved by the owner on 22 Dec 2026, with the screens and all four choices. No app code is written yet. One part has to change first, see the next section.**
+**Approved by the owner on 22 Dec 2026, with the screens and all four choices. One part changed before building, also approved that day: see “What Android won't tell Meru”.**
 
 [PRD 3](PRD-3-calendar-feeds.md) holds the requirements and the owner's choices Q1 to Q5. This page says how phase A meets them. Following a new calendar is phase B.
 
@@ -12,7 +12,7 @@
 - **A race can ring.** Meru keeps a small reminder that follows the race when its time changes.
 - **No copy.** Meru still stores no titles or places. A reminder keeps only which event it is for and when.
 
-## Found before building: what Android won't tell Meru
+## What Android won't tell Meru
 
 Read in Android's own source on 22 Dec 2026 ([ContentService](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/services/core/java/com/android/server/content/ContentService.java), AccountManagerService). Not tried on a device.
 
@@ -25,7 +25,7 @@ Calendar permission does not give an app access to the Google *account*. Without
 | Read the whole phone's sync switch | Works, with `READ_SYNC_SETTINGS` |
 | Turn one calendar on | Not affected by this check. Still to be tried on a device |
 
-**Proposed change, for the owner to approve:**
+**So this replaces what the tables below and the drawings say (approved 22 Dec 2026):**
 
 - The "account off" notice appears only when sync is off for the whole phone: "Sync is off on this phone".
 - "Ask again" and "Ask Google again" become "Open Google Calendar".
@@ -68,28 +68,28 @@ One rule, decided in one place.
 | State | How Meru knows | What it says | What you can do |
 |---|---|---|---|
 | **This calendar is off** | Its `SYNC_EVENTS` is 0 | "Family isn't syncing" | Turn on sync, Stop showing |
-| **The account is off** | Android's sync switch for the account, or for the whole phone | "Calendar sync is off for name@gmail.com" | Open Android settings |
+| **The phone's sync is off** | Android's sync switch for the whole phone | "Sync is off on this phone" | Open Android settings |
 | **Just turned on** | Meru turned it on and no event of that calendar has arrived | "Getting Family from Google" | Wait |
-| **Still nothing** | The same, two minutes later | "Nothing from Family yet" | Ask again, or close |
+| **Still nothing** | The same, two minutes later | "Nothing from Family yet" | Open Google Calendar, or close |
 | **Working** | None of the above | Nothing | |
 | **Gone from the phone** | Not in the list any more | As today: "couldn't be read" | Choose again |
 
 - **Free time is hidden** when a calendar in the first four states, or an unread one, takes up your time. If it doesn't, free time stays and the notice only says that changes won't arrive.
 - An empty calendar is not a problem. The "nothing yet" state exists only after Meru turned sync on. Closing it, or the first event, ends it.
-- One notice at a time. The order is: access off, unread, account off, calendar off, waiting. Several of one kind share a notice: "2 calendars aren't syncing".
+- One notice at a time. The order is: access off, unread, phone's sync off, calendar off, waiting. Several of one kind share a notice: "2 calendars aren't syncing".
 
-**Turning it on.** `CalendarEditor.startSync(source)` writes `SYNC_EVENTS = 1` for that one calendar, reads it back, and asks Android to sync that account. Android lists the setting among [those an app may change](https://developer.android.com/reference/android/provider/CalendarContract.Calendars), and [its calendar storage](https://android.googlesource.com/platform/packages/providers/CalendarProvider/+/refs/heads/main/src/com/android/providers/calendar/CalendarProvider2.java) schedules a sync by itself when it changes. If the read-back disagrees, Meru says so and offers Google Calendar.
+**Turning it on.** `CalendarEditor.startSync(source)` writes `SYNC_EVENTS = 1` for that one calendar, and reads it back. Android lists the setting among [those an app may change](https://developer.android.com/reference/android/provider/CalendarContract.Calendars), and [its calendar storage](https://android.googlesource.com/platform/packages/providers/CalendarProvider/+/refs/heads/main/src/com/android/providers/calendar/CalendarProvider2.java) schedules a sync by itself when it changes. If the read-back disagrees, Meru says so and offers Google Calendar.
 
 - It needs the calendar permission's writing half. After you allowed Meru to see calendars, Android normally grants that without another question.
-- Reading the account's switch needs one new permission, `READ_SYNC_SETTINGS`. Android gives it at install and it shows no question. Meru never changes account or phone switches.
-- "Ask again" makes the phone ask Google. It can't make Google ask the publisher, and Meru says that where you see the link.
+- Reading the phone's switch needs one new permission, `READ_SYNC_SETTINGS`. Android gives it at install and it shows no question. Meru never changes account or phone switches.
+- Meru can't make Google ask the publisher, and says that where you see the link.
 
 ## The chooser
 
 - Tapping a shown calendar opens it: titles or "Busy", **Takes up your time**, and for a followed one, what it covers.
 - Coverage is the last event on this phone within a year: "Events here run until 24 May." With none coming up: "Nothing coming up. That's normal between seasons, but a new season may use a new link." It never says the link expired.
 - Sync is turned on right there. That happens at once, since it is the phone's setting. The rest still waits for the button at the bottom.
-- "A calendar is missing?" lists the accounts looked at and their sync state, and can ask Google again.
+- "A calendar is missing?" lists the accounts looked at, says where to look, and opens Google Calendar.
 
 ## A reminder for an event you can't change
 
@@ -138,8 +138,8 @@ One rule, decided in one place.
 | Part | Change |
 |---|---|
 | `CalendarSource`, `Choice` | `followed`, `takesTime` |
-| `GoogleCalendar` | The free rule, `asleep`, coverage. Still only reads |
-| `CalendarSync` (new) | The account's switch, asking for a sync, the waiting state |
+| `GoogleCalendar` | The free rule, `asleep`, the phone's switch, coverage. Still only reads |
+| `CalendarChoices` | Also keeps since when Meru waits for a calendar it turned on |
 | `CalendarEditor` | `startSync`. Still the only place that writes |
 | `EventReminders` (new) | The file and the rules in the table above, as plain Kotlin |
 | `NotificationScheduler`, `HabitNotifier` | Arm and show them |
