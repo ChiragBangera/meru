@@ -84,6 +84,16 @@ class PlanDraftTest {
     }
 
     @Test
+    fun `when it still fits, adding it moves nothing else`() {
+        // The film takes 7 to 9 pm. The walk would fit after it, but near its usual time it would push the film out.
+        val d = PlanDraft.make(day(Taken("g:2", "Busy", 1320, 1380, EVENT)), listOf(task("film", 100), habit("walk", 30, usual = 1200)))
+        assertEquals(listOf(Triple("film", 1140, 1240)), d.spots())
+        val w = d.waiting.single()
+        assertEquals(listOf<Any?>(NoRoom.OPEN, null, true), listOf(w.why, w.use, w.canAdd))
+        assertEquals(listOf(Triple("film", 1140, 1240), Triple("walk", 1260, 1290)), d.add("walk").spots())
+    }
+
+    @Test
     fun `nothing touches, and habits go near when they usually start`() {
         val d = PlanDraft.make(day(), listOf(habit("late", 30, usual = 1380), habit("early", 30, usual = 1100), task("x", 45)))
         assertEquals(1350, d.at("late"))

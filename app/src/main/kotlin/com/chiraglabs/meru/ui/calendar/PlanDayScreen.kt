@@ -289,7 +289,7 @@ private fun PageTop(date: LocalDate, seen: DaySeen?, page: PlanPage, is24: Boole
     DayBar(remember(seen) { PlanBar.of(seen) }, lines, seen.habits, is24, Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp))
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 2.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val stat = if (page.unsure || page.draft == null) "No plan yet" else PlanWords.stat(page.draft, today)
-        Text(stat, style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.ExtraBold), modifier = Modifier.weight(1f))
+        Text(stat, style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.ExtraBold), modifier = Modifier.weight(1f).padding(vertical = 5.dp))
         Row(
             Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onHours).heightIn(min = 44.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -316,16 +316,17 @@ private fun PageBody(
         if (page.unsure) CalendarNotice(seen.read, chosen, "", app.calendarEditor, google.choices, onConnect = connect, onRetry = onRetry, onWithout = plan::without)
         else if (!page.without) CalendarNotice(seen.read, chosen, PlanWords.name(date, today), app.calendarEditor, google.choices, onConnect = connect, onRetry = onRetry)
     }
-    if (draft != null && !page.unsure) PlanWords.changed(draft, is24)?.let { words ->
+    val changed = if (draft != null && !page.unsure) PlanWords.changed(draft, is24) else null
+    if (draft != null && changed != null) {
         val with = draft.clashes.first { it.with?.what == What.EVENT }.with
-        NoticeCard("Your calendar just changed", words, seen.read.events.firstOrNull { it.key == with?.key }?.source?.color, primary = "Plan the rest again" to { plan.change { it.again() } }, secondary = null)
+        NoticeCard("Your calendar just changed", changed, seen.read.events.firstOrNull { it.key == with?.key }?.source?.color, primary = "Plan the rest again" to { plan.change { it.again() } }, secondary = null)
     }
 
     var settled by remember { mutableStateOf(emptySet<Pair<String, Int>>()) }
     var kept by remember { mutableStateOf(emptySet<String>()) }
     val lines = remember(seen, draft, is24, settled, kept) { PlanLines.of(seen, draft, is24, settled = settled, kept = kept) }
     val anyDraft = lines.any { it is PlanLine.Draft }
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = if (page.asks) 18.dp else 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = if (page.asks || page.unsure || changed != null) 18.dp else 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         PlanLabel(PlanWords.label(date, seen.now), Modifier.weight(1f).semantics { heading() })
         if (anyDraft) NotSavedYet()
     }
@@ -435,7 +436,7 @@ private fun DayRows(
                     sub = hit?.words(is24) ?: late?.let { "You started after ${clockWords(it.usualStart, is24)} on ${it.late} of ${it.of} days" } ?: sub,
                     time = if (line.from < 0) "all day" else clockWords(line.from, is24),
                     divider = at > 0 && lines[at - 1] !is PlanLine.Draft,
-                    draft = put != null, event = met != null, strong = put?.clash != null || set?.strong == true || hit != null || late != null,
+                    draft = put != null, event = met?.busy == true, strong = put?.clash != null || set?.strong == true || hit != null || late != null,
                     subColor = if (late != null) saffron else null,
                     was = put?.placed?.was?.let { clockWords(it, is24) }, locked = put?.placed?.locked == true && put.clash == null, grip = grip,
                     mark = { if (met != null) EventMark(met.event.source.color) else PlanMark(habit, draft = put != null) },
@@ -523,6 +524,7 @@ private fun Moments(seen: DaySeen, date: LocalDate, is24: Boolean) {
 private fun RemindRow(on: Boolean, onChange: (Boolean) -> Unit) {
     val (allowed, allow) = rememberMayRing()
     val scheme = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth().height(1.dp).background(CalColors.hairline))
     Row(
         Modifier.fillMaxWidth().toggleable(on && allowed, role = Role.Switch) { want -> if (!allowed) { onChange(true); allow() } else onChange(want) }
             .heightIn(min = 56.dp).padding(start = 37.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
@@ -530,7 +532,7 @@ private fun RemindRow(on: Boolean, onChange: (Boolean) -> Unit) {
     ) {
         Icon(CalIcons.Bell, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
         Column(Modifier.weight(1f)) {
-            Text("Remind me at these times", style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold))
+            Text("Remind me at these times", style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.ExtraBold))
             if (!allowed) Text("Notifications are off. Tap to turn them on.", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp), color = scheme.onSurfaceVariant)
         }
         MeruSwitch(on && allowed, null)
@@ -544,7 +546,7 @@ private fun SizeRow(draft: PlanDraft, key: String, seen: DaySeen, divider: Boole
     var other by rememberSaveable(key) { mutableStateOf(false) }
     if (divider) Box(Modifier.fillMaxWidth().height(1.dp).background(CalColors.hairline))
     Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-        Named(thing.title, PlanWords.unsized(thing, seen.now.toLocalDate()), key, seen)
+        Named(thing.title, PlanWords.unsized(thing, seen.now.toLocalDate(), seen.facts.day.date), key, seen)
         LengthChips(null, Modifier.padding(top = 10.dp), onOther = { other = true }, onPick = onPick)
     }
     if (other) LengthDialog(null, onPick = { other = false; onPick(it) }, onDismiss = { other = false })

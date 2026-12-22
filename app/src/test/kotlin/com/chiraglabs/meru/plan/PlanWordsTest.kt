@@ -139,4 +139,14 @@ class PlanWordsTest {
         assertEquals("1 of 3 is set" to "Something changed just before saving, so Meru held 2 back.", end(1, held(Held.CLASH, busy), held(Held.GONE)))
         assertEquals("Nothing is set yet" to "Something changed just before saving, so Meru held it back.", end(0, held(Held.PASSED)))
     }
+
+    @Test
+    fun `on another day's page, the day it's due has its name`() {
+        val wednesday = tuesday.plusDays(1)
+        assertEquals("due Wednesday", PlanWords.due(wednesday, tuesday, on = wednesday))
+        assertEquals("due Thursday", PlanWords.due(tuesday.plusDays(2), tuesday, on = wednesday))
+        assertEquals("due today", PlanWords.due(tuesday, tuesday, on = wednesday))
+        assertEquals("1 day late", PlanWords.due(tuesday.minusDays(1), tuesday, on = wednesday))
+        assertEquals("due tomorrow", PlanWords.due(wednesday, tuesday, on = tuesday))
+    }
 }

@@ -304,7 +304,7 @@ class Repository(
     }
 
     /**
-     * Stores a day's plan in one step: all of it, or nothing. A task or habit that is done or gone by now is left
+     * Stores a day's plan in one step: all of it, or nothing. A task that is done, or anything gone by now, is left
      * out of the answer. [lengths]: how long a task takes, chosen while planning, for tasks that had none.
      */
     suspend fun setPlan(

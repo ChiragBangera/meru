@@ -50,7 +50,7 @@ object PlanWords {
             clash != null -> "That time has passed"
             p.hand -> "You put it here"
             p.why == Why.NEXT -> "The next gap that fits"
-            t.what == What.TASK -> listOfNotNull(lengthWords(p.minutes), t.due?.let { due(it, today) } ?: "high priority".takeIf { t.high }).joinToString(" · ")
+            t.what == What.TASK -> listOfNotNull(lengthWords(p.minutes), t.due?.let { due(it, today, d.day.date) } ?: "high priority".takeIf { t.high }).joinToString(" · ")
             p.why == Why.USUAL -> "Around when you usually start"
             amount != null && amount.byThen -> "${amount.done} of ${amount.of} min by then"
             amount != null && (amount.per != Per.DAY || amount.done > 0) -> "${amount.done} of ${amount.of} min done ${period(amount.per)}"
@@ -76,7 +76,7 @@ object PlanWords {
         }
         val a = t.amount
         val more = when {
-            t.due != null -> "It’s ${due(t.due, today)}."
+            t.due != null -> "It’s ${due(t.due, today, d.day.date)}."
             a == null || a.done == 0 -> null
             a.byThen -> "You’ll have done ${a.done} of ${a.of} minutes by then."
             else -> "You’ve done ${a.done} of ${a.of} minutes ${period(a.per)}."
@@ -92,7 +92,7 @@ object PlanWords {
     /** Why it isn't in the plan, with the length it needs and the longest gap. */
     fun noRoom(w: Waiting, d: PlanDraft, today: LocalDate, is24: Boolean): String {
         val length = lengthWords(w.minutes)
-        val pressing = w.thing.due?.takeIf { w.thing.rank == Rank.DUE }?.let { due(it, today).replaceFirstChar(Char::uppercase) }
+        val pressing = w.thing.due?.takeIf { w.thing.rank == Rank.DUE }?.let { due(it, today, d.day.date).replaceFirstChar(Char::uppercase) }
         val needs = when {
             pressing != null -> "$pressing and needs $length."
             w.why == NoRoom.LONG && d.free >= w.minutes -> "Needs $length in one go."
@@ -150,12 +150,12 @@ object PlanWords {
     }
 
     /** Beside a task without a length. */
-    fun unsized(t: Thing, today: LocalDate): String = t.due?.let { due(it, today).replaceFirstChar(Char::uppercase) } ?: if (t.high) "High priority" else "No date"
+    fun unsized(t: Thing, today: LocalDate, on: LocalDate = today): String = t.due?.let { due(it, today, on).replaceFirstChar(Char::uppercase) } ?: if (t.high) "High priority" else "No date"
 
-    /** "due tomorrow" · "due Thursday" · "due 29 Dec" · "2 days late" */
-    fun due(date: LocalDate, today: LocalDate): String = when (val days = ChronoUnit.DAYS.between(today, date)) {
+    /** "due tomorrow" · "due Thursday" · "due 29 Dec" · "2 days late". On the page of another day, [on], tomorrow has its name. */
+    fun due(date: LocalDate, today: LocalDate, on: LocalDate = today): String = when (val days = ChronoUnit.DAYS.between(today, date)) {
         0L -> "due today"
-        1L -> "due tomorrow"
+        1L -> if (on == today) "due tomorrow" else "due ${weekday(date)}"
         -1L -> "1 day late"
         in 2L..6L -> "due ${weekday(date)}"
         else -> if (days < 0) "${-days} days late" else "due ${date.format(SHORT)}"
@@ -204,7 +204,7 @@ object PlanWords {
     fun today(seen: DaySeen): String? {
         val waiting = seen.facts.waiting
         val known = seen.planning.hours != null && seen.facts.sure
-        val free = seen.facts.day.minutes
+        val free = seen.facts.day.left
         if (waiting == 0 || known && free == 0) return null
         return listOfNotNull("${leftWords(free)} free".takeIf { known }, if (waiting == 1) "1 thing has no time" else "$waiting things have no time").joinToString(" · ")
     }

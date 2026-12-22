@@ -151,7 +151,14 @@ data class PlanDraft(
     /** Nothing else moves, and planning again doesn't bring it back. */
     fun leave(key: String): PlanDraft = copy(placed = placed.filter { it.key != key }, added = added - key, out = out + key)
 
-    fun add(key: String): PlanDraft = copy(added = added - key + key, out = out - key, placed = placed.filter { it.key != key }).solve()
+    /** It goes in first and the picks make room, unless there is still a gap for it: then nothing else moves. */
+    fun add(key: String): PlanDraft {
+        val asked = copy(added = added - key + key, out = out - key, placed = placed.filter { it.key != key })
+        val first = asked.solve()
+        if (first.placedKeys.containsAll(asked.placedKeys)) return first
+        val spare = byKey[key]?.let { asked.spot(it, asked.placed) } ?: return first
+        return asked.copy(placed = (asked.placed + spare).sorted())
+    }
     fun size(key: String, minutes: Int): PlanDraft = copy(sizes = sizes + (key to minutes)).add(key)
     fun part(key: String, minutes: Int): PlanDraft = copy(parts = parts + (key to minutes)).add(key)
 
@@ -259,7 +266,7 @@ data class PlanDraft(
         val canAdd = minutes <= longest && t.key !in added
         val why = when {
             minutes > longest -> NoRoom.LONG
-            canAdd && add(t.key).placedKeys.containsAll(placedKeys + t.key) -> NoRoom.OPEN
+            minutes <= room || canAdd && add(t.key).placedKeys.containsAll(placedKeys + t.key) -> NoRoom.OPEN
             else -> NoRoom.LEFT
         }
         val gap = if (why == NoRoom.LONG) longest else room

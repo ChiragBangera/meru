@@ -42,6 +42,8 @@ data class DayRoom(val date: LocalDate, val now: Int, val from: Int, val until: 
     /** What's open. A thing already set counts as planned, so its time is in here. */
     val free: List<Gap> = gaps { !it.set }
     val minutes: Int = real(free)
+    /** What's still open, with what a plan already put there taken out. */
+    val left: Int get() = real(gaps { true })
     val longest: Int get() = free.maxOfOrNull { it.to - it.from } ?: 0
 
     /** What's open when only [counts] of what's there is in the way, and [more] as well. */

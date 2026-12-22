@@ -49,6 +49,8 @@ class PlanClashTest : SeenDay() {
         // Free time isn't known before they've said when they work, or while a calendar can't be read.
         assertEquals("2 things have no time", PlanWords.today(seen(tasks = some, planning = Planning())))
         assertEquals("2 things have no time", PlanWords.today(seen(tasks = some, read = CalendarRead(Access.ON, missing = listOf("Work")))))
+        // What a plan already put there isn't free any more.
+        assertEquals("3 h 30 m free · 2 things have no time", PlanWords.today(seen(tasks = some + packed().copy(id = 3, plannedMinutes = 30, durationMinutes = 30))))
         // No free time left to plan.
         assertNull(PlanWords.today(seen(now = 1400, tasks = some)))
     }

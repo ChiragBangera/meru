@@ -38,6 +38,16 @@ class PlanLinesTest : SeenDay() {
         assertEquals(listOf("Kept free after work 1110-1140", "Cook dinner, Task · 45 min 1140", "[Busy] Personal · 45 min 1245", "Kept free before bed 1380-1410"), words(PlanLines.of(s, null, false, zone)))
     }
 
+    @Test fun `of two at the same time, the one that has to move comes second`() {
+        val s = seen(tasks = listOf(task(1, "Pack", due = wednesday, minutes = 30), task(2, "Water the plants", due = wednesday, minutes = 45)))
+        for ((moved, stays) in listOf("t:1" to "t:2", "t:2" to "t:1")) {
+            val draft = s.draft().let { d -> d.move(moved, d.placed.first { it.key == stays }.from) }
+            val lines = PlanLines.of(s, draft, false, zone).filterIsInstance<PlanLine.Draft>()
+            assertEquals(listOf(moved, stays), lines.map { it.placed.key })
+            assertEquals(listOf(false, true), lines.map { it.clash != null })
+        }
+    }
+
     @Test fun `before they've answered, only what's there`() {
         val s = seen(tasks = listOf(task(1, "Call", at = 1200, minutes = null)), planning = Planning())
         assertEquals(listOf("Call, Task 1200"), words(PlanLines.of(s, null, false, zone)))

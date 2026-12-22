@@ -119,7 +119,7 @@ object PlanLines {
             val t = draft!!.thing(p.key) ?: continue
             out += PlanLine.Draft(p, seen.habits[p.id]?.takeIf { t.what == What.HABIT }?.let { title(it, p.minutes) } ?: t.title, PlanWords.sub(draft, p, today, is24), draft.clashes.firstOrNull { it.key == p.key })
         }
-        return out.sortedWith(compareBy({ it.from }, { it is PlanLine.Draft }, { it.to }, { it.key }))
+        return out.sortedWith(compareBy({ it.from }, { it is PlanLine.Draft }, { it is PlanLine.Draft && it.clash != null }, { it.to }, { it.key }))
     }
 
     /** Set for this day, and a meeting landed on it that there's no other time for. */

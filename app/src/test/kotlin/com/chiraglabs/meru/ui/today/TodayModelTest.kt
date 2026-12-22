@@ -176,7 +176,15 @@ class TodayModelTest {
         val pack = TaskEntity(id = 7, title = "Pack", durationMinutes = 30, plannedDay = java.time.Instant.ofEpochMilli(today).atZone(zone).toLocalDate().toEpochDay(), plannedMinute = 1185, plannedMinutes = 30)
         fun line(overlaps: Map<String, String>) = build(emptyList(), emptyList(), 1110, listOf(pack), overlaps = overlaps).sections.flatMap { it.entries }.filterIsInstance<RailEntry.Item>().single().item.line
         assertEquals("Task · 30 min", line(emptyMap()))
-        assertEquals("Task · 30 min · overlaps a busy time", line(mapOf("t:7" to "overlaps a busy time")))
+        assertEquals("Task · overlaps a busy time", line(mapOf("t:7" to "overlaps a busy time")))
         assertEquals("Task · 30 min", line(mapOf("t:8" to "overlaps a busy time")))
+    }
+
+    @Test
+    fun `a task says how long it takes, or what its note says`() {
+        val t = TaskEntity(title = "Cook dinner", durationMinutes = 45)
+        assertEquals("Task · 45 min", TodayModel.taskLine(t))
+        assertEquals("Task · the good pan", TodayModel.taskLine(t.copy(notes = "the good pan\nand rice")))
+        assertEquals("Task", TodayModel.taskLine(t.copy(durationMinutes = null)))
     }
 }

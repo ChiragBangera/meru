@@ -12,6 +12,7 @@ import com.chiraglabs.meru.data.TrackingMode
 import com.chiraglabs.meru.data.clockWords
 import com.chiraglabs.meru.data.timeOn
 import com.chiraglabs.meru.data.pacedDoses
+import com.chiraglabs.meru.ui.calendar.lengthWords
 import com.chiraglabs.meru.ui.habits.DialKind
 import com.chiraglabs.meru.ui.habits.HabitPlanInfo
 import com.chiraglabs.meru.ui.habits.HabitRowUi
@@ -281,8 +282,9 @@ object TodayModel {
             }
         }
 
-        fun with(line: String, more: String) = if (line.isBlank()) more.replaceFirstChar { it.uppercase() } else "$line · $more"
-        rail.replaceAll { item -> overlaps[item.key]?.takeIf { !item.done }?.let { item.copy(line = with(item.line, it), planLine = with(item.planLine, it)) } ?: item }
+        // What it overlaps matters more than the rest of its line, and the line is short.
+        fun with(line: String, more: String) = line.substringBefore(" · ").let { if (it.isBlank()) more.replaceFirstChar { c -> c.uppercase() } else "$it · $more" }
+        rail.replaceAll { item -> overlaps[item.key]?.takeIf { !item.done }?.let { item.copy(line = with(item.line, it), planLine = with(item.line, it)) } ?: item }
 
         // The featured card: what's due right now, else the next thing up.
         rail.sortWith(compareBy({ it.minute ?: Int.MAX_VALUE }, { it.title.lowercase() }))
@@ -451,7 +453,7 @@ object TodayModel {
         val due = t.dueAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
         return listOfNotNull(
             "Task",
-            time.minutes?.let(::leftWords)?.let { if (it.endsWith(" m") && 'h' !in it) it.replace(" m", " min") else it },
+            time.minutes?.let(::lengthWords),
             due?.let { d ->
                 when (d) {
                     today -> "due today"
@@ -462,8 +464,6 @@ object TodayModel {
         ).joinToString(" · ")
     }
 
-    fun taskLine(t: TaskEntity): String {
-        val note = t.notes.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
-        return if (note != null) "Task · $note" else "Task"
-    }
+    fun taskLine(t: TaskEntity): String =
+        listOfNotNull("Task", t.notes.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: t.durationMinutes?.let(::lengthWords)).joinToString(" · ")
 }
