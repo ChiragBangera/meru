@@ -82,12 +82,17 @@ class VoiceActions(
     firstRef: Int = 1,
     /** Dates to look at before they are added: one for the whole app, so the sheet finds them. */
     private val desk: DatesDesk = DatesDesk(),
+    /** Planning a day or a week. Without it, voice can't plan. */
+    private val plan: VoicePlan? = null,
 ) {
     private val lock = Mutex()
     /** The way back for each change; it answers with its own words, or null for the usual ones. */
     private val undo = ArrayDeque<Pair<String, suspend () -> JSONObject?>>()
     private val wording = PhoneWording(now, { zone }, is24)
     private val events: VoiceEvents? = book?.let { VoiceEvents(it, EventTasks(), wording, now, zone, usual, firstRef, desk) }
+
+    /** Meru Live starts anew: a suggestion from before is over. */
+    suspend fun newConversation() = lock.withLock { plan?.end() }
 
     private val liveLog = LiveLog(repo, db, now, zone, ::remember)
 
@@ -99,7 +104,7 @@ class VoiceActions(
         val spoken = current.ifBlank { args.optString("said") }
         // A model may verify today's list between asking about a meal and routing the answer.
         if (name !in setOf(VoiceContract.LOG_DAY, VoiceContract.CHECK_HABIT, VoiceContract.ADD_HABIT,
-                VoiceContract.GET_TODAY, VoiceContract.FIND, VoiceContract.REPORT, VoiceContract.GET_STATS, VoiceContract.FIND_EVENTS, VoiceContract.FOLLOW_CALENDAR)) liveLog.clear()
+                VoiceContract.GET_TODAY, VoiceContract.FIND, VoiceContract.REPORT, VoiceContract.GET_STATS, VoiceContract.FIND_EVENTS, VoiceContract.FOLLOW_CALENDAR, VoiceContract.PLAN)) liveLog.clear()
         val out = runCatching {
             when (name) {
                 VoiceContract.BRIEF -> JSONObject().put("brief", brief())
@@ -116,7 +121,7 @@ class VoiceActions(
                     liveLog.clear()
                     addHabit(args, heard)
                 }
-                VoiceContract.UPDATE_HABIT -> updateHabit(args)
+                VoiceContract.UPDATE_HABIT -> updateHabit(args, current)
                 VoiceContract.START_TIMER -> startTimer(args, spoken)
                 VoiceContract.STOP_TIMER -> stopTimer(args)
                 VoiceContract.PAUSE_TIMER -> pauseTimer()
@@ -133,7 +138,8 @@ class VoiceActions(
                 VoiceContract.FIND_EVENTS -> events?.find(args, heard) ?: noCalendar()
                 VoiceContract.ADD_EVENTS -> events?.add(args, heard)?.let(::keep) ?: noCalendar()
                 VoiceContract.UPDATE_EVENT -> events?.change(args, heard)?.let(::keep) ?: noCalendar()
-                VoiceContract.ANSWER_EVENT -> events?.answer(args)?.let(::keep) ?: noCalendar()
+                VoiceContract.ANSWER_EVENT -> args.optString("id").let { id -> plan?.takeIf { it.owns(id) }?.answer(id) ?: events?.answer(args) }?.let(::keep) ?: noCalendar()
+                VoiceContract.PLAN -> plan?.run(args, heard)?.let(::keep) ?: err("this Meru can't plan by voice")
                 VoiceContract.FOLLOW_CALENDAR -> events?.follow(args, heard)?.let(::keep) ?: noCalendar()
                 VoiceContract.LOG_DAY -> countedDrink(args, spoken) ?: liveLog.run(args, spoken, hasTranscript = current.isNotBlank())
                 VoiceContract.ADD_NOTE -> addNote(args)
@@ -594,8 +600,11 @@ class VoiceActions(
         ).put("id", "h$id")
     }
 
-    private suspend fun updateHabit(a: JSONObject): JSONObject {
+    private suspend fun updateHabit(a: JSONObject, spoken: String = ""): JSONObject {
         val h = habit(a.optString("habit")) ?: return miss!!
+        if (plan != null && a.optString("when").isNotBlank() && ONE_DAY.containsMatchIn(spoken.lowercase()) && !FOR_GOOD.containsMatchIn(spoken.lowercase())) {
+            return err("they mean one day, and this changes ${h.title} for good. Use plan with do change")
+        }
         var u = h
         val changed = mutableListOf<String>()
         a.optString("title").trim().takeIf { it.isNotEmpty() && it != h.title }?.let { u = u.copy(title = it); changed += "renamed to \"$it\"" }
@@ -843,6 +852,10 @@ class VoiceActions(
         val changed = mutableListOf<String>()
         a.optString("title").trim().takeIf { it.isNotEmpty() && it != t.title }?.let { u = u.copy(title = it); changed += "renamed to \"$it\"" }
         val clearDue = a.optBoolean("clear_due", false)
+        // Moving what is planned isn't moving its deadline.
+        if (plan != null && t.plannedDay != null && t.plannedDay >= today.toEpochDay() && (a.has("due_date") || a.has("due_time")) && spoken.isNotBlank() && !DEADLINE.containsMatchIn(spoken.lowercase())) {
+            return err("${t.title} has a planned time, and moving that doesn't change its due date. Use plan with do change")
+        }
         if (clearDue) {
             if (u.dueAt != null) {
                 u = u.copy(dueAt = null, allDay = false, reminderEnabled = false, remindBefore = null)
@@ -1326,6 +1339,9 @@ class VoiceActions(
             "the", "a", "an", "my", "to", "for", "of", "and", "habit", "task", "i", "did", "do", "done", "went", "go", "some", "today",
             "just", "finished", "made", "make", "got", "had", "have", "it", "this", "that", "with", "on", "in", "at",
         )
+        private val ONE_DAY = Regex("""\b(today|tonight|tomorrow|this (morning|afternoon|evening)|just (this )?once|(on |this |next )(mon|tues|wednes|thurs|fri|satur|sun)day)\b""")
+        private val FOR_GOOD = Regex("""\b(always|from now on|every|usual|usually|normally|for good|permanently|daily|weekly|each|schedule|weekdays|weekends|(mon|tues|wednes|thurs|fri|satur|sun)days)\b""")
+        private val DEADLINE = Regex("""\b(due|deadline|overdue|by|until|hand(ed)? in|submit(ted)?)\b""")
         /** Words about drinking that don't say which drink. */
         private val DRINKING = setOf("drink", "drinks", "drank", "drinking", "daily", "more", "another")
         private val DRINK_UNITS = setOf("glass", "cup", "mug", "bottle", "can", "pint", "litre", "liter", "ml", "l", "oz", "ounce", "shot", "sip")

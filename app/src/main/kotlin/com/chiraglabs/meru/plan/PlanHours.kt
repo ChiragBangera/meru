@@ -41,6 +41,8 @@ class PlanHours(private val file: File, private val today: () -> LocalDate = Loc
     fun save(hours: Hours) = put { it.copy(hours = hours) }
     fun work(day: LocalDate, on: Boolean) = put { it.copy(off = if (on) it.off - day else it.off + day) }
     fun remind(on: Boolean) = put { it.copy(remind = on) }
+    /** Hours, days off and the reminder as they were in [was]. */
+    fun back(was: Planning) = put { it.copy(hours = was.hours, off = was.off, remind = was.remind) }
     fun keep(day: LocalDate, key: String) = put { it.copy(kept = it.kept + (day to it.kept[day].orEmpty() + key)) }
 
     @Synchronized private fun put(change: (Planning) -> Planning) {

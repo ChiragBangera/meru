@@ -1,0 +1,262 @@
+package com.chiraglabs.meru.voice
+
+import com.chiraglabs.meru.data.clockRange
+import com.chiraglabs.meru.data.clockWords
+import com.chiraglabs.meru.live.EventCard
+import com.chiraglabs.meru.live.EventCard.Act
+import com.chiraglabs.meru.live.EventCard.Button
+import com.chiraglabs.meru.live.EventCard.Kind
+import com.chiraglabs.meru.live.EventCard.Line
+import com.chiraglabs.meru.plan.Facts
+import com.chiraglabs.meru.plan.Held
+import com.chiraglabs.meru.plan.HeldBack
+import com.chiraglabs.meru.plan.Hours
+import com.chiraglabs.meru.plan.Miss
+import com.chiraglabs.meru.plan.NoRoom
+import com.chiraglabs.meru.plan.Per
+import com.chiraglabs.meru.plan.Placed
+import com.chiraglabs.meru.plan.PlanDraft
+import com.chiraglabs.meru.plan.PlanWords
+import com.chiraglabs.meru.plan.Taken
+import com.chiraglabs.meru.plan.Unfit
+import com.chiraglabs.meru.plan.WeekDraft
+import com.chiraglabs.meru.plan.What
+import com.chiraglabs.meru.plan.Why
+import com.chiraglabs.meru.ui.calendar.lengthWords
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
+
+/** What [VoicePlan] answers: the facts and words for Live, and the card for the screen. An event is only ever "busy" in here. */
+internal class PlanAnswers(private val is24: () -> Boolean) {
+
+    /** What's open and what's set, day by day. */
+    fun free(seen: VoicePlan.Look, today: LocalDate, turnOn: String?): JSONObject {
+        val say = if (!seen.sure) unsure(seen) else seen.facts.joinToString(" ") { f -> "${day(f.day.date, today).replaceFirstChar(Char::uppercase)}: ${open(f)}." }
+        val o = JSONObject().put("ok", true).put("changed", false).put("say", say)
+        if (!seen.sure) o.put("careful", CAREFUL)
+        if (seen.first.planning.hours == null) o.put("note", "Meru doesn't know when they work, so work isn't counted. Say so.")
+        o.put("days", JSONArray(seen.facts.map { day(it, null, seen.sure, today, ALL) }))
+        val lines = seen.facts.flatMap { f ->
+            val free = if (seen.sure) open(f).replaceFirstChar(Char::uppercase) else "Not counting your calendar"
+            if (seen.facts.size == 1) listOf(Line(free)) else listOf(Line("${day(f.day.date, today).replaceFirstChar(Char::uppercase)} · $free"))
+        }
+        val card = if (turnOn != null) EventCard(Kind.ANSWER, "YOUR TIME", "Your calendar isn’t counted", listOf(Line("Voice can’t see Google Calendar yet, so Meru can’t say when you’re free.")), buttons = listOf(Button("Turn on", Act.TURN_ON, turnOn, main = true)))
+        else EventCard(Kind.ANSWER, "YOUR TIME", if (seen.facts.size == 1) day(seen.facts[0].day.date, today).replaceFirstChar(Char::uppercase) else "Your days", if (seen.sure) lines else listOf(Line(cause(seen))))
+        return o.put(EventCard.KEY, card.json())
+    }
+
+    fun askHours(): JSONObject = JSONObject().put("needs_answer", true).put("changed", false)
+        .put("say", "Before the first plan: on which days and from when to when do they work, and when does their day end? Pass it on with do hours.")
+        .put(EventCard.KEY, EventCard(Kind.ASK, "YOUR TURN", "When do you work, and when does your day end?", listOf(Line("Meru asks once and plans around it."))).json())
+
+    /** A suggestion, or what there is to say when nothing goes in. [again]: it was heard before, so only the times are said. A very full week gets shorter until it fits, and says so. */
+    fun suggestion(w: WeekDraft, seen: VoicePlan.Look, today: LocalDate, yes: String, no: String, turnOn: String?, first: String?, problems: List<String>, fix: Boolean, again: Boolean): JSONObject {
+        val placed = w.placed
+        val unsized = if (fix) emptyList() else w.unsized
+        val unfit = if (fix) emptyList() else w.unfit
+        val asks = when {
+            placed.isEmpty() && unsized.isEmpty() -> null
+            placed.isEmpty() -> "How long ${takes(unsized.map { it.title })}?"
+            unsized.isNotEmpty() -> "How long ${takes(unsized.map { it.title })}? Or shall I set the rest?"
+            fix -> "Okay?"
+            else -> "Shall I set that?"
+        }
+        val stuck = w.stuck.map { (d, t) -> "${t.title} at ${clock(t.at!!)} is in the way of something and fits nowhere else ${onDay(d, today)}." }
+        var last = JSONObject()
+        for (most in listOf(ALL, 12, 8, 5, 3, 2, 1)) {
+            val o = JSONObject().put("changed", false)
+            if (asks != null) o.put("needs_answer", true) else o.put("ok", true)
+            val times = if (fix && first != null) null else said(w, seen, today, most, again)
+            val nothing = if (placed.isEmpty()) if (unfit.isNotEmpty() || stuck.isNotEmpty()) "Nothing more fits." else if (unsized.isEmpty()) "Nothing is waiting for a time." else null else null
+            val out = if (again && placed.isNotEmpty()) "" else unfit.take(most).joinToString(" ") { noRoom(it, seen.sure) }
+            o.put("say", listOfNotNull(first, (problems + stuck.take(most)).joinToString(" ").ifEmpty { null }, unsure(seen).takeIf { !seen.sure }, times, nothing, out.ifEmpty { null }, asks).joinToString(" "))
+            if (!seen.sure) o.put("careful", CAREFUL)
+            o.put("days", JSONArray(w.days.map { day(seen.facts.first { f -> f.day.date == it.day.date }, it, seen.sure, today, most) }))
+            if (unsized.isNotEmpty()) o.put("ask_minutes", list(unsized.map { "${it.title} (${id(it.key)})" }, most))
+            if (unfit.isNotEmpty()) o.put("no_room", list(unfit.map { "${it.thing.title} (${id(it.thing.key)}), ${it.minutes} min" + (it.day?.let { d -> ", ${day(d, today)}" } ?: "") + if (it.times > 1) ", ${it.times} times" else "" }, most))
+            val card = when {
+                placed.isNotEmpty() -> EventCard(
+                    Kind.ASK, "YOUR TURN", if (fix) first?.let { short(it) } ?: "Another time" else title(w, today), rows(w, today, most) + missing(unsized.map { it.title }, w.stuck.map { it.second.title } + unfit.map { it.thing.title }) + listOfNotNull(cause(seen).takeIf { !seen.sure }?.let { Line(it) }),
+                    buttons = listOfNotNull(Button("Set it", Act.ANSWER, yes, main = true), Button("Not now", Act.ANSWER, no), turnOn?.let { Button("Count my calendar", Act.TURN_ON, it) }),
+                )
+                asks != null -> EventCard(Kind.ASK, "YOUR TURN", asks)
+                else -> EventCard(Kind.ANSWER, "YOUR PLAN", nothing.orEmpty().removeSuffix("."), missing(emptyList(), w.stuck.map { it.second.title } + unfit.map { it.thing.title }) + seen.facts.filter { seen.sure }.take(7).map { f -> Line("${day(f.day.date, today).replaceFirstChar(Char::uppercase)} · ${open(f)}") })
+            }
+            val facts = o.toString().length
+            last = o.put(EventCard.KEY, card.json())
+            if (facts < MAX_FACTS && last.toString().length < MAX_ALL) return last
+        }
+        return last
+    }
+
+    fun closed() = EventCard(Kind.FAIL, "NOT CHANGED", "That suggestion has closed. Ask Meru again")
+
+    /** A calendar that could be read when it was suggested can't be now. */
+    fun unsure(yes: String, no: String): JSONObject = JSONObject().put("needs_answer", true).put("changed", false)
+        .put("say", "A calendar can't be read right now, so something may be there already. Nothing is set yet. Set it anyway?")
+        .put(EventCard.KEY, EventCard(Kind.ASK, "YOUR TURN", "A calendar can’t be read right now", listOf(Line("Something may be there already. Nothing is set yet.")), buttons = listOf(Button("Set it anyway", Act.ANSWER, yes, main = true), Button("Not now", Act.ANSWER, no))).json())
+
+    /** What was stored after a yes, and what wasn't and why. */
+    fun set(fits: List<Pair<LocalDate, List<Placed>>>, held: List<Pair<LocalDate, HeldBack>>, title: (String) -> String, today: LocalDate, behind: String?): JSONObject {
+        val n = fits.sumOf { it.second.size }
+        val back = held.map { (d, h) -> "${h.title.ifEmpty { "Something" }} wasn’t set: ${why(h)}${if (d == today) "" else " on ${day(d, today)}"}" }
+        val single = fits.singleOrNull()
+        val line = when {
+            n == 0 -> "Nothing is set"
+            single != null -> PlanWords.set(single.second.map { it.from }, single.first, today)
+            else -> "$n things have a time"
+        }
+        val times = if (n in 1..6) fits.joinToString(" ") { (d, all) -> all.joinToString(", ") { "${title(it.key)} at ${clock(it.from)}" } + (if (d == today) "" else " ${onDay(d, today)}") + "." } else if (n > 0) "$line." else "Nothing is set."
+        return JSONObject().put("ok", true).put("changed", n > 0).put("set", n)
+            .put("say", listOfNotNull(if (n > 0) "Set. $times" else times, back.take(8).joinToString(" ") { it.replace('’', '\'') + "." }.ifEmpty { null }, behind).joinToString(" "))
+            .apply { if (back.isNotEmpty()) put("problems", list(back, 8)) }
+            .put(EventCard.KEY, EventCard(if (n > 0) Kind.DONE else Kind.FAIL, if (n > 0) "PLANNED" else "NOT SET", line, back.take(8).map { Line(it) }, undo = n > 0, notice = when { n == 0 -> "Nothing set"; back.isEmpty() -> "Plan set"; else -> "$n of ${n + held.size} set" }).json())
+    }
+
+    /** One clear move, or several in one step. */
+    fun moved(fits: List<Pair<LocalDate, List<Placed>>>, away: List<Pair<String, LocalDate>>, title: (String) -> String, today: LocalDate, notes: List<String>): JSONObject {
+        val put = fits.flatMap { (d, all) -> all.map { "${title(it.key)} · ${day(d, today)}, ${clock(it.from)}" } }
+        val off = away.map { (t, d) -> "$t · no time ${onDay(d, today)}" }
+        val all = put + off
+        val say = fits.flatMap { (d, l) -> l.map { "${title(it.key)} is at ${clock(it.from)} ${onDay(d, today)}." } } + away.map { (t, d) -> "$t has no time ${onDay(d, today)} any more." } + notes
+        return JSONObject().put("ok", true).put("changed", true).put("say", say.joinToString(" "))
+            .put(EventCard.KEY, EventCard(Kind.DONE, "PLANNED", all.singleOrNull() ?: "${all.size} things changed", if (all.size == 1) emptyList() else all.take(12).map { Line(it) }, undo = true, notice = "Plan set").json())
+    }
+
+    fun hoursSaved(say: String, behind: String?): JSONObject = JSONObject().put("ok", true).put("changed", true).put("say", listOfNotNull(say, behind).joinToString(" "))
+        .put(EventCard.KEY, EventCard(Kind.DONE, "YOUR HOURS", "Saved", listOf(Line(say)), undo = true, notice = "Hours saved").json())
+
+    fun hours(h: Hours): String {
+        val ends = "your day ends at ${clock(h.until)}"
+        if (h.days.isEmpty()) return "No work hours, and $ends."
+        val days = h.days.sorted()
+        val names = if (days == DayOfWeek.entries.toList()) "every day" else if (days.size > 2 && days.last().value - days.first().value == days.size - 1) "${name(days.first())} to ${name(days.last())}" else and(days.map(::name))
+        return "You work $names, ${clock(h.start)} to ${clock(h.end)}, and $ends."
+    }
+
+    /** "9 pm is busy, so Pack would go to 9:30 pm." */
+    fun instead(m: Miss, today: LocalDate): String {
+        val at = m.put.at
+        val on = if (m.put.to == today) "" else " ${onDay(m.put.to, today)}"
+        val why = when {
+            at == null -> "There’s no room then$on"
+            m.passed || m.with == null -> "${clock(at)} has passed"
+            else -> "${clock(at)}$on is ${taken(m.with)}"
+        }
+        return "$why, so ${m.title} would go to ${clock(m.next!!)}."
+    }
+
+    fun noPlace(m: Miss, today: LocalDate): String {
+        val at = m.put.at
+        val why = if (at == null || m.with == null && !m.passed) "" else if (m.with == null) "${clock(at)} has passed. " else "${clock(at)} is ${taken(m.with)}. "
+        return "$why${m.title} doesn't fit anywhere else ${onDay(m.put.to, today)}, so it wasn't moved."
+    }
+
+    /** "today", "tomorrow", "Thursday" or "6 January" */
+    fun day(date: LocalDate, today: LocalDate): String = when (date) { today -> "today"; today.plusDays(1) -> "tomorrow"; else -> PlanWords.name(date, today) }
+    fun onDay(date: LocalDate, today: LocalDate): String = day(date, today).let { if (date <= today.plusDays(1)) it else "on $it" }
+
+    // ── The parts ────────────────────────────────────────────────────────
+
+    private fun clock(m: Int) = clockWords(m, is24())
+    private fun hm(m: Int) = "%02d:%02d".format(Locale.US, m / 60, m % 60)
+    private fun span(a: Int, b: Int) = "${hm(a)}-${hm(b)}"
+    private fun id(key: String) = key.replace(":", "")
+    private fun name(d: DayOfWeek) = d.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+    private fun and(l: List<String>) = if (l.size < 2) l.joinToString() else l.dropLast(1).joinToString(", ") + " and " + l.last()
+    private fun takes(l: List<String>) = if (l.size == 1) "does ${l[0]} take" else "do ${and(l.take(6) + if (l.size > 6) listOf("${l.size - 6} more") else emptyList())} take"
+    private fun list(l: List<String>, most: Int) = JSONArray(if (l.size <= most) l else l.take(most) + "and ${l.size - most} more")
+    private fun taken(t: Taken) = if (t.what == What.EVENT) "busy" else "taken by ${t.title}"
+    private fun short(s: String) = s.removeSuffix(".").replace(", so ", ". ")
+
+    private fun open(f: Facts): String {
+        if (f.day.whole != null) return "busy all day"
+        val gaps = f.day.gaps { true }
+        return if (gaps.isEmpty()) "no time free" else "free " + and(gaps.map { clockRange(it.from, it.to, is24()) })
+    }
+
+    private fun unsure(seen: VoicePlan.Look) = if (seen.counted) "A calendar can't be read right now, so Meru can't say what is free." else "Google Calendar isn't counted, because voice isn't allowed to see it. They can turn that on in Settings, Voice."
+    /** On the screen the calendar has its name. */
+    private fun cause(seen: VoicePlan.Look) = if (seen.counted) PlanWords.uncounted(seen.first.read) ?: "A calendar can’t be read right now." else "Your Google Calendar isn’t counted."
+
+    private fun day(f: Facts, d: PlanDraft?, sure: Boolean, today: LocalDate, most: Int): JSONObject {
+        val now = f.day.now
+        val o = JSONObject().put("day", f.day.date.format(DAY) + if (f.day.date == today) " (today)" else "")
+        val taken = (d?.there ?: f.day.taken).filter { it.to > now }
+        if (f.day.whole != null) o.put("busy", "all day")
+        else {
+            if (sure) o.put("free", JSONArray(f.day.gaps { true }.map { span(it.from, it.to) }))
+            val busy = taken.filter { it.what == What.EVENT }.fold(emptyList<Pair<Int, Int>>()) { all, t -> if (all.isNotEmpty() && t.from <= all.last().second) all.dropLast(1) + (all.last().first to maxOf(all.last().second, t.to)) else all + (t.from to t.to) }
+            if (busy.isNotEmpty()) o.put("busy", list(busy.map { span(it.first, it.second) }, maxOf(most, 6)))
+        }
+        taken.firstOrNull { it.what == What.WORK }?.let { o.put("work", span(it.from, it.to)) }
+        val set = taken.filter { it.what == What.TASK || it.what == What.HABIT || it.what == What.TIMER }
+        if (set.isNotEmpty()) o.put("set", list(set.map { "${span(it.from, it.to)} ${it.title} (${id(it.key).removePrefix("x").let { k -> if (k.first().isDigit()) "h$k" else k }})" }, most))
+        if (d != null && d.placed.isNotEmpty()) o.put("suggested", list(d.placed.map { p -> "${span(p.from, p.to)} ${d.thing(p.key)?.title} (${id(p.key)})" + (if (most == ALL) reason(d, p, today) else "") }, most))
+        return o
+    }
+
+    private fun reason(d: PlanDraft, p: Placed, today: LocalDate): String {
+        if (p.hand || p.why == Why.GAP && d.thing(p.key)?.let { it.what == What.HABIT && (it.amount == null || it.amount.per == Per.DAY && it.amount.done == 0) } == true || d.clashes.any { it.key == p.key }) return ""
+        return PlanWords.sub(d, p, today, is24()).takeIf { it.isNotEmpty() }?.let { ", ${it.replaceFirstChar(Char::lowercase)}" }.orEmpty()
+    }
+
+    /** The suggestion in sentences. For several days only the times, day by day. */
+    private fun said(w: WeekDraft, seen: VoicePlan.Look, today: LocalDate, most: Int, again: Boolean): String? {
+        if (w.placed.isEmpty()) return if (seen.sure && seen.facts.size == 1) "${day(seen.facts[0].day.date, today).replaceFirstChar(Char::uppercase)}: ${open(seen.facts[0])}." else null
+        if (w.days.size == 1) {
+            val d = w.days[0]
+            val free = if (seen.sure && !again) "${day(d.day.date, today).replaceFirstChar(Char::uppercase)} is ${open(seen.facts[0])}. " else ""
+            return free + short(d.placed.map { "${d.thing(it.key)?.title} at ${clock(it.from)} for ${lengthWords(it.minutes)}" }, most) + "."
+        }
+        return w.days.filter { it.placed.isNotEmpty() }.joinToString(" ") { d -> "${day(d.day.date, today).replaceFirstChar(Char::uppercase)}: ${short(d.placed.map { "${d.thing(it.key)?.title} at ${clock(it.from)}" }, most)}." }
+    }
+
+    private fun short(l: List<String>, most: Int) = if (l.size <= most) l.joinToString(", ") else l.take(most).joinToString(", ") + " and ${l.size - most} more"
+
+    private fun noRoom(u: Unfit, sure: Boolean): String {
+        val what = "${u.thing.title} needs ${lengthWords(u.minutes)}" + if (u.times > 1) ", ${u.times} more times" else ""
+        return when {
+            u.why == NoRoom.OPEN -> "$what; there is room, but Meru leaves some time open."
+            !sure || u.gap == 0 -> "$what; there is no room left."
+            u.why == NoRoom.LONG -> "$what; the longest gap is ${lengthWords(u.gap)}."
+            else -> "$what; the longest gap left is ${lengthWords(u.gap)}."
+        }
+    }
+
+    private fun why(h: HeldBack) = when (h.why) {
+        Held.CLASH -> if (h.with?.what == What.EVENT) "you’re busy at ${clock(h.placed.from)} now" else "${h.with?.title} is at ${clock(h.placed.from)} now"
+        Held.PASSED -> "${clock(h.placed.from)} has passed"
+        Held.GONE -> "it’s done or has changed"
+    }
+
+    private fun title(w: WeekDraft, today: LocalDate): String = when {
+        w.days.size == 1 -> "A plan for ${day(w.dates[0], today)}"
+        w.dates.last().dayOfWeek == DayOfWeek.SUNDAY && w.dates.first() == today -> "A plan for this week"
+        else -> "A plan for ${day(w.dates.first(), today)} to ${day(w.dates.last(), today)}"
+    }
+
+    private fun rows(w: WeekDraft, today: LocalDate, most: Int): List<Line> = w.days.filter { it.placed.isNotEmpty() }.flatMap { d ->
+        val lines = d.placed.map { Line("${clock(it.from)} · ${d.thing(it.key)?.title} · ${lengthWords(it.minutes)}", task = it.key.startsWith("t:")) }
+        (if (w.days.size == 1) emptyList() else listOf(Line(day(d.day.date, today).replaceFirstChar(Char::uppercase), strong = true))) +
+            if (lines.size <= most) lines else lines.take(most) + Line("and ${lines.size - most} more")
+    }
+
+    private fun missing(unsized: List<String>, unfit: List<String>): List<Line> = listOfNotNull(
+        unsized.takeIf { it.isNotEmpty() }?.let { Line("No length yet: " + short(it, 4)) },
+        unfit.takeIf { it.isNotEmpty() }?.let { Line("No room: " + short(it, 4)) },
+    )
+
+    private companion object {
+        const val ALL = 99
+        const val MAX_FACTS = 5_500
+        const val MAX_ALL = 7_800
+        const val CAREFUL = "Never call a time free."
+        val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE yyyy-MM-dd", Locale.ENGLISH)
+    }
+}

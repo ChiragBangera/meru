@@ -1,0 +1,477 @@
+package com.chiraglabs.meru.voice
+
+import android.Manifest
+import android.app.Application
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.chiraglabs.meru.calendar.CalendarChoices
+import com.chiraglabs.meru.calendar.Choice
+import com.chiraglabs.meru.calendar.FakeCalendarProvider
+import com.chiraglabs.meru.calendar.GoogleCalendar
+import com.chiraglabs.meru.data.AppDatabase
+import com.chiraglabs.meru.data.FrequencyMode
+import com.chiraglabs.meru.data.HabitEntity
+import com.chiraglabs.meru.data.PlanKind
+import com.chiraglabs.meru.data.Repository
+import com.chiraglabs.meru.data.TaskEntity
+import com.chiraglabs.meru.data.TrackingMode
+import com.chiraglabs.meru.live.EventCard
+import com.chiraglabs.meru.plan.Hours
+import com.chiraglabs.meru.plan.PlanDesk
+import com.chiraglabs.meru.plan.PlanHours
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+/** Planning by voice, from the words to the database. Tuesday 22 December, 6:30 pm: free from 7 to 11, dinner and a busy hour taken out. */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class VoicePlanTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val zone = ZoneId.systemDefault()
+    private val date = LocalDate.of(2026, 12, 22)
+    private val phone = FakeCalendarProvider()
+    private val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
+    private val repo = Repository(db)
+    private var now: LocalDateTime = date.atTime(18, 30)
+    private var calendar = PlanCalendar.READY
+    private lateinit var google: GoogleCalendar
+    private lateinit var hours: PlanHours
+    private lateinit var voice: VoiceActions
+
+    private fun at(time: Int, day: LocalDate = date) = day.atStartOfDay(zone).toInstant().toEpochMilli() + time * 60_000L
+    private val work = Hours(DayOfWeek.entries.take(5).toSet(), start = 570, end = 1110, after = 30, until = 1410, before = 30)
+
+    @Before fun setUp() {
+        phone.install()
+        shadowOf(app).grantPermissions(Manifest.permission.READ_CALENDAR)
+        google = GoogleCalendar(app, CalendarChoices(folder.root.resolve("calendars.json")), zone)
+        phone.calendar(1, "Personal")
+        google.choices.save(google.sources().map { Choice(it.key, it.name, true) })
+        hours = PlanHours(folder.root.resolve("plan.json")) { date }.apply { save(work) }
+        val desk = PlanDesk(repo, google, hours, zone, { null }) { now }
+        voice = VoiceActions(repo, db, now = { now.atZone(zone).toInstant().toEpochMilli() }, zone = zone, plan = VoicePlan(desk, { calendar }, { false }))
+    }
+
+    @After fun tearDown() = db.close()
+
+    private suspend fun task(title: String, minutes: Int?, due: LocalDate? = date) =
+        repo.saveTask(TaskEntity(title = title, dueAt = due?.let { at(0, it) }, allDay = due != null, durationMinutes = minutes))
+    private suspend fun habit(title: String, minutes: Double = 45.0, weekly: Int? = null) = repo.saveHabit(
+        HabitEntity(title = title, trackingMode = TrackingMode.MINUTES.ordinal, target = minutes, planKind = PlanKind.ANYTIME.ordinal, createdAt = at(0, date.minusDays(1)),
+            frequencyMode = (if (weekly == null) FrequencyMode.DAILY else FrequencyMode.WEEKLY).ordinal, timesPerWeek = weekly ?: 3),
+    )
+    private suspend fun row(id: Long) = db.taskDao().getById(id)!!
+    private suspend fun put(id: Long, day: LocalDate = date) = db.planDao().getPlanOverride(id, at(0, day), extra = false)
+
+    private fun args(what: String, build: JSONObject.() -> Unit = {}) = JSONObject().put("do", what).apply(build)
+    private fun JSONObject.items(vararg items: JSONObject) = put("items", JSONArray(items.toList()))
+    private fun item(id: String, build: JSONObject.() -> Unit = {}) = JSONObject().put("item", id).apply(build)
+    private suspend fun plan(a: JSONObject, vararg heard: String) = voice.call(VoiceContract.PLAN, a, heard.toList())
+
+    private var evening = longArrayOf()
+    /** Dinner 7 to 7:45, busy 8:45 to 9:30, guitar and packing waiting. */
+    private suspend fun evening() {
+        val dinner = task("Cook dinner", 45)
+        repo.saveTask(row(dinner).copy(plannedDay = date.toEpochDay(), plannedMinute = 1140, plannedMinutes = 45))
+        phone.event(7, 1, "Dentist with Priya", at(1245), at(1290))
+        evening = longArrayOf(habit("Guitar"), task("Pack", 30))
+    }
+    private val guitar get() = evening[0]
+    private val pack get() = evening[1]
+
+    // ── Looking ──────────────────────────────────────────────────────────
+
+    @Test fun `when am I free gives the day and changes nothing`() = runBlocking<Unit> {
+        evening()
+        val r = plan(args("free"), "When am I free tonight?")
+        val day = r.getJSONArray("days").getJSONObject(0)
+        assertEquals("""["19:45-20:45","21:30-23:00"]""", day.getJSONArray("free").toString())
+        assertTrue(day.toString().contains("Cook dinner") && day.toString().contains("busy"))
+        assertTrue(r.getString("say"), r.getString("say").contains("7:45–8:45 pm"))
+        assertFalse(r.getBoolean("changed"))
+        assertFalse(r.has("needs_answer"))
+        // It made no suggestion, so an "okay" sets nothing.
+        assertTrue(plan(args("set"), "When am I free tonight?", "Okay").has("error"))
+        assertNull(put(guitar))
+    }
+
+    @Test fun `an event is only ever busy`() = runBlocking<Unit> {
+        evening()
+        for (r in listOf(plan(args("free"), "When am I free?"), plan(args("suggest"), "Plan my evening"),
+            plan(args("change") { items(item("t$pack") { put("time", "21:00") }) }, "Put packing at nine"))) {
+            assertFalse(r.toString(), r.toString().contains("Dentist") || r.toString().contains("Priya") || r.toString().contains("Personal"))
+        }
+    }
+
+    @Test fun `a suggestion waits for a yes, and the yes sets it`() = runBlocking<Unit> {
+        evening()
+        val r = plan(args("suggest"), "Plan the rest of my day")
+        assertTrue(r.getBoolean("needs_answer"))
+        assertFalse(r.optBoolean("changed", true))
+        assertNull(put(guitar))
+        val card = EventCard.of(r)!!
+        assertEquals(listOf("Set it", "Not now"), card.buttons.map { it.label })
+        assertTrue(card.subs.any { it.text.contains("Guitar") } && card.subs.any { it.text.contains("Pack") })
+        val set = plan(args("set"), "Plan the rest of my day", "Yes")
+        assertTrue(set.toString(), set.getBoolean("ok"))
+        assertEquals(1200 to 1290, put(guitar)!!.minute to row(pack).plannedMinute)
+        assertEquals("the due date stays", at(0), row(pack).dueAt)
+        assertEquals("Plan set", EventCard.of(set)!!.notice)
+    }
+
+    @Test fun `a yes counts only for the suggestion as they last heard it`() = runBlocking<Unit> {
+        evening()
+        assertTrue("in the same sentence", plan(args("suggest"), "Plan my evening and yes").getBoolean("needs_answer"))
+        assertTrue(plan(args("set"), "Plan my evening and yes").has("error"))
+        val changed = plan(args("change") { items(item("t$pack") { put("time", "19:45") }) }, "Plan my evening and yes", "Packing first, at quarter to eight")
+        assertTrue(changed.getBoolean("needs_answer"))
+        assertTrue(plan(args("set"), "Plan my evening and yes", "Packing first, at quarter to eight").has("error"))
+        assertTrue("a yes with something else in it", plan(args("set"), "Packing first, at quarter to eight", "Yes, but guitar at nine").has("error"))
+        assertNull(row(pack).plannedDay)
+        plan(args("set"), "Packing first, at quarter to eight", "Yes please")
+        assertEquals(1185 to 1290, row(pack).plannedMinute to put(guitar)!!.minute)
+    }
+
+    @Test fun `yes to something else, or much later, sets nothing`() = runBlocking<Unit> {
+        evening()
+        plan(args("suggest"), "Plan my evening")
+        // Live asked something else in between, so the plan's sentence isn't in the ones that count.
+        assertTrue(plan(args("set"), "Yes").has("error"))
+        assertTrue("asked for in so many words", plan(args("set"), "Set the plan").getBoolean("ok"))
+        voice.call(VoiceContract.UNDO, JSONObject())
+        plan(args("suggest"), "Plan my evening")
+        now = now.plusMinutes(11)
+        assertTrue(plan(args("set"), "Plan my evening", "Yes").has("error"))
+        assertNull(put(guitar))
+    }
+
+    @Test fun `no ends it`() = runBlocking<Unit> {
+        evening()
+        plan(args("suggest"), "Plan my evening")
+        assertFalse(plan(args("drop"), "Plan my evening", "No").getBoolean("changed"))
+        assertTrue(plan(args("set"), "Plan my evening", "No", "Yes").has("error"))
+        plan(args("suggest"), "Plan my evening")
+        // The model never called anything for the no.
+        assertTrue(plan(args("set"), "Plan my evening", "Never mind", "Yes").has("error"))
+        assertNull(put(guitar))
+    }
+
+    @Test fun `a second yes says it is set already, and undo takes the whole plan back`() = runBlocking<Unit> {
+        evening()
+        plan(args("suggest"), "Plan my evening")
+        plan(args("set"), "Plan my evening", "Yes")
+        val again = plan(args("set"), "Yes", "Yes")
+        assertFalse(again.getBoolean("changed"))
+        assertTrue(again.getString("say").contains("already", true))
+        voice.call(VoiceContract.UNDO, JSONObject())
+        assertNull(put(guitar))
+        assertNull(row(pack).plannedDay)
+        assertTrue("taken back, so there's nothing set", plan(args("set"), "Yes").has("error"))
+    }
+
+    @Test fun `a meeting that arrives before the yes holds back only what it hits`() = runBlocking<Unit> {
+        evening()
+        plan(args("suggest"), "Plan my evening")
+        phone.event(8, 1, "Call with Sam", at(1200), at(1230))
+        val r = plan(args("set"), "Plan my evening", "Yes")
+        assertTrue(r.getBoolean("ok"))
+        assertNull(put(guitar))
+        assertEquals(1290, row(pack).plannedMinute)
+        assertTrue(r.getJSONArray("problems").getString(0).contains("Guitar"))
+        assertFalse(r.toString().contains("Sam"))
+        assertEquals("1 of 2 set", EventCard.of(r)!!.notice)
+    }
+
+    @Test fun `the card's buttons do the same`() = runBlocking<Unit> {
+        evening()
+        val card = EventCard.of(plan(args("suggest"), "Plan my evening"))!!
+        voice.call(VoiceContract.ANSWER_EVENT, JSONObject().put("id", card.buttons.first { it.label == "Set it" }.value))
+        assertEquals(1200, put(guitar)!!.minute)
+        assertTrue("used once", voice.call(VoiceContract.ANSWER_EVENT, JSONObject().put("id", card.buttons[0].value)).toString().contains("already", true))
+        val next = EventCard.of(plan(args("suggest") { put("from", "2026-12-23") }, "Plan tomorrow"))!!
+        voice.call(VoiceContract.ANSWER_EVENT, JSONObject().put("id", next.buttons.first { it.label == "Not now" }.value))
+        assertTrue(plan(args("set"), "Plan tomorrow", "Yes").has("error"))
+    }
+
+    // ── Moving ───────────────────────────────────────────────────────────
+
+    @Test fun `a clear move is saved at once, with one undo`() = runBlocking<Unit> {
+        evening()
+        val r = plan(args("change") { items(item("t$pack") { put("day", "2026-12-24"); put("time", "19:00") }) }, "Move packing to Thursday at 7")
+        assertTrue(r.toString(), r.getBoolean("ok"))
+        assertEquals(date.plusDays(2).toEpochDay() to 1140, row(pack).let { it.plannedDay to it.plannedMinute })
+        assertEquals("the deadline is its own thing", at(0), row(pack).dueAt)
+        assertNull("nothing else was planned with it", put(guitar))
+        assertTrue(EventCard.of(r)!!.undo)
+        voice.call(VoiceContract.UNDO, JSONObject())
+        assertNull(row(pack).plannedDay)
+    }
+
+    @Test fun `an evening without a time is the first room in it`() = runBlocking<Unit> {
+        evening()
+        plan(args("change") { items(item("t$pack") { put("day", "2026-12-23") }) }, "Move packing to tomorrow evening")
+        assertEquals(date.plusDays(1).toEpochDay() to 1140, row(pack).let { it.plannedDay to it.plannedMinute })
+        assertNull("a length nobody said isn't kept", row(task("Call the bank", null).also { b -> plan(args("change") { items(item("t$b") { put("day", "2026-12-24") }) }, "Put call the bank on Thursday") }).durationMinutes)
+    }
+
+    @Test fun `two things swap in one step`() = runBlocking<Unit> {
+        evening()
+        plan(args("suggest"), "Plan my evening"); plan(args("set"), "Plan my evening", "Yes")
+        val r = plan(args("change") { items(item("h$guitar") { put("time", "21:30") }, item("t$pack") { put("time", "19:45") }) }, "Swap guitar and packing")
+        assertTrue(r.toString(), r.getBoolean("ok"))
+        assertEquals(1290 to 1185, put(guitar)!!.minute to row(pack).plannedMinute)
+        voice.call(VoiceContract.UNDO, JSONObject())
+        assertEquals(1200 to 1290, put(guitar)!!.minute to row(pack).plannedMinute)
+    }
+
+    @Test fun `a time that is taken isn't saved, and the nearest one is offered`() = runBlocking<Unit> {
+        evening()
+        val r = plan(args("change") { items(item("t$pack") { put("time", "21:00") }) }, "Put packing at nine")
+        assertTrue(r.getBoolean("needs_answer"))
+        assertNull(row(pack).plannedDay)
+        assertTrue(r.getString("say"), r.getString("say").contains("busy") && r.getString("say").contains("9:30 pm"))
+        plan(args("set"), "Put packing at nine", "Yes")
+        assertEquals(1290, row(pack).plannedMinute)
+        plan(args("change") { items(item("t$pack") { put("time", "21:00"); put("anyway", true) }) }, "No, put it at nine anyway")
+        assertEquals(1260, row(pack).plannedMinute)
+    }
+
+    @Test fun `a time that has passed is refused`() = runBlocking<Unit> {
+        evening()
+        assertTrue(plan(args("change") { items(item("t$pack") { put("time", "15:00") }) }, "Put packing at three").toString().contains("passed"))
+        assertTrue(plan(args("change") { items(item("t$pack") { put("day", "2026-12-20") }) }, "Put packing on Sunday").has("error"))
+        assertNull(row(pack).plannedDay)
+    }
+
+    @Test fun `a time nobody said isn't used`() = runBlocking<Unit> {
+        evening()
+        assertTrue(plan(args("change") { items(item("t$pack") { put("time", "22:00") }) }, "Put packing at eight").has("error"))
+        assertTrue(plan(args("change") { items(item("t$pack") { put("time", "22:00") }) }, "Thanks, that's nice").has("error"))
+        assertTrue(plan(args("change") { items(item("t$pack") { put("time", "22:00") }) }).has("error"))
+    }
+
+    @Test fun `a habit of every day gets another time on its day, and a goal's session goes to another`() = runBlocking<Unit> {
+        evening()
+        val walk = habit("Evening walk", 30.0, weekly = 1)
+        // Tomorrow has a guitar of its own.
+        plan(args("change") { items(item("h$guitar") { put("day", "2026-12-23"); put("time", "20:00") }) }, "Move guitar to tomorrow at eight")
+        assertEquals(1200 to null, put(guitar, date.plusDays(1))!!.minute to put(guitar))
+        plan(args("change") { items(item("h$walk") { put("day", "2026-12-23"); put("time", "21:30") }) }, "Put my evening walk tomorrow at 9:30")
+        plan(args("change") { items(item("h$walk") { put("day", "2026-12-25"); put("time", "21:30") }) }, "Move the walk to Friday")
+        assertNull("it left Wednesday", put(walk, date.plusDays(1)))
+        assertEquals(1290, put(walk, date.plusDays(3))!!.minute)
+        voice.call(VoiceContract.UNDO, JSONObject())
+        assertEquals(1290, put(walk, date.plusDays(1))!!.minute)
+    }
+
+    @Test fun `a habit isn't put on a day it doesn't have`() = runBlocking<Unit> {
+        val h = repo.saveHabit(HabitEntity(title = "Swim", trackingMode = TrackingMode.MINUTES.ordinal, target = 30.0, planKind = PlanKind.ANYTIME.ordinal, createdAt = at(0, date.minusDays(9)),
+            frequencyMode = FrequencyMode.WEEKDAYS.ordinal, weekdays = "2"))
+        val r = plan(args("change") { items(item("h$h") { put("day", "2026-12-23"); put("time", "20:00") }) }, "Move swim to tomorrow at eight")
+        assertTrue(r.toString(), r.getString("error").contains("Swim"))
+        assertNull(put(h, date.plusDays(1)))
+    }
+
+    @Test fun `a move of something else leaves the suggestion open`() = runBlocking<Unit> {
+        evening()
+        val rent = task("Pay rent", 15, date.plusDays(20))
+        plan(args("suggest"), "Plan my evening")
+        assertTrue(plan(args("change") { items(item("t$rent") { put("day", "2026-12-24"); put("time", "20:00") }) }, "Plan my evening", "Put pay rent on Thursday at 8").getBoolean("ok"))
+        assertEquals(1200, row(rent).plannedMinute)
+        assertTrue(plan(args("set"), "Set the plan").getBoolean("ok"))
+        assertEquals(1200, put(guitar)!!.minute)
+    }
+
+    @Test fun `busy until nine suggests a new time for what is in the way`() = runBlocking<Unit> {
+        evening()
+        plan(args("suggest"), "Plan my evening"); plan(args("set"), "Plan my evening", "Yes")
+        val r = plan(args("change") { put("busy", JSONArray().put(JSONObject().put("day", "2026-12-22").put("from", "18:30").put("to", "21:00"))) }, "I'm busy until 9. What now?")
+        assertTrue(r.toString(), r.getBoolean("needs_answer"))
+        assertEquals("nothing moves before the yes", 1200, put(guitar)!!.minute)
+        // Dinner was in the way as well and takes the last gap, so guitar is named.
+        assertTrue(r.getString("say"), r.getString("say").contains("Guitar at 8 pm is in the way"))
+        plan(args("set"), "I'm busy until 9. What now?", "Yes")
+        assertEquals(1335 to 1200, db.taskDao().observeAll().first().first { it.title == "Cook dinner" }.plannedMinute to put(guitar)!!.minute)
+    }
+
+    @Test fun `left out of the suggestion, or taken off the day`() = runBlocking<Unit> {
+        evening()
+        plan(args("suggest"), "Plan my evening")
+        val r = plan(args("change") { items(item("t$pack") { put("out", true) }) }, "Plan my evening", "Leave packing out")
+        assertFalse(EventCard.of(r)!!.subs.any { it.text.contains("Pack") })
+        plan(args("set"), "Leave packing out", "Yes")
+        assertNull(row(pack).plannedDay)
+        assertEquals(1200, put(guitar)!!.minute)
+        plan(args("change") { items(item("h$guitar") { put("out", true) }) }, "Take guitar off my evening")
+        assertNull(put(guitar))
+        voice.call(VoiceContract.UNDO, JSONObject())
+        assertEquals(1200, put(guitar)!!.minute)
+    }
+
+    @Test fun `a task without a length is asked about, and remembered`() = runBlocking<Unit> {
+        evening()
+        val bank = task("Call the bank", null)
+        val r = plan(args("suggest"), "Plan my evening")
+        assertTrue(r.getString("say"), r.getString("say").contains("Call the bank"))
+        plan(args("change") { items(item("t$bank") { put("minutes", 15) }) }, "Plan my evening", "The bank takes 15 minutes")
+        plan(args("set"), "The bank takes 15 minutes", "Yes")
+        assertEquals(15, row(bank).durationMinutes)
+        assertNotNull(row(bank).plannedDay)
+    }
+
+    // ── A week ───────────────────────────────────────────────────────────
+
+    @Test fun `plan my week is today to Sunday, whatever days the model sent`() = runBlocking<Unit> {
+        evening(); habit("Run", 30.0, weekly = 3); task("Clean the shed", 90, date.plusDays(4))
+        val r = plan(args("suggest"), "Plan my week")
+        assertEquals(6, r.getJSONArray("days").length())
+        assertTrue(plan(args("set"), "Plan my week", "Yes").getBoolean("ok"))
+        assertEquals(6, (0L..5L).count { put(guitar, date.plusDays(it)) != null })
+        assertEquals(1, db.planDao().getPlanOverridesForDay(at(0, date.plusDays(5))).count { it.habitId == guitar })
+        voice.call(VoiceContract.UNDO, JSONObject())
+        assertEquals(0, (0L..5L).count { put(guitar, date.plusDays(it)) != null })
+        val next = plan(args("suggest"), "Plan next week")
+        assertTrue(next.getJSONArray("days").getJSONObject(0).getString("day").contains("2026-12-28"))
+        assertEquals(7, next.getJSONArray("days").length())
+    }
+
+    @Test fun `a very full week still fits in one answer`() = runBlocking<Unit> {
+        evening()
+        repeat(12) { habit("A habit with quite a long name, number $it", 15.0) }
+        repeat(20) { task("A task with a really long name that goes on and on for a while, number $it", 30, date.plusDays(it % 6L)) }
+        val r = plan(args("suggest"), "Plan my week")
+        assertTrue(r.optString("error"), r.getBoolean("needs_answer"))
+        assertTrue("${r.toString().length}", r.toString().length < 8_000)
+        assertTrue("${JSONObject(r.toString()).apply { remove("card") }.toString().length}", JSONObject(r.toString()).apply { remove("card") }.toString().length < 6_500)
+    }
+
+    // ── Their calendar and hours ─────────────────────────────────────────
+
+    @Test fun `with voice's calendar off, no answer depends on an event`() = runBlocking<Unit> {
+        evening()
+        calendar = PlanCalendar.OFF
+        suspend fun all(): List<String> = listOf(
+            plan(args("free"), "When am I free?"), plan(args("suggest"), "Plan my evening"),
+            plan(args("change") { items(item("t$pack") { put("time", "21:00") }) }, "Plan my evening", "Packing at nine"),
+            plan(args("set"), "Packing at nine", "Yes"),
+        ).map { r -> r.toString().replace(Regex("""\bp\d+\b"""), "p") }.also { voice.call(VoiceContract.UNDO, JSONObject()) }
+        val with = all()
+        phone.instances.clear()
+        assertEquals(with, all())
+        assertFalse(with[0].contains("\"free\""))
+        assertTrue(with[0].contains("Google Calendar"))
+    }
+
+    @Test fun `with no calendar in Meru there is nothing to leave out`() = runBlocking<Unit> {
+        evening()
+        calendar = PlanCalendar.NONE
+        val r = plan(args("free"), "When am I free?")
+        assertTrue(r.getJSONArray("days").getJSONObject(0).has("free"))
+        assertFalse(r.toString().contains("Calendar"))
+    }
+
+    @Test fun `a calendar that can't be read means no time is called free`() = runBlocking<Unit> {
+        evening()
+        shadowOf(app).denyPermissions(Manifest.permission.READ_CALENDAR)
+        val r = plan(args("free"), "When am I free?")
+        assertFalse(r.toString(), r.getJSONArray("days").getJSONObject(0).has("free"))
+        assertTrue(r.has("careful"))
+    }
+
+    @Test fun `hours are asked once, and the plan goes on from there`() = runBlocking<Unit> {
+        evening()
+        java.io.File(folder.root, "plan.json").delete()
+        hours = PlanHours(folder.root.resolve("plan.json")) { date }
+        voice = VoiceActions(repo, db, now = { now.atZone(zone).toInstant().toEpochMilli() }, zone = zone, plan = VoicePlan(PlanDesk(repo, google, hours, zone, { null }) { now }, { calendar }, { false }))
+        assertTrue(plan(args("suggest"), "Plan my evening").getBoolean("needs_answer"))
+        val r = plan(args("hours") { put("work_start", "09:30"); put("work_end", "18:30"); put("day_ends", "23:30") }, "Plan my evening", "9:30 to 6:30, and I sleep at 11:30 pm")
+        assertEquals(DayOfWeek.entries.take(5).toSet() to listOf(570, 1110, 1410), hours.state.value.hours!!.let { it.days to listOf(it.start, it.end, it.until) })
+        assertTrue(r.toString(), EventCard.of(r)!!.subs.any { it.text.contains("Guitar") })
+        assertTrue(plan(args("set"), "9:30 to 6:30, and I sleep at 11:30 pm", "Yes").getBoolean("ok"))
+        assertTrue(plan(args("hours") { put("day_off", "2026-12-24") }, "I'm off on Thursday").getBoolean("ok"))
+        assertFalse(hours.state.value.works(date.plusDays(2)))
+        voice.call(VoiceContract.UNDO, JSONObject())
+        assertTrue(hours.state.value.works(date.plusDays(2)))
+        plan(args("hours") { put("remind", false) }, "Don't remind me about planned things")
+        assertFalse(hours.state.value.remind)
+    }
+
+    @Test fun `in Settings and by voice, hours can be work on no day`() = runBlocking<Unit> {
+        plan(args("hours") { put("work_days", "none"); put("day_ends", "23:00") }, "I don't work, and my day ends at 11")
+        assertEquals(emptySet<DayOfWeek>() to 1380, hours.state.value.hours!!.let { it.days to it.until })
+        plan(args("hours") { put("work_days", "Mon to Thu"); put("work_start", "09:00"); put("work_end", "17:00") }, "I work Monday to Thursday, 9 to 5")
+        assertEquals(DayOfWeek.entries.take(4).toSet() to 1380, hours.state.value.hours!!.let { it.days to it.until })
+        assertTrue(plan(args("hours") { put("work_start", "10:00") }, "I start work at 9").has("error"))
+    }
+
+    // ── What Live gets wrong ─────────────────────────────────────────────
+
+    @Test fun `a wrong day, name or yes from Live does nothing`() = runBlocking<Unit> {
+        evening()
+        assertTrue("another day than they said", plan(args("suggest") { put("from", "2026-12-24") }, "Plan Wednesday").has("error"))
+        assertTrue("another thing than they said", plan(args("change") { items(item("t$pack") { put("time", "21:30") }) }, "Put guitar at 9:30").getString("error").contains("Guitar"))
+        assertTrue("nothing like it", plan(args("change") { items(item("t999") { put("time", "21:30") }) }, "Put packing at 9:30").has("error"))
+        assertTrue(plan(args("dance"), "Dance").has("error"))
+        assertNull(row(pack).plannedDay)
+        plan(args("suggest"), "Plan my evening")
+        assertTrue("a yes sent as a change is still a yes", plan(args("change") { items(item("t$pack") { put("time", "21:30") }) }, "Plan my evening", "Yes").getInt("set") == 2)
+    }
+
+    @Test fun `a new conversation has no suggestion`() = runBlocking<Unit> {
+        evening()
+        plan(args("suggest"), "Plan my evening")
+        voice.newConversation()
+        assertTrue(plan(args("set"), "Plan my evening", "Yes").has("error"))
+    }
+
+    @Test fun `two goals' sessions on different days need one question`() = runBlocking<Unit> {
+        val run = habit("Run", 30.0, weekly = 3)
+        for (day in listOf("2026-12-23" to "tomorrow", "2026-12-24" to "Thursday")) plan(args("change") { items(item("h$run") { put("day", day.first); put("time", "20:00") }) }, "Put a run at eight ${day.second}")
+        assertTrue(put(run, date.plusDays(1)) != null && put(run, date.plusDays(2)) != null)
+        assertTrue(plan(args("change") { items(item("h$run") { put("day", "2026-12-25"); put("time", "20:00") }) }, "Move my run to Friday at eight").getString("error").contains("Ask which"))
+        assertTrue(plan(args("change") { items(item("h$run") { put("day", "2026-12-25"); put("time", "20:00"); put("on", "2026-12-24") }) }, "Move Thursday's run to Friday at eight").getBoolean("ok"))
+        assertNull(put(run, date.plusDays(2)))
+        assertNotNull(put(run, date.plusDays(1)))
+    }
+
+    // ── The older actions ────────────────────────────────────────────────
+
+    @Test fun `a planned task keeps its due date unless they talk about it`() = runBlocking<Unit> {
+        evening()
+        plan(args("change") { items(item("t$pack") { put("time", "21:30") }) }, "Packing at 9:30")
+        val moved = voice.call(VoiceContract.UPDATE_TASK, JSONObject().put("task", "t$pack").put("due_date", "2026-12-23"), listOf("Move packing to tomorrow"))
+        assertTrue(moved.getString("error").contains("plan"))
+        assertEquals(at(0), row(pack).dueAt)
+        assertTrue(voice.call(VoiceContract.UPDATE_TASK, JSONObject().put("task", "t$pack").put("due_date", "2026-12-23"), listOf("Packing is due tomorrow")).getBoolean("ok"))
+        val loose = task("Pay rent", 15)
+        assertTrue("without a planned time it works as before", voice.call(VoiceContract.UPDATE_TASK, JSONObject().put("task", "t$loose").put("due_date", "2026-12-23"), listOf("Move pay rent to tomorrow")).getBoolean("ok"))
+    }
+
+    @Test fun `a habit's usual time changes only for good`() = runBlocking<Unit> {
+        evening()
+        val one = voice.call(VoiceContract.UPDATE_HABIT, JSONObject().put("habit", "h$guitar").put("when", "20:00"), listOf("Move guitar to eight tonight"))
+        assertTrue(one.getString("error").contains("plan"))
+        assertTrue(voice.call(VoiceContract.UPDATE_HABIT, JSONObject().put("habit", "h$guitar").put("when", "20:00"), listOf("From now on guitar is at eight, starting tonight")).getBoolean("ok"))
+    }
+}

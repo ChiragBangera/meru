@@ -40,6 +40,9 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
     /** Tasks Meru can't plan until it knows how long they take. */
     val unsized: List<Thing> get() = tasks().filter { t -> minutes(t) == null && days.none { t.key in it.out } }
 
+    /** Set for a day, something landed on it, and there is no other time that day. */
+    val stuck: List<Pair<LocalDate, Thing>> get() = days.flatMap { d -> d.things.filter { t -> t.rank == Rank.SET && t.key !in d.out && d.placed.none { it.key == t.key } }.map { d.day.date to it } }
+
     val unfit: List<Unfit> by lazy {
         wants().filter { !it.done() }.groupBy { it.thing.key to it.day }.map { (_, all) ->
             val w = all.first()
@@ -217,8 +220,11 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
         private const val DEFAULT = 30
         private val LENGTHS = listOf(480, 360, 300, 240, 180, 150, 120, 90, 60, 45, 30, 15)
 
-        /** The days as they are, with nothing planned. */
-        fun of(facts: List<Facts>) = WeekDraft(facts.map { PlanDraft(it.day, it.things) })
+        /** The days as they are. Only what is put in goes in: nothing is planned beside it. */
+        fun of(facts: List<Facts>) = WeekDraft(facts.map { f -> PlanDraft(f.day, f.things, out = f.things.filter { it.rank <= Rank.HIGH }.mapTo(HashSet()) { it.key }) })
+
+        /** Another time that day for what something landed on, and nothing else. */
+        fun mending(facts: List<Facts>) = of(facts).let { w -> w.copy(days = w.days.map { d -> d.copy(out = d.out - d.things.filter { it.rank == Rank.SET }.map { it.key }.toSet()).mend() }) }
 
         fun make(facts: List<Facts>): WeekDraft =
             if (facts.size == 1) WeekDraft(listOf(PlanDraft.make(facts[0].day, facts[0].things)))

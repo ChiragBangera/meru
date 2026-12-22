@@ -6,7 +6,7 @@ import java.time.LocalTime
 import java.time.temporal.TemporalAdjusters
 
 /** A time as it was said: minutes into twelve hours, and which half of the day when that was said too (true: after noon). */
-internal data class SaidTime(val minute: Int, val pm: Boolean? = null) {
+data class SaidTime(val minute: Int, val pm: Boolean? = null) {
     fun fits(time: LocalTime): Boolean {
         val at = time.hour * 60 + time.minute
         return at % HALF == minute && (pm == null || pm == (at >= HALF))
@@ -24,7 +24,7 @@ internal data class SaidTime(val minute: Int, val pm: Boolean? = null) {
  * is now, and the new ones. A request from the model is held against this. English, like the
  * other checks on words; what it can't read it doesn't hold against anyone.
  */
-internal class SaidWords(val text: String, private val today: LocalDate) {
+class SaidWords(val text: String, private val today: LocalDate) {
     /** One side of "to": what it is now, or what it becomes. */
     class Part(val times: List<SaidTime>, val days: Set<LocalDate>)
 

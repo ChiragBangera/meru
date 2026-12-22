@@ -1,7 +1,9 @@
 package com.chiraglabs.meru.plan
 
+import com.chiraglabs.meru.calendar.Access
 import com.chiraglabs.meru.calendar.CalendarRead
 import com.chiraglabs.meru.calendar.GoogleCalendar
+import com.chiraglabs.meru.data.DayPlan
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.HabitScore
 import com.chiraglabs.meru.data.MomentEntity
@@ -52,7 +54,10 @@ class PlanDesk(
     private val here get() = zone ?: ZoneId.systemDefault()
 
     /** [known]: the scores of all habits, when a screen has them already. */
-    suspend fun look(date: LocalDate, known: Map<Long, HabitScore>? = null): DaySeen = withContext(Dispatchers.IO) {
+    suspend fun look(date: LocalDate, known: Map<Long, HabitScore>? = null): DaySeen = look(listOf(date), known = known).single()
+
+    /** Several days from one look, in their order. Not [counted]: the calendar isn't opened at all. [busy]: stretches they said they're busy. */
+    suspend fun look(dates: List<LocalDate>, counted: Boolean = true, busy: List<Busy> = emptyList(), known: Map<Long, HabitScore>? = null): List<DaySeen> = withContext(Dispatchers.IO) {
         val at = now()
         fun millis(d: LocalDate) = d.atStartOfDay(here).toInstant().toEpochMilli()
         val habits = repo.allHabits.first().filter { !it.deleted }
@@ -64,9 +69,18 @@ class PlanDesk(
             val sessions = repo.effortSessions.first().groupBy { it.habitId }
             habits.associate { it.id to PlanScore.score(it, book, done[it.id].orEmpty(), sessions[it.id].orEmpty(), millis(at.toLocalDate())) }
         }
-        val read = google.read(millis(date), millis(date.plusDays(1)))
+        val read = if (counted) google.read(millis(dates.min()), millis(dates.max().plusDays(1))) else CalendarRead(Access.NONE)
         val planning = hours.state.value
-        DaySeen(at, PlanThings.of(date, at, habits, scores, book, moments, tasks, read, planning, running(), here), planning, read, habits.associateBy { it.id }, tasks.associateBy { it.id }, book, moments, scores)
+        val (habitsById, tasksById, timer) = Triple(habits.associateBy { it.id }, tasks.associateBy { it.id }, running())
+        dates.map { DaySeen(at, PlanThings.of(it, at, habits, scores, book, moments, tasks, read, planning, timer, here, busy), planning, read, habitsById, tasksById, book, moments, scores) }
+    }
+
+    /** The days from today on that [key] has a time of its own for: a task's one day, or each day a habit was put on. */
+    suspend fun days(key: String): List<LocalDate> = withContext(Dispatchers.IO) {
+        val today = now().toLocalDate()
+        val id = key.substringAfter(':').toLong()
+        if (key.startsWith("t:")) listOfNotNull(repo.tasks.first().firstOrNull { it.id == id && !it.done }?.plannedDay?.let(LocalDate::ofEpochDay)).filter { it >= today }
+        else repo.planBook.first().let { b -> (0L..AHEAD).map(today::plusDays).filter { b.overrideFor(id, it.atStartOfDay(here).toInstant().toEpochMilli()) != null } }
     }
 
     /** The day, looked at again whenever something on it may have changed, and each minute. */
@@ -78,7 +92,19 @@ class PlanDesk(
 
     /** Throws when the phone can't store it; then nothing is. */
     suspend fun save(date: LocalDate, placed: List<Placed>, lengths: Map<Long, Int>): SetPlan =
-        repo.setPlan(date, placed.map { PlanItem(it.key, it.from, it.minutes) }, lengths, hours.state.value.remind, here)
+        repo.setPlan(date, items(placed), lengths, hours.state.value.remind, here)
+
+    /** All of it in one step. [left]: habits' times that go away, and [untimed]: tasks'. */
+    suspend fun save(days: List<Pair<LocalDate, List<Placed>>>, left: List<Pair<Long, LocalDate>>, lengths: Map<Long, Int>, untimed: List<Long> = emptyList()): List<SetPlan> =
+        repo.setPlans(days.map { (date, placed) -> DayPlan(date, items(placed)) }, left, lengths, hours.state.value.remind, here, untimed)
 
     suspend fun undo(set: SetPlan): Undone = repo.undoPlan(set)
+    suspend fun undo(sets: List<SetPlan>): Undone = repo.undoPlans(sets)
+
+    private fun items(placed: List<Placed>) = placed.map { PlanItem(it.key, it.from, it.minutes) }
+
+    private companion object {
+        /** As far ahead as a planned time is looked for. */
+        const val AHEAD = 62L
+    }
 }

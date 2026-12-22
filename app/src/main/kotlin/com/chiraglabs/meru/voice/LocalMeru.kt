@@ -36,4 +36,11 @@ internal fun voiceActions(app: MeruApp) = VoiceActions(
     is24 = { DateFormat.is24HourFormat(app) },
     firstRef = Random.nextInt(100, 900),
     desk = app.datesDesk,
+    plan = VoicePlan(app.planDesk, {
+        when {
+            app.googleCalendar.choices.state.value.calendars.isEmpty() -> PlanCalendar.NONE
+            VoiceCalendar.on(app) -> PlanCalendar.READY
+            else -> PlanCalendar.OFF
+        }
+    }, { DateFormat.is24HourFormat(app) }),
 )

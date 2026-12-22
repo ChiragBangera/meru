@@ -28,7 +28,7 @@ data class EventCard(
 
     fun json(): JSONObject = JSONObject().put("kind", kind.name).put("kicker", kicker).put("line", line).put("undo", undo).apply {
         notice?.let { put("notice", it) }
-        put("subs", JSONArray(subs.map { s -> JSONObject().put("text", s.text).putOpt("color", s.color).put("task", s.task).put("strong", s.strong).put("old", s.old) }))
+        put("subs", JSONArray(subs.map { s -> JSONObject().put("text", s.text).putOpt("color", s.color).apply { if (s.task) put("task", true); if (s.strong) put("strong", true); if (s.old) put("old", true) } }))
         put("choices", JSONArray(choices.map { c -> JSONObject().put("id", c.id).put("title", c.title).put("sub", c.sub).putOpt("color", c.color).put("task", c.task) }))
         put("buttons", JSONArray(buttons.map { b -> JSONObject().put("label", b.label).put("act", b.act.name).put("value", b.value).put("main", b.main) }))
     }
