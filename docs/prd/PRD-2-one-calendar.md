@@ -1,6 +1,6 @@
 # PRD 2 · One calendar
 
-**Phase A merged · Phase B built and checked with made-up calendars · Phase C is a draft**
+**Phases A and B merged, checked with made-up calendars · Phase C agreed, its screens wait for approval**
 
 [Roadmap](ROADMAP.md) · [Coverage and evidence](TRACE.md) · [Voice](PRD-1-voice-brain.md) · [Feeds](PRD-3-calendar-feeds.md) · [Planning](PRD-4-plan-day-week.md)
 
@@ -113,7 +113,7 @@ P0 is required for the named phase. All rows are prospective. The final column i
 | Widget and navigation | Render the approved appearance, route to a specific date, slot or item and re-resolve it on arrival. Never write from a shortcut. |
 | Live actions | Expose only supported read, prepare, apply and undo operations. Respect the [voice boundaries](PRD-1-voice-brain.md). A suggestion has no authority to write. |
 
-A lookup returns a small set of scoped candidates with opaque references, times and permissible fields. For “move my appointment” with two matches, ask which one. A draft includes target, original values, changed fields, possible conflicts and effective reminder. Require confirmation for ambiguous or shared changes, conflicts and newly chosen destinations. A clear direct request for an eligible personal item can use the visible saved default. Re-read before apply. If a conflict or relevant change appears, obtain a fresh choice. The receipt identifies the result locally and exposes only authorized details to Live. A later “where did it go?” uses an actual lookup. Respect the existing silent-success setting.
+A lookup returns a small set of scoped candidates with opaque references, times and permissible fields. For “move my appointment” with two matches, ask which one. A draft includes target, original values, changed fields, possible conflicts and effective reminder. Ask when several items match, when a calendar for new events has not been picked, or when the event changed after it was looked up. A clear request that matches exactly one eligible event is carried out at once, with the old time, any overlap and Undo in the receipt (Q7). Re-read before apply. The receipt identifies the result locally and exposes only authorized details to Live. A later “where did it go?” uses an actual lookup. Respect the existing silent-success setting.
 
 ## Edge cases and proof required
 
@@ -159,6 +159,14 @@ Answered by the owner on 22 Dec 2026, when phase B's screens were approved.
 - **Q3.** Meru changes the name, time, place and reminder of a single event. Deleting, repeats and events with guests open in Google Calendar. Undo after adding still removes the new event. Dragging an event asks first.
 - **Q4.** The calendar for new events is picked once, shows on every event before saving and changes with one tap. Meru never switches calendar on its own.
 
+Answered by the owner on 22 Dec 2026, before phase C's screens were drawn.
+
+- **Approach.** One shared path. Voice asks Meru to find, add and change events, using phase B's calendar editor and the person's calendar settings. The separate Meru Live app reaches the same path through Meru. Live's own reading and writing of the phone's calendar goes away. The [design](PRD-2C-ask-live-design.md) says how.
+- **Q5.** Something new with no place named goes into Meru as a task. “Event” or “calendar” sends it to the calendar picked for new events.
+- **Q6.** Voice sees only the calendars shown in Meru, and “Busy” ones stay “Busy”. Its own switch stays. It looks when asked: no events are sent when a session starts.
+- **Q7.** Voice doesn't ask before changing an event when exactly one matches. It shows the old and new time, any overlap, and Undo. When several match, it asks which one. Repeats, events with guests and deleting stay in Google Calendar.
+- **Q8.** With no usual reminder picked, voice uses 10 minutes before, without asking, and shows it.
+
 ## Status log
 
 - 21 Dec 2026 — Draft reconstructed from today's discussion and the existing roadmap. Ownership decisions recorded. Scope details and canvases await review. No implementation or verification claimed.
@@ -170,3 +178,5 @@ Answered by the owner on 22 Dec 2026, when phase B's screens were approved.
 - 22 Dec 2026 — Phase B built and checked. In Meru's Calendar you can add a task or a Google event, change an event's name, time, place and reminder, and drag it to a new time, with Undo each time. New tasks and events use one usual reminder. The Calendar widget shows events, has a +, and opens the item you tap. All unit tests pass (app 865, live 235) and lint has no new errors. Checked on an emulator with made-up Google calendars, reading the phone's calendar back after each step: adding with the first-time questions, an all-day event, Undo after adding and after a change, a move, an event changed elsewhere while open, an event deleted while open, a repeat, an event with guests, access turned off, both Settings rows, the widget's row, + and footer, light and dark, both clocks and large text. The add sheet was also looked at on a phone. Showing and adding events doesn't turn on Live's own calendar switch.
   Choices made while building: events organised by someone else, and timed events of a day or more, open in Google Calendar; the Event tab appears only once calendars are shown; Plan tomorrow shows events but doesn't change them.
   Still open for phase B, tested only with a stand-in for the phone's calendar or not at all: a saved change reaching Google and coming back, which needs a real account (CAL-E09); a restart, clock change or zone change with a reminder waiting (CAL-E15); the app being closed by Android in the middle of a save (CAL-E13); two Calendar widgets at once (CAL-E16); a Scheduled appearance turning while Meru is closed (CAL-E17); actually hearing each reminder ring (CAL-E14).
+- 22 Dec 2026 — Phase B merged to main ([pull request 16](https://github.com/ChiragBangera/meru/pull/16)). It isn't on Play. Phase C's approach and choices (Q5 to Q8) are agreed. A read of today's voice code found that it ignores the calendars chosen in Meru, “Busy”, the calendar for new events and the usual reminder, can't change an event, and undoes an added event without checking for later edits. Phase C replaces that code, and must be done before any of PRD 2 goes to Play.
+- 22 Dec 2026 — Phase C's [design](PRD-2C-ask-live-design.md) is written and its screens are drawn, light and dark. Both wait for the owner's approval. No code is written.
