@@ -71,4 +71,12 @@ class CalendarChoicesTest {
         file.writeText("""{"offerClosed":true,"calendars":[{"key":"a","name":"Work","busyOnly":false}]}""")
         assertEquals(null, CalendarChoices(file).state.value.calendars.single().takesTime)
     }
+
+    @Test fun aCalendarNoLongerShownIsntWaitedFor() {
+        val choices = CalendarChoices(file)
+        choices.save(listOf(Choice("a", "Work", false), Choice("b", "Family", false)))
+        choices.await("a", had = false, now = 5); choices.await("b", had = true, now = 6)
+        choices.save(listOf(Choice("b", "Family", true)))
+        assertEquals(mapOf("b" to Waiting(6, true)), CalendarChoices(file).state.value.waiting)
+    }
 }

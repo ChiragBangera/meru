@@ -363,4 +363,42 @@ class CalendarEditorTest {
         val call = EventDraft("Yearly call", at("17:00"), at("17:30"), yearly = true)
         assertEquals("P1800S", row(editor.add(source("Work"), call))[Events.DURATION])
     }
+
+    // Turning sync on
+
+    @Test fun turningSyncOnChangesThatOneSettingOfThatOneCalendar() {
+        phone.calendar(4, "Family", sync = false); phone.calendar(5, "Other", sync = false); show("Family", "Other")
+        assertTrue(editor.startSync(source("Family")))
+        assertEquals(listOf("update calendars 4" to setOf(Calendars.SYNC_EVENTS)), phone.written)
+        assertTrue(source("Family").syncOn)
+        assertFalse(source("Other").syncOn)
+        assertEquals(setOf(source("Family").key), google.choices.state.value.waiting.keys)
+    }
+
+    @Test fun meruSaysSoWhenThePhoneDidntTurnItOn() {
+        phone.calendar(4, "Family", sync = false); show("Family")
+        phone.refuse = { true }
+        assertFalse(editor.startSync(source("Family")))
+        assertTrue(google.choices.state.value.waiting.isEmpty())
+    }
+
+    @Test fun syncThatsAlreadyOnIsLeftAlone() {
+        assertTrue(editor.startSync(source("Work")))
+        assertEquals(0, phone.writes)
+        assertTrue(google.choices.state.value.waiting.isEmpty())
+    }
+
+    @Test fun turningItOnRemembersThatOldEventsWereThere() {
+        phone.calendar(4, "Family", sync = false); show("Family")
+        phone.event(20, 4, "Old", at("09:00"), at("10:00"))
+        editor.startSync(source("Family"))
+        assertTrue(google.choices.state.value.waiting.values.single().had)
+    }
+
+    @Test fun withoutTheRightToWriteSyncIsNotTouched() {
+        phone.calendar(4, "Family", sync = false); show("Family")
+        shadowOf(app).denyPermissions(Manifest.permission.WRITE_CALENDAR)
+        assertFalse(editor.startSync(source("Family")))
+        assertEquals(0, phone.writes)
+    }
 }

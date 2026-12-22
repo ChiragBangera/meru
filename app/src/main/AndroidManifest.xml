@@ -13,6 +13,8 @@
     <!-- Google Calendar through the phone: shown and changed in Meru's Calendar, and by voice behind its own switch. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <!-- To see whether the phone's own sync switch is off, so an empty day isn't called free. Never to change it. -->
+    <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
     <!-- The focus timer as a Live Update chip on Android 16 (a normal permission). -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 

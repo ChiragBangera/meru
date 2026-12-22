@@ -114,6 +114,7 @@ data class CalendarCard(
         internal fun foot(read: CalendarRead): String = when {
             read.access == Access.OFF -> "Meetings aren’t shown. Tap to turn on access."
             read.missing.isNotEmpty() -> "Some meetings aren’t shown. Tap to see why."
+            read.blind -> "Some meetings may be missing. Tap to see why."
             else -> ""
         }
 

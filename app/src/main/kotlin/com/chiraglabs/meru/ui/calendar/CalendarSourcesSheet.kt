@@ -1,6 +1,7 @@
 package com.chiraglabs.meru.ui.calendar
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
@@ -32,6 +33,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,17 +51,20 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.chiraglabs.meru.calendar.Access
+import com.chiraglabs.meru.calendar.CalendarEditor
 import com.chiraglabs.meru.calendar.CalendarRead
 import com.chiraglabs.meru.calendar.CalendarSource
 import com.chiraglabs.meru.calendar.Choice
 import com.chiraglabs.meru.calendar.GoogleCalendar
-import com.chiraglabs.meru.voice.VoiceCalendar
 import com.chiraglabs.meru.ui.components.AppPanel
 import com.chiraglabs.meru.ui.components.MeruSegmented
 import com.chiraglabs.meru.ui.components.MeruSheet
 import com.chiraglabs.meru.ui.components.MeruSwitch
 import com.chiraglabs.meru.ui.components.PrimaryButton
+import com.chiraglabs.meru.voice.VoiceCalendar
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The events between two moments, read again whenever the calendar changes or the person comes back. */
@@ -83,6 +88,12 @@ fun rememberEvents(google: GoogleCalendar, from: Long, until: Long, retry: Int =
         value = withContext(Dispatchers.IO) { google.read(from, until) }
         readFor[0] = asked
         google.changes.collect { value = withContext(Dispatchers.IO) { google.read(from, until) } }
+    }
+    // Waiting for a calendar ends by itself.
+    LaunchedEffect(read.again) {
+        val at = read.again ?: return@LaunchedEffect
+        delay((at - google.clock()).coerceIn(0, 180_000) + 50)
+        visit++
     }
     return read
 }
@@ -115,7 +126,7 @@ fun rememberCalendarConnect(google: GoogleCalendar, changed: Boolean = false): (
         when {
             found == null -> Unit
             found.isEmpty() -> NoAccountSheet(
-                onSettings = { runCatching { context.startActivity(Intent(Settings.ACTION_SYNC_SETTINGS)) } },
+                onSettings = context::openSyncSettings,
                 // Calendars chosen before are gone with their account: stop asking after them too.
                 onNotNow = { google.choices.save(emptyList()); open = false },
                 onDismiss = { open = false },
@@ -131,6 +142,25 @@ fun rememberCalendarConnect(google: GoogleCalendar, changed: Boolean = false): (
         }
     }
 }
+
+/**
+ * Turns sync on for calendars by their keys, asking Android for the right to change calendars first
+ * if it has to. [onDone] gets the ones the phone didn't turn on.
+ */
+@Composable
+internal fun rememberStartSync(editor: CalendarEditor, onDone: (List<String>) -> Unit): (List<String>) -> Unit {
+    val scope = rememberCoroutineScope()
+    var wanted by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    fun start() {
+        val keys = wanted
+        scope.launch { onDone(withContext(Dispatchers.IO) { keys.filterNot(editor::startSync) }) }
+    }
+    val ask = rememberWriteAccess { start() }
+    return { keys -> wanted = keys; if (editor.allowed()) start() else ask() }
+}
+
+/** Android's page with the switch for the whole phone and one for each account. */
+internal fun Context.openSyncSettings() { runCatching { startActivity(Intent(Settings.ACTION_SYNC_SETTINGS)) } }
 
 /** Under the calendars to show: whether voice can use them too. */
 internal fun voiceNote(on: Boolean) =

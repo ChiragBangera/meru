@@ -1,8 +1,12 @@
 package com.chiraglabs.meru.ui.calendar
 
 import androidx.core.graphics.ColorUtils
+import com.chiraglabs.meru.calendar.Access
 import com.chiraglabs.meru.calendar.CalEvent
+import com.chiraglabs.meru.calendar.CalendarRead
 import com.chiraglabs.meru.calendar.CalendarSource
+import com.chiraglabs.meru.calendar.Chosen
+import com.chiraglabs.meru.calendar.Sleep
 import com.chiraglabs.meru.data.clockRange
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -120,6 +124,71 @@ fun showWords(count: Int, before: Int): String = when {
 }
 
 fun missingWords(names: List<String>): String = (if (names.size > 2) "${names.size} calendars" else names.joinToString(" and ")) + " couldn’t be read"
+
+private fun someWords(names: List<String>) = when {
+    names.size == 1 -> names.single()
+    names.size > 3 -> "${names.size} calendars"
+    else -> names.dropLast(1).joinToString(", ") + " and " + names.last()
+}
+
+enum class NoticeAct { CONNECT, RETRY, STOP_ALL, STOP_THESE, SYNC, ANDROID, GOOGLE, CLOSE_OFFER, CLOSE_REFUSED, CLOSE_WAIT }
+
+/** The one notice under the buttons: its words, its buttons, and what its cross does. */
+data class NoticeWords(
+    val title: String,
+    val words: String,
+    val primary: Pair<NoticeAct, String>? = null,
+    val secondary: Pair<NoticeAct, String>? = null,
+    val close: NoticeAct? = null,
+)
+
+/**
+ * What's wrong with the calendars, the worst first, or the offer to show them. [freeTime]: this
+ * view says when the person is free. [refused]: the ones the phone wouldn't turn sync on for.
+ */
+fun noticeOf(read: CalendarRead, chosen: Chosen, stretch: String, freeTime: Boolean, refused: List<String>): NoticeWords? {
+    fun these(state: Sleep) = read.asleep.filter { it.state == state }
+    val hidden = if (freeTime && read.blind) ", so free time is hidden." else "."
+    val phone = these(Sleep.PHONE)
+    val off = these(Sleep.OFF)
+    val failed = off.filter { it.key in refused }
+    val nothing = these(Sleep.NOTHING)
+    val coming = these(Sleep.COMING)
+    return when {
+        read.access == Access.OFF -> NoticeWords(
+            "Meru can’t read your calendars", "Access was turned off, so meetings aren’t shown.",
+            NoticeAct.CONNECT to "Turn on", NoticeAct.STOP_ALL to "Stop showing",
+        )
+        read.missing.isNotEmpty() -> NoticeWords(
+            missingWords(read.missing), "$stretch may be missing " + (if (read.blind) "meetings" else "events") + hidden,
+            (if (read.gone) NoticeAct.CONNECT else NoticeAct.RETRY) to "Try again",
+        )
+        phone.isNotEmpty() -> NoticeWords("Sync is off on this phone", someWords(phone.map { it.name }) + " may be out of date" + hidden, NoticeAct.ANDROID to "Open Android settings")
+        failed.isNotEmpty() -> NoticeWords(
+            "Sync for ${someWords(failed.map { it.name })} didn’t turn on", "You can turn it on in Google Calendar’s own settings.",
+            NoticeAct.GOOGLE to "Open Google Calendar", close = NoticeAct.CLOSE_REFUSED,
+        )
+        off.isNotEmpty() -> NoticeWords(
+            if (off.size == 1) "${off.single().name} isn’t syncing" else "${off.size} calendars aren’t syncing",
+            if (off.any { it.takesUp }) "$stretch may be missing meetings$hidden" else "New events and changes won’t arrive.",
+            NoticeAct.SYNC to "Turn on sync", NoticeAct.STOP_THESE to "Stop showing",
+        )
+        nothing.isNotEmpty() -> NoticeWords(
+            "Nothing from ${someWords(nothing.map { it.name })} yet", "Google may still be sending it, or it’s empty.",
+            secondary = NoticeAct.GOOGLE to "Open Google Calendar", close = NoticeAct.CLOSE_WAIT,
+        )
+        coming.isNotEmpty() -> NoticeWords(
+            "Getting ${someWords(coming.map { it.name })} from Google",
+            if (freeTime && coming.any { it.takesUp }) "Free time is hidden until ${if (coming.size == 1) "it’s" else "they’re"} here."
+            else (if (coming.size == 1) "Its" else "Their") + " events will show here once they arrive.",
+        )
+        chosen.calendars.isEmpty() && !chosen.offerClosed -> NoticeWords(
+            "See Google Calendar here", "Your meetings beside your habits and tasks. Meru only reads them and keeps no copy.",
+            NoticeAct.CONNECT to "Choose calendars", close = NoticeAct.CLOSE_OFFER,
+        )
+        else -> null
+    }
+}
 
 /** What else is on while [event] is. */
 fun overlapping(event: CalEvent, blocks: List<DayBlock>): List<DayBlock> {

@@ -1,6 +1,7 @@
 package com.chiraglabs.meru.calendar
 
 import android.Manifest
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
@@ -10,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
+import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.awaitClose
@@ -23,8 +25,18 @@ import java.time.ZoneId
 enum class Access { NONE, OFF, ON }
 
 /**
+ * Why a shown calendar may be out of date. PHONE: sync is off for the whole phone. OFF: for this calendar.
+ * COMING: Meru turned it on a moment ago. NOTHING: a while ago, and still no event of it is here.
+ */
+enum class Sleep { PHONE, OFF, COMING, NOTHING }
+
+/** A shown calendar that isn't up to date. [takesUp]: its events count as busy, so free time can't be told. */
+data class Asleep(val key: String, val name: String, val state: Sleep, val takesUp: Boolean)
+
+/**
  * What a stretch of days holds. [missing] names the chosen calendars that couldn't be read;
- * [gone] says at least one of them isn't on this phone any more.
+ * [gone] says at least one of them isn't on this phone any more. [asleep] are the ones that were
+ * read but aren't being kept up to date.
  */
 data class CalendarRead(
     val access: Access,
@@ -35,6 +47,9 @@ data class CalendarRead(
     val loading: Boolean = false,
     /** Something that takes up the person's time may be missing here. */
     val blind: Boolean = missing.isNotEmpty(),
+    val asleep: List<Asleep> = emptyList(),
+    /** When to look again without anything having changed: a wait is over then. */
+    val again: Long? = null,
 ) {
     /** Nothing that takes up time is missing, so an empty stretch really is free. */
     val complete get() = access != Access.OFF && !blind && !loading
@@ -48,6 +63,7 @@ class GoogleCalendar(
     private val context: Context,
     val choices: CalendarChoices,
     private val fixedZone: ZoneId? = null,
+    internal val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val zone get() = fixedZone ?: ZoneId.systemDefault()
 
@@ -63,18 +79,49 @@ class GoogleCalendar(
         val here = readSources() ?: return CalendarRead(Access.ON, missing = chosen.map { it.name })
         val events = ArrayList<CalEvent>()
         val missing = ArrayList<String>()
+        val asleep = ArrayList<Asleep>()
+        val syncing = phoneSyncs()
         var gone = false
         var blind = false
         for (choice in chosen) {
             val source = here.firstOrNull { it.key == choice.key }
             if (source == null) gone = true
             val found = source?.let { events(it, choice.busyOnly, from, until, choice.takesUp) }
-            if (found == null) { missing += choice.name; blind = blind || choice.takesUp } else events += found
+            if (found == null) { missing += choice.name; blind = blind || choice.takesUp } else {
+                events += found
+                sleep(source, syncing)?.let { asleep += Asleep(choice.key, choice.name, it, choice.takesUp) }
+            }
         }
         // Permission can go while this runs: then nothing read is shown.
         if (!allowed()) return CalendarRead(Access.OFF)
-        return CalendarRead(Access.ON, events.sortedWith(compareBy({ it.begin }, { it.title.lowercase() }, { it.key })), missing, gone, blind = blind)
+        return CalendarRead(Access.ON, events.sortedWith(compareBy({ it.begin }, { it.title.lowercase() }, { it.key })), missing, gone,
+            blind = blind || asleep.any { it.takesUp }, asleep = asleep,
+            again = asleep.filter { it.state == Sleep.COMING }.mapNotNull { choices.state.value.waiting[it.key]?.since }.minOrNull()?.plus(WAIT),
+        )
     }
+
+    /** Android's own switch for the whole phone. The one for a single account isn't told to apps like Meru. */
+    private fun phoneSyncs() = runCatching { ContentResolver.getMasterSyncAutomatically() }.getOrDefault(true)
+
+    /** Null while the calendar is being kept up to date, as far as the phone can tell. */
+    private fun sleep(source: CalendarSource, phoneSyncs: Boolean): Sleep? {
+        if (!phoneSyncs) return Sleep.PHONE
+        if (!source.syncOn) return Sleep.OFF
+        val waiting = choices.state.value.waiting[source.key] ?: return null
+        val here = !waiting.had && hasEvents(source)
+        if (!here && clock() - waiting.since in 0 until WAIT) return Sleep.COMING
+        // With older events there from the start, a new one can't be told from them: the wait just ends.
+        if (!here && !waiting.had) return Sleep.NOTHING
+        choices.arrived(source.key)
+        return null
+    }
+
+    /** Whether any event of this calendar is on the phone, on whichever day. */
+    internal fun hasEvents(source: CalendarSource): Boolean = runCatching {
+        context.contentResolver.query(
+            Events.CONTENT_URI, arrayOf(Events._ID), "${Events.CALENDAR_ID} = ? AND ${Events.DELETED} = ?", arrayOf(source.id.toString(), "0"), null,
+        )?.use { it.moveToFirst() }
+    }.getOrNull() == true
 
     /** False once the event is deleted or moved. A read that fails proves neither, so it counts as there. */
     fun stillThere(event: CalEvent): Boolean {
@@ -150,5 +197,7 @@ class GoogleCalendar(
     private companion object {
         const val GOOGLE = "com.google"
         const val DAY = 86_400_000L
+        /** How long to wait for a calendar's first event before saying that nothing came. */
+        const val WAIT = 120_000L
     }
 }

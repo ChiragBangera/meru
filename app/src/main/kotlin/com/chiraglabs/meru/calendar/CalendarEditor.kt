@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.provider.CalendarContract.Attendees
+import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Reminders
 import com.chiraglabs.meru.data.Lead
@@ -97,6 +98,23 @@ class CalendarEditor(private val context: Context, private val google: GoogleCal
 
     /** Where new events go; null until picked, and again once that calendar can't take them. */
     fun target(): CalendarSource? = google.choices.state.value.target?.let { key -> places().firstOrNull { it.key == key } }
+
+    /**
+     * Turns on this phone's sync for one calendar, and nothing else. Android then asks Google by itself.
+     * False when the phone didn't keep it.
+     */
+    fun startSync(source: CalendarSource): Boolean = startSync(source.key)
+
+    fun startSync(key: String): Boolean {
+        if (!allowed()) return false
+        fun now() = google.sources().firstOrNull { it.key == key }
+        val row = now() ?: return false
+        if (row.syncOn) return true
+        // Said first: a screen that reads in between must not take an empty calendar for a free day.
+        google.choices.await(row.key, google.hasEvents(row), google.clock())
+        runCatching { phone.update(ContentUris.withAppendedId(Calendars.CONTENT_URI, row.id), ContentValues().apply { put(Calendars.SYNC_EVENTS, 1) }, null, null) }
+        return (now()?.syncOn == true).also { if (!it) google.choices.arrived(row.key) }
+    }
 
     fun add(source: CalendarSource, draft: EventDraft): Saved {
         if (!allowed()) return Saved.Refused(Why.ACCESS)
