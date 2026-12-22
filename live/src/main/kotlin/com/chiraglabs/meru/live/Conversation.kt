@@ -71,6 +71,8 @@ internal class Conversation {
         if (name == "add_events") reminderChoice = result.optBoolean("needs_answer") && shown == null
         val action = result.optString("resolved_as", name)
         if (shown != null) { card = shown; lastCard = shown }
+        // "Leave it": the question is answered, and there's nothing to show for it.
+        else if (name in EventActions.ALL && card?.kind == EventCard.Kind.ASK && result.optBoolean("ok")) { card = null; lastCard = null }
         if (action == "undo" && result.has("error") && shown != null) {
             doneLine = null
             if (!result.optBoolean("again")) {

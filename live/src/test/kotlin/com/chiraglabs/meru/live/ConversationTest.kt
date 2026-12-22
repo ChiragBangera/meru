@@ -194,4 +194,12 @@ class ConversationTest {
         assertEquals("Added to your calendar", chat.doneLine)
         assertEquals("Salary review, today 5–5:30 pm", chat.card!!.line)
     }
+
+    @Test fun leaveItTakesTheQuestionAway() {
+        chat.result("update_event", JSONObject().put("needs_answer", true).put("say", "Still move it?").put(EventCard.KEY, card(EventCard.Kind.ASK, "Still move it to 3:30?")))
+        chat.result("update_event", JSONObject().put("ok", true).put("changed", false).put("say", "Okay. Nothing changed."))
+        assertNull("its buttons do nothing any more", chat.card)
+        chat.finishReply("")
+        assertFalse(chat.question)
+    }
 }
