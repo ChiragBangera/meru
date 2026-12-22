@@ -102,22 +102,18 @@ internal class LiveCall(context: Context) {
                     real ?: return@launch end(why)
                 }
                 val instructions = withContext(Dispatchers.IO) {
-                    Brain.instructions(settings.language, LocalDateTime.now(), ZoneId.systemDefault(), port, talkBack = settings.talkBack) +
-                        (if (settings.pretend) "" else PhoneCalendar(host).brief().let { if (it.isEmpty()) "" else "\n$it" })
+                    Brain.instructions(settings.language, LocalDateTime.now(), ZoneId.systemDefault(), port, talkBack = settings.talkBack)
                 }
                 val (key, tavily) = keys.await()
                 if (key.isBlank()) return@launch end("Add your Google key in Settings.")
                 val events = CallEvents(current)
                 lateinit var session: LiveSession
-                // The phone's calendar joins only with the real Meru, and only once allowed in Settings.
-                val calendar = if (settings.pretend) null else PhoneCalendar(host).takeIf { it.available() }
-                val engine = Tools(port, WebSearch(key, tavily), note = events::progress, heard = { session.heard() }, calendar = calendar,
-                    turn = { session.utterance })
+                val engine = Tools(port, WebSearch(key, tavily), note = events::progress, heard = { session.heard() },
+                    turn = { session.utterance }, counts = { session.counts() })
                 tools = engine
                 session = LiveSession(
                     key, settings.model, settings.voice, instructions,
-                    Brain.tools(real = !settings.pretend, report = settings.pretend || "report" in port.actions,
-                        actions = if (settings.pretend) emptySet() else port.actions), false,
+                    Brain.tools(report = "report" in port.actions, actions = port.actions), false,
                     { name, args ->
                         synchronized(engine) {
                             if (generation != current) JSONObject().put("error", "session ended")

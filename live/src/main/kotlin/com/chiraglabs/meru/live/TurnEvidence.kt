@@ -28,20 +28,35 @@ internal class TurnEvidence(
     /** Google noticed your voice since the last action or finished reply. */
     @Volatile private var spokeSince = false
     private val youText = StringBuilder()
-    private val pastUser = ArrayDeque<String>()
+    private class Said(val id: Int, val words: String, var asked: Boolean)
+    private val pastUser = ArrayDeque<Said>()
+    /** Live's own question followed what is being said now. */
+    private var asked = false
 
     /** The last slot always belongs to the current turn, even when its words are missing.
      * Removing a blank here would present a previous request as current consent. */
     fun heard(): List<String> = synchronized(pastUser) {
         val current = youText.toString().trim()
-        if (utterance == 0 && current.isEmpty()) emptyList() else pastUser.toList() + current
+        if (utterance == 0 && current.isEmpty()) emptyList() else pastUser.map { it.words } + current
+    }
+
+    /** The sentences a change to an event may be based on: this one, and the ones before it that Live's own questions followed. */
+    fun counts(): List<String> = synchronized(pastUser) {
+        val current = youText.toString().trim()
+        if (utterance == 0 && current.isEmpty()) emptyList() else pastUser.takeLastWhile { it.asked }.map { it.words } + current
+    }
+
+    /** Live asked something about sentence [about]. They may have answered before it finished asking. */
+    fun questioned(about: Int = utterance) = synchronized(pastUser) {
+        if (about == utterance) asked = true else pastUser.lastOrNull { it.id == about }?.asked = true
     }
 
     private fun rememberUser() = synchronized(pastUser) {
         youText.toString().trim().takeIf { it.isNotEmpty() }?.let {
             synchronized(evidence) { evidence.append('\n').append(it) }
-            pastUser.addLast(it); while (pastUser.size > 3) pastUser.removeFirst()
+            pastUser.addLast(Said(utterance, it, asked)); while (pastUser.size > 3) pastUser.removeFirst()
         }
+        asked = false
     }
 
     val current: String get() = youText.toString()

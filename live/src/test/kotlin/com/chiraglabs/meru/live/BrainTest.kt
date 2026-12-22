@@ -73,7 +73,7 @@ class BrainTest {
         val t2 = Tools(m2, null, heard = { said2 })
         val events = JSONArray().put(JSONObject().put("title", "Meeting").put("date", "2026-12-15").put("start_time", "14:00"))
         val ev = t2.run("add_events", JSONObject().put("events", events))
-        assertTrue(ev.toString(), ev.optBoolean("ok") && ev.getString("say").contains("tomorrow at 2:00 PM"))
+        assertTrue(ev.toString(), ev.optBoolean("ok") && ev.getString("say").contains("tomorrow 14:00"))
         // "The day after tomorrow" is two days on.
         val said3 = mutableListOf("Add a task to pack the day after tomorrow")
         val m3 = meru()
@@ -140,12 +140,13 @@ class BrainTest {
         said += "Nine am"
         val r = tools.run("add_events", JSONObject().put("from_list", "L1").put("without_times_ok", true).put("remind_at", "09:00"))
         assertTrue(r.toString(), r.optBoolean("ok"))
-        assertEquals("9:00 AM on the day", m.whenOf(m.snapshot().events.single()).substringAfter("reminder "))
+        val saved = m.snapshot().tasks.single { it.title.startsWith("Hill Rally") }
+        assertEquals("the time is a reminder, and says so", LocalTime.of(9, 0) to "time TBC", saved.dueTime to saved.notes)
         // A bare "no" to the reminder question is not a meal cancellation: the model calls with none.
         val (m2, said2, t2) = asked()
         said2 += "No"
         val r2 = t2.run("add_events", JSONObject().put("from_list", "L1").put("without_times_ok", true).put("remind_at", "none"))
-        assertTrue(r2.toString(), r2.optBoolean("ok") && m2.snapshot().events.size == 1)
+        assertTrue(r2.toString(), r2.optBoolean("ok") && m2.snapshot().tasks.single { it.title.startsWith("Hill Rally") }.dueTime == null)
     }
 
     @Test fun aNoReminderAnswerIsKeptWhenTheModelOmitsRemindAt() {
@@ -158,15 +159,15 @@ class BrainTest {
         said += "No reminder."
         val r = tools.run("add_events", JSONObject().put("from_list", "L1").put("without_times_ok", true))
         assertTrue(r.toString(), r.optBoolean("ok"))
-        val e = m.snapshot().events.single()
-        assertTrue("added a reminder nobody asked for", e.remindAt == null && e.remindBefore == null)
+        val e = m.snapshot().tasks.single { it.title.startsWith("Hill Rally") }
+        assertTrue("added a reminder nobody asked for", e.dueTime == null && e.remindBefore == null)
     }
 
     @Test fun retypedEventsAreDroppedWhenAddingFromTheList() {
         val m = meru()
         m.keepList("x", "2027-01-29 | Speed Series 2027 preseason test 1, Circuit A | no time\n2027-02-06 | Speed Series 2027 preseason test 2, Circuit B | no time")
         m.pageRead()
-        val said = mutableListOf("Yes, add them without times, and no reminder")
+        val said = mutableListOf("Yes, add them to my calendar without times, and no reminder")
         val tools = Tools(m, null, heard = { said })
         val args = JSONObject().put("from_list", "L1").put("pick", "all").put("without_times_ok", true)
             .put("events", JSONArray().put(JSONObject().put("title", "Retyped").put("date", "2027-01-29")))
@@ -174,46 +175,44 @@ class BrainTest {
         assertTrue(r.toString(), r.optBoolean("ok"))
         assertEquals(2, m.snapshot().events.size)
         assertTrue("typed copy should be dropped", !args.has("events"))
-        assertTrue("no reminder should be saved", m.snapshot().events.all { it.remindAt == null })
+        assertTrue("no reminder should be saved", m.snapshot().events.all { it.remindBefore == null } && m.snapshot().tasks.none { "Speed" in it.title })
     }
 
-    @Test fun eventsCanBeChangedAndRemoved() {
+    @Test fun anAddedEventCanBeChangedButOnlyTheCalendarDeletesIt() {
         val m = meru()
         m.keepList("x", "2027-01-10 | City Marathon 2027 | 06:30 | Asia/Kolkata")
-        val add = m.call("add_events", JSONObject().put("from_list", "L1").put("remind_before", 60))
-        val id = add.getJSONArray("ids").getString(0)
-        assertTrue(add.getString("say"), add.getString("say").contains("6:30 AM, reminder 1 h before"))
-        val ch = m.call("update_event", JSONObject().put("event", id).put("remind_before", 120))
-        assertTrue(ch.toString(), ch.getString("say").contains("reminder 2 h before"))
-        assertTrue(m.call("update_event", JSONObject().put("event", id).put("remind_at", "none")).getString("say").contains("no reminder"))
-        assertTrue(m.call("update_event", JSONObject().put("event", id).put("delete", true)).getString("say").startsWith("Removed"))
-        assertTrue(m.snapshot().events.isEmpty())
-    }
-
-    @Test fun changingAReminderAfterALookupIsTheUsersRequest() {
-        val m = meru()
-        m.keepList("x", "2027-01-10 | City Marathon 2027 | 06:30 | Asia/Kolkata")
-        val said = mutableListOf("Add the City Marathon in January and remind me an hour before")
+        val said = mutableListOf("Add the City Marathon in January to my calendar and remind me an hour before")
         val tools = Tools(m, null, heard = { said })
+        fun lead() = m.book.rows.single().lead
         val add = tools.run("add_events", JSONObject().put("from_list", "L1").put("remind_before", 60))
         assertTrue(add.toString(), add.optBoolean("ok"))
-        said += "Actually, make the reminder two hours before"
-        val r = tools.run("update_event", JSONObject().put("event", "e1").put("remind_before", 120))
+        assertEquals(60, lead())
+        // A change of mind about what was just added is the user's own request, with no new lookup.
+        said += "Actually, make the reminder for the City Marathon two hours before"
+        val id = tools.run("find_events", JSONObject().put("words", "marathon")).getJSONArray("events").getJSONObject(0).getString("event")
+        val r = tools.run("update_event", JSONObject().put("event", id).put("remind_before", 120))
         assertTrue(r.toString(), r.optBoolean("ok"))
-        assertEquals(120, m.snapshot().events.single().remindBefore)
+        assertEquals(120, lead())
+        said += "Set the City Marathon to no reminder"
+        assertTrue(tools.run("update_event", JSONObject().put("event", id).put("remind_before", -1)).optBoolean("ok"))
+        assertEquals(NO_REMINDER, lead())
+        said += "Delete the City Marathon"
+        assertTrue(!Brain.changed("update_event", tools.run("update_event", JSONObject().put("event", id).put("delete", true))))
+        assertEquals(1, m.snapshot().events.size)
     }
 
     @Test fun lookedUpEventsCantBeRetyped() {
         val m = meru()
         m.keepList("x", "2027-01-10 | City Marathon 2027 | 06:30 | Asia/Kolkata")
         val typed = JSONArray().put(JSONObject().put("title", "City Marathon").put("date", "2027-01-10").put("start_time", "06:30"))
-        assertTrue(m.call("add_events", JSONObject().put("events", typed)).getString("error").contains("from_list=L1"))
+        val r = Tools(m, null, heard = { listOf("Add the City Marathon to my calendar") }).run("add_events", JSONObject().put("events", typed))
+        assertTrue(r.toString(), r.getString("error").contains("from_list=L1"))
     }
 
     @Test fun anEventTheUserTypesIsInTheirOwnTimeZone() {
         val m = meru()
         val e = JSONArray().put(JSONObject().put("title", "Dentist").put("date", "2026-12-18").put("start_time", "18:00"))
-        m.call("add_events", JSONObject().put("events", e))
+        Tools(m, null, heard = { listOf("Put the dentist in my calendar on Friday at six in the evening") }).run("add_events", JSONObject().put("events", e))
         assertEquals(LocalTime.of(18, 0), m.snapshot().events.single().time)
     }
 
@@ -273,7 +272,7 @@ class BrainTest {
     @Test fun whatIsReadEveryTurnStaysSmall() {
         val instructions = Brain.instructions("English", Evals.NOW, Evals.ZONE, meru())
         // As sent on the phone with the user's Meru (the evals add update_event for pretend events).
-        val tools = Brain.tools(real = true).toString()
+        val tools = Brain.tools().toString()
         // About 4 characters a token: keep the fixed part near 2,500 tokens. Raised from 10,000 to 10,100
         // on 17 Dec 2026 for report (it replaced get_stats and answers every question about the past);
         // the pretend Meru's brief here also carries 38 characters a real session doesn't.
@@ -285,14 +284,14 @@ class BrainTest {
     }
 
     @Test fun newToolsAreOfferedOnlyWhenTheConnectedMeruAnswersThem() {
-        val old = Brain.tools(real = true, report = true, actions = setOf("report", "add_task", "update_task", "find")).toString()
+        val old = Brain.tools(report = true, actions = setOf("report", "add_task", "update_task", "find")).toString()
         assertFalse("older Meru has no timer tools", old.contains("\"timer\""))
         assertFalse("older Meru can't delete tasks", old.contains("\"delete_task\""))
         assertFalse("older Meru can't pause habits", old.contains("\"habit_state\""))
         assertTrue(old.contains("\"add_task\"") && old.contains("\"find\""))
-        val full = Brain.tools(real = true, report = true, actions = FakeMeru().actions).toString()
+        val full = Brain.tools(report = true, actions = FakeMeru().actions).toString()
         listOf("timer", "habit_state", "tick", "delete_task").forEach { assertTrue("missing $it", full.contains("\"$it\"")) }
-        val some = Brain.tools(real = true, report = true, actions = setOf("find", "start_timer", "stop_timer", "pause_habit")).toString()
+        val some = Brain.tools(report = true, actions = setOf("find", "start_timer", "stop_timer", "pause_habit")).toString()
         assertTrue(some, some.contains("start or stop") && !some.contains("resume"))
     }
 
@@ -385,7 +384,7 @@ class BrainTest {
 
     /** 20 Dec 2026, on the phone: one time in three an event with a day but no time got "What time?" instead of being added. */
     @Test fun onlyLookedUpEventsNeedAYesToHavingNoTimes() {
-        val tools = Brain.tools(real = true).let { t -> (0 until t.length()).map { t.getJSONObject(it) } }
+        val tools = Brain.tools().let { t -> (0 until t.length()).map { t.getJSONObject(it) } }
         val add = tools.single { it.getString("name") == "add_events" }
         assertTrue(add.toString(), add.getString("description").contains("never ask for a time"))
         val agreed = add.getJSONObject("parameters").getJSONObject("properties").getJSONObject("without_times_ok").getString("description")

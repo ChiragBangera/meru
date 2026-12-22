@@ -30,6 +30,13 @@ internal object TalkBackRules {
     private val ADD = Regex("""\b(add|put|create|schedule|book|set up|plan|remind)\b""")
     private val DAY = Regex("""\b(today|tonight|tomorrow|(mon|tues|wednes|thurs|fri|satur|sun)day|\d{1,2}(st|nd|rd|th))\b""")
 
+    private val CHANGE = Regex("""\b(move|change|make|set|rename|push|shift|reschedule|delete|remove|cancel|add|put|create|(?<!my )(?<!the )schedule|book|bring|extend|shorten|remind)\b""")
+
+    private val ASKS = Regex("""\b(what|whats|when|who|where|how|which|anything|(?:am|do|have|did) i|(?:is|are) (?:there|my|the))\b""")
+
+    /** "Can you move the dentist to four?" only wants something done. "What's on Friday, and add lunch" wants an answer too. */
+    fun onlyWantsAChange(words: String) = words.lowercase().let { CHANGE.containsMatchIn(it) && !ASKS.containsMatchIn(it) }
+
     /** "Add a match on Saturday": what and when are both said, so there is nothing to ask first. */
     fun namesADay(words: String) = isCommand(words) && words.lowercase().let { ADD.containsMatchIn(it) && DAY.containsMatchIn(it) }
 

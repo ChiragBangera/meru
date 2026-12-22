@@ -17,6 +17,11 @@ class FakeMeruTest {
     private fun call(name: String, vararg kv: Pair<String, Any>): JSONObject =
         meru.call(name, JSONObject().apply { kv.forEach { (k, v) -> put(k, v) } })
 
+    /** Events come through a conversation: what was said decides where they go. */
+    private var words = "Add them to my calendar"
+    private val tools = Tools(meru, null, heard = { listOf(words) })
+    private fun add(vararg kv: Pair<String, Any>) = tools.run("add_events", JSONObject().apply { kv.forEach { (k, v) -> put(k, v) } })
+
     private fun say(o: JSONObject): String {
         assertTrue("expected ok, got $o", o.optBoolean("ok"))
         return o.getString("say")
@@ -78,25 +83,30 @@ class FakeMeruTest {
         assertEquals(1, list.getInt("without_time"))
 
         // Las Vegas has no start time: the app wants one look at a page first.
-        assertTrue(call("add_events", "from_list" to "L1").getString("error").contains("read_page"))
+        assertTrue(add("from_list" to "L1").getString("error").contains("read_page"))
         meru.pageRead()
         // Still no time: the user is asked, nothing is added by default.
-        assertTrue(call("add_events", "from_list" to "L1", "confirmed" to true).optBoolean("needs_answer"))
+        assertTrue(add("from_list" to "L1", "confirmed" to true).optBoolean("needs_answer"))
         assertTrue(meru.snapshot().events.isEmpty())
-        val preview = call("add_events", "from_list" to "L1", "without_times_ok" to true, "remind_at" to "none")
+        val preview = add("from_list" to "L1", "without_times_ok" to true, "remind_at" to "none")
         assertTrue(preview.optBoolean("needs_confirmation"))
         assertTrue(meru.snapshot().events.isEmpty())
 
-        val s = say(call("add_events", "from_list" to "L1", "confirmed" to true, "without_times_ok" to true, "remind_at" to "none"))
-        assertTrue(s, s.contains("Added 8 events") && s.contains("Bahrain Grand Prix, Sun 14 Mar 2027 at 8:30 PM") && s.contains("1 without a start time"))
+        val s = say(add("from_list" to "L1", "confirmed" to true, "without_times_ok" to true, "remind_at" to "none"))
+        assertTrue(s, s.contains("8 events"))
+        val bahrain = meru.snapshot().events.first { it.title == "Bahrain Grand Prix" }
+        assertEquals(LocalDateTime.of(2027, 3, 14, 20, 30), bahrain.date.atTime(bahrain.time))
+        assertEquals("no start time is a day", null, meru.snapshot().events.single { it.title.startsWith("Las Vegas") }.time)
         assertEquals(8, meru.snapshot().events.size)
 
         // Asking again adds nothing.
-        assertTrue(call("add_events", "from_list" to "L1", "pick" to "first 2").getString("error").contains("nothing added"))
+        val again = add("from_list" to "L1", "pick" to "first 2")
+        assertTrue(again.toString(), !Brain.changed("add_events", again) && say(again).contains("already"))
+        assertEquals(8, meru.snapshot().events.size)
         // Undo takes the whole batch back.
-        say(call("undo"))
+        say(tools.undoFromReceipt())
         assertTrue(meru.snapshot().events.isEmpty())
-        assertTrue(say(call("add_events", "from_list" to "L1", "pick" to "first 3")).contains("Added 3 events"))
+        assertTrue(say(add("from_list" to "L1", "pick" to "first 3")).contains("3 events"))
     }
 
     @Test fun onlyPastResultsComeBackAsAWarningNotAList() {
@@ -107,10 +117,11 @@ class FakeMeruTest {
 
     @Test fun typedEventsAreForAFewTheUserSaid() {
         val five = JSONArray((1..5).map { JSONObject().put("title", "Race $it").put("date", "2027-0$it-01") })
-        assertTrue(call("add_events", "events" to five).getString("error").contains("from_list"))
+        assertTrue(add("events" to five).getString("error").contains("from_list"))
         val bday = JSONArray().put(JSONObject().put("title", "Sam's birthday").put("date", "2027-03-03").put("repeat", "yearly"))
         // A day is enough: it's an all-day event, and what they get is read back. No time is assumed.
-        assertTrue(say(call("add_events", "events" to bday)).contains("Sam's birthday, Wed 3 Mar 2027, all day, no reminder"))
+        val added = say(add("events" to bday))
+        assertTrue(added, added.contains("Sam's birthday") && added.contains("3 Mar"))
         assertTrue(meru.snapshot().events.single().yearly)
     }
 
@@ -163,17 +174,16 @@ class FakeMeruTest {
         // A guessed "all day" is just another missing time now.
         val l = meru.keepList("tests", "2027-01-29 | Pre-season test, Sepang | no time | 2027-01-30\n2027-03-14 | Some race | no time")
         assertEquals(2, l.getInt("without_time"))
-        assertTrue(call("add_events", "from_list" to "L1").getString("error").contains("read_page"))
+        assertTrue(add("from_list" to "L1").getString("error").contains("read_page"))
         meru.pageRead()
-        assertTrue(call("add_events", "from_list" to "L1").optBoolean("needs_answer"))
+        assertTrue(add("from_list" to "L1").optBoolean("needs_answer"))
         // "Remind me at 9:30": a reminder, never a start time.
-        val s = say(call("add_events", "from_list" to "L1", "without_times_ok" to true, "remind_at" to "09:30"))
-        assertTrue(s, s.contains("Fri 29 Jan 2027 to Sat 30 Jan 2027, all day, reminder 9:30 AM on the day"))
-        val race = meru.snapshot().events.first { it.title == "Some race" }
+        say(add("from_list" to "L1", "without_times_ok" to true, "remind_at" to "09:30"))
+        val (test, race) = meru.snapshot().events.sortedBy { it.date }
+        assertEquals(java.time.LocalDate.of(2027, 1, 30), test.endDate)
         assertEquals(null, race.time)
-        assertEquals("time TBC", race.note)
-        assertEquals(java.time.LocalTime.of(9, 30), race.remindAt)
-        assertTrue(call("add_events", "from_list" to "L1", "without_times_ok" to true, "remind_at" to "half nine").getString("error").contains("HH:MM"))
+        assertEquals(java.time.LocalTime.of(9, 30), meru.snapshot().tasks.single { it.title.contains("Some race") }.dueTime)
+        assertTrue(add("from_list" to "L1", "without_times_ok" to true, "remind_at" to "half nine").getString("error").contains("HH:MM"))
     }
 
     @Test fun aNewHabitTakesWhatWasAlreadyDone() {
@@ -219,7 +229,8 @@ class FakeMeruTest {
         assertTrue(m.call("add_task", JSONObject().put("title", "Dentist").put("due_date", d).put("due_time", "15:00")).getString("say").contains("reminder at 14:50 (10 minutes before)"))
         assertTrue(m.call("add_task", JSONObject().put("title", "Call").put("due_date", d).put("due_time", "09:00").put("remind_before", 0)).getString("say").contains("reminder at 09:00"))
         val ev = JSONArray().put(JSONObject().put("title", "Match").put("date", d).put("start_time", "18:00"))
-        assertTrue(m.call("add_events", JSONObject().put("events", ev)).getString("say").contains("reminder 10 min before"))
+        val t = Tools(m, null, heard = { listOf("Put the match in my calendar at six pm") })
+        assertTrue(t.run("add_events", JSONObject().put("events", ev)).getString("say").contains("reminder at 17:50"))
     }
 
     @Test fun alwaysDoThatRemembersTheMealChoicePerHabit() {

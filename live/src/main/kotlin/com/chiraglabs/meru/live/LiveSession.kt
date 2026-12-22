@@ -85,9 +85,12 @@ class LiveSession internal constructor(
     private val words = TurnEvidence(options.systemText, audio, this, { stopped }, ::newSentence)
     val utterance: Int get() = words.utterance
     fun heard(): List<String> = words.heard()
+    fun counts(): List<String> = words.counts()
 
     private val results = TurnResults(this, words, events, talkBack, isWrite, claimCheck, latinOnly, numberCheck, provider::correct)
-    private val media = ReplyBuffer(audio, events)
+    private val media = ReplyBuffer(audio, events, results::forLog)
+    /** The sentence the reply being heard is about; -1 between replies. */
+    private var about = -1
     @Volatile private var lastUsage = ""
     /** Each reply re-reads the whole conversation; this adds up what Google counted, turn by turn. */
     @Volatile private var lastTotal = 0
@@ -96,6 +99,14 @@ class LiveSession internal constructor(
     private fun newSentence(): Unit = results.newSentence(media::newSentence)
     fun needsNothing() = results.needsNothing()
     fun undone() = results.undone()
+
+    /** They tapped an answer on the card. The model hears what came of it, and says nothing about it. */
+    fun tapped(result: JSONObject) {
+        results.tapped(result)
+        words.result(Brain.forModel(result))
+        val say = result.optString("say").ifBlank { result.optString("error") }
+        if (say.isNotBlank()) provider.correct("[Note from the app, not spoken by the user: they tapped an answer on the screen. $say Say nothing about it.]", false)
+    }
 
     fun start() {
         if (unavailable != null) events.ended("Provider does not support $unavailable")
@@ -178,9 +189,9 @@ class LiveSession internal constructor(
                 val result = runCatching { runTool(name, args) }
                     .getOrElse { JSONObject().put("error", it.message ?: "failed") }
                 batch.record(name, args, result)
-                words.result(result)
+                words.result(Brain.forModel(result))
                 if (!stopped) events.tool(name, args, result)
-                logLong("tool $name $args -> $result")
+                logLong(if (name in EventActions.ALL) eventLogLine(name, result) else "tool $name $args -> $result")
                 responses += ActionReply(call, Brain.forModel(result))
             }
             if (batch.finish(event, responses) && !stopped) events.silentSaved()
@@ -188,6 +199,7 @@ class LiveSession internal constructor(
     }
 
     private fun content(sc: ProviderEvent.Content) {
+        if (sc.hasOutput && about < 0) about = words.utterance
         sc.input?.let {
             synchronized(this) {
                 val fresh = words.input(it)
@@ -200,14 +212,26 @@ class LiveSession internal constructor(
             val finish = results.finish(policy.dayGiven, media.heldQuestion)
             val droppedReply = media.settle { results.held(finish.drop, it) }
             val reply = media.spoken()
-            TestLog.d("turn done | you: ${words.current.trim()} | gemini: ${reply.ifEmpty { if (droppedReply.isNotEmpty()) "(held, not spoken)" else "(no words, tool call)" }}")
+            TestLog.d("turn done | you: ${words.current.trim()} | gemini: ${reply.ifEmpty { if (droppedReply.isNotEmpty()) "(held, not spoken)" else "(no words, tool call)" }.let(results::forLog)}")
             media.clearSpoken()
             processed += lastTotal
             TestLog.d("tokens: $lastUsage | session so far $processed")
             events.processed(processed)
-            results.complete(finish, sc.interrupted, reply, droppedReply)
+            results.complete(finish, sc.interrupted, reply, droppedReply, if (about < 0) words.utterance else about)
+            about = -1
             media.nextTurn(finish.finalReply, words)
             events.status("Listening")
         }
     }
+}
+
+/** What a log may keep of an action on their calendar: never a name, a place or a time. */
+internal fun eventLogLine(name: String, result: JSONObject): String {
+    val n = result.optJSONArray("events")?.length()
+    return "tool $name -> " + when {
+        result.has("error") -> "refused"
+        result.optBoolean("needs_answer") -> "asked"
+        n != null -> "$n event${if (n == 1) "" else "s"}"
+        else -> "ok"
+    } + (result.optJSONArray("problems")?.length()?.let { ", $it problem${if (it == 1) "" else "s"}" } ?: "")
 }

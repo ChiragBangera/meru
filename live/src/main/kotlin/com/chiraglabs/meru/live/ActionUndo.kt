@@ -2,50 +2,36 @@ package com.chiraglabs.meru.live
 
 import org.json.JSONObject
 
-internal class ActionUndo(
-    private val real: Boolean,
-    private val meru: MeruPort,
-    private val calendar: CalendarStore?,
-    private val eventDesk: EventDesk,
-    private val repeats: RepeatActions,
-) {
-    /**
-     * Who made each change, newest last, so undo goes to the right place: "meru", "desk",
-     * "both:<n tasks>", or "cal:<event ids>;<n reminder tasks>".
-     */
-    private val writers = ArrayDeque<String>()
+/** Meru keeps one undo list for tasks, habits and events. This only knows how many of its entries one request made. */
+internal class ActionUndo(private val meru: MeruPort, private val repeats: RepeatActions) {
+    private class Change(val entries: Int, val taken: () -> Unit)
+    private val changes = ArrayDeque<Change>()
 
-    fun record(owner: String) { writers.addLast(owner) }
+    /** One request that made [entries] changes in Meru. */
+    fun record(entries: Int, taken: () -> Unit = {}) {
+        changes.addLast(Change(entries, taken))
+        while (changes.size > 30) changes.removeFirst()
+    }
 
     fun tracked(name: String, r: JSONObject): JSONObject {
         // Undo removes a change; it never adds another entry to the undo stack.
-        if (name != "undo" && Brain.changed(name, r)) {
-            writers.addLast(if (real) "meru" else "desk"); while (writers.size > 30) writers.removeFirst()
-        }
+        if (name != "undo" && Brain.changed(name, r)) record(1)
         return r
     }
 
     fun undo(): JSONObject {
         // What was taken back can be said again, however it was undone.
         repeats.clearEchoes()
-        val who = writers.removeLastOrNull() ?: return if (real) meru.call("undo", JSONObject()) else eventDesk.call("undo", JSONObject())
-        return when {
-            who == "desk" -> eventDesk.call("undo", JSONObject())
-            who == "meru" -> meru.call("undo", JSONObject())
-            who.startsWith("cal:") -> {
-                val ids = who.removePrefix("cal:").substringBefore(";").split(",").mapNotNull { it.toLongOrNull() }
-                val tasks = who.substringAfter(";").toIntOrNull() ?: 0
-                val gone = ids.count { calendar?.remove(it) == true }
-                repeat(tasks) { meru.call("undo", JSONObject()) }
-                eventDesk.call("undo", JSONObject())
-                JSONObject().put("ok", true).put("say", "Undone: $gone event${if (gone == 1) "" else "s"} removed from the phone calendar.")
-            }
-            else -> {
-                val n = who.substringAfter(":").toIntOrNull() ?: 0
-                repeat(n) { meru.call("undo", JSONObject()) }
-                eventDesk.call("undo", JSONObject())
-                JSONObject().put("ok", true).put("say", "Undone: the $n task${if (n == 1) "" else "s"} just added.")
-            }
+        val last = changes.lastOrNull() ?: return meru.call("undo", JSONObject())
+        if (last.entries == 1) {
+            val r = meru.call("undo", JSONObject())
+            // The phone didn't answer: Meru keeps its entry, so it can be tried again.
+            if (!r.optBoolean("again")) { changes.removeLast(); last.taken() }
+            return r
         }
+        repeat(last.entries) { meru.call("undo", JSONObject()) }
+        changes.removeLast()
+        last.taken()
+        return JSONObject().put("ok", true).put("say", "Undone: the ${last.entries} tasks just added.")
     }
 }

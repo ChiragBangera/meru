@@ -7,7 +7,7 @@ import org.junit.Test
 import java.security.MessageDigest
 import java.util.Locale
 
-/** Regression oracle for the 0.9.0 payload. Only use a fixed, synthetic brief. */
+/** Regression oracle for what Live is given (last changed when it learned to look in the calendar). Only use a fixed, synthetic brief. */
 class VoiceBaselineTest {
     private fun fingerprint(text: String) = MessageDigest.getInstance("SHA-256")
         .digest(text.toByteArray()).joinToString("") { "%02x".format(Locale.ROOT, it) }
@@ -25,8 +25,8 @@ class VoiceBaselineTest {
                 outputs += Brain.instructions("English", Evals.NOW, Evals.ZONE, port, talkBack = talk)
             }
             outputs += Brain.tools().toString()
-            outputs += Brain.tools(real = true, actions = fake.actions).toString()
-            outputs += Brain.tools(real = true, report = false, actions = setOf("get_today", "find")).toString()
+            outputs += Brain.tools(actions = fake.actions).toString()
+            outputs += Brain.tools(report = false, actions = setOf("get_today", "find")).toString()
         } finally {
             Locale.setDefault(previous)
         }
@@ -41,20 +41,20 @@ class VoiceBaselineTest {
         assertEquals("tick_step", Brain.resolve("tick", JSONObject().put("in", "h5")).first)
         assertEquals("tick_checklist_item", Brain.resolve("tick", JSONObject().put("in", "t3")).first)
         assertEquals("use timer (start)", Brain.forModel(JSONObject().put("say", "use start_timer")).getString("say"))
-        assertFalse(Brain.tools(real = true).toString().contains("update_event"))
+        assertFalse(Brain.tools(actions = setOf("add_events")).toString().contains("update_event"))
         assertEquals(true, Brain.tools().toString().contains("update_event"))
         assertEquals(true, Brain.days(Evals.NOW.withHour(23).withMinute(59)).contains("Wed 2026-12-16"))
     }
 
     private companion object {
         val REFERENCE = listOf(
-            "884dbf3bc901df616c4f41bd677dfc558086a102c833899ec9e6bb53e6f7dad5",
-            "a549fd8d5cd30e4dbbe94ff14aa5d00cb0abba0b3ea6c2bb8c82d78bded8f726",
-            "e685efac8c98977e13d3567423d9aaccf2d87fddb23f336cab1646f178ac1e2a",
-            "bb50144fbefdbd48f64999d76726a6cd8316a0517a0adf5e27c9a1e03c9fdae7",
-            "5acdb6392a6d2c8c5d2bf0bacd2dff644fb39ff3ab9ac9813ada8312b5c4c20e",
-            "00309ed20ada2b139a90c4d988cdf0f7075fd9aed46f31bb060ee62e9b5eb5ad",
-            "10754522bcddc2bc79a7c634ab63993573f47a10cbb7ac574b52d0a201a8ce16",
+            "fb8b3264b585e146ac86aeaa18d532d086945b1133d6d2494277b83434c94e89",
+            "c9390c1db0fe4d4b7e8612f255cc2ce893e3032427a2eaa8f2116af3228e542f",
+            "d6f4a33b1d5548512bbd917aff3ec254d0f43bb70e0e0d531df02757e9fe5683",
+            "47b134ad4aa3707c633d1826f7f213234228e2dde851b2daaaef2f8857152262",
+            "54be73bc202356399329bb8ba78b9abe641df74ff985b3118e186516f5bbc8c7",
+            "54be73bc202356399329bb8ba78b9abe641df74ff985b3118e186516f5bbc8c7",
+            "3828cf6a5b9f13dce829c5e75f568bccafa49491689bd6be6ffa87e1d2c32e99",
         )
     }
 }

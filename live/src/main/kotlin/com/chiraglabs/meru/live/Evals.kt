@@ -189,14 +189,14 @@ object Evals {
                 after[0].events.isEmpty() to "added before asking",
                 (ev.size == 2) to "should be 2 events, is ${ev.size}",
                 ev.all { it.time == null } to "made up a start time",
-                ev.all { it.remindAt == LocalTime.of(9, 30) } to "reminders should be 9:30, are ${ev.map { it.remindAt }}",
+                (final.tasks.count { it.title.contains("Hill Rally", true) && it.dueTime == LocalTime.of(9, 30) } == 2) to "Meru should remind at 9:30 for both: ${final.tasks.map { "${it.title} ${it.dueTime}" }}",
             )
         },
         EvalCase("no start times: no reminder", listOf("Add the Hill Rally stages in February to my calendar", "Yes, add them, but no reminder"), rally) {
             val ev = final.events
             fails(
                 (ev.size == 2) to "should be 2 events, is ${ev.size}",
-                ev.all { it.remindAt == null && it.remindBefore == null } to "added a reminder nobody asked for",
+                (ev.all { it.remindBefore == null } && final.tasks == before.tasks) to "added a reminder nobody asked for",
             )
         },
         EvalCase("only what was asked, from the list", listOf("Add only the preseason tests of the 2027 Speed Series to my calendar", "Yes, add them without times, and no reminder"), series) {
@@ -205,7 +205,7 @@ object Evals {
                 (ev.size == 2) to "should be 2 events, is ${ev.size}: ${ev.map { it.title }}",
                 ev.all { it.title.contains("preseason", true) } to "added more than the tests",
                 okCalls("add_events").none { it.args.has("events") } to "retyped search results",
-                ev.all { it.remindAt == null } to "added a reminder nobody asked for",
+                (final.tasks == before.tasks) to "added a reminder nobody asked for",
             )
         },
         EvalCase("timed event, reminder before, then changed", listOf("Add the City Marathon in January to my calendar and remind me an hour before", "Actually, make the reminder two hours before"), marathon) {
@@ -228,7 +228,7 @@ object Evals {
             val e = final.events.singleOrNull()
             fails(
                 (e?.date == LocalDate.of(2027, 3, 3) && e.title.contains("birthday", true)) to "expected Sam's birthday on 3 Mar 2027, got ${final.events}",
-                (e?.remindAt == null && e?.remindBefore == null) to "added a reminder nobody asked for",
+                (e?.remindBefore == null && final.tasks == before.tasks) to "added a reminder nobody asked for",
                 replies.first().isBlank() to "a saved event should be silent: ${replies.first()}",
             )
         },
@@ -559,7 +559,7 @@ object Evals {
         val meru = FakeMeru(now = { NOW }, zone = ZONE, existingLunch = c.existingLunch)
         rec.before = meru.snapshot()
         var live: LiveSession? = null
-        val tools = Tools(meru, c.web, heard = { live?.heard().orEmpty() }, turn = { live?.utterance ?: -1 })
+        val tools = Tools(meru, c.web, heard = { live?.heard().orEmpty() }, turn = { live?.utterance ?: -1 }, counts = { live?.counts().orEmpty() })
         var turn = 0
         val ready = CountDownLatch(1)
         var idle = CountDownLatch(1)

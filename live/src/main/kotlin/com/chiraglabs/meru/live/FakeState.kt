@@ -6,11 +6,13 @@ import com.chiraglabs.meru.live.VoiceNames.STOP
 import com.chiraglabs.meru.live.VoiceNames.matches
 import com.chiraglabs.meru.live.VoiceNames.same
 import com.chiraglabs.meru.live.VoiceNames.words
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.ZonedDateTime
+import java.time.ZoneOffset
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 
 enum class Kind { CHECK, COUNT, MINUTES }
@@ -59,19 +61,24 @@ internal class FakeState(
 ) {
     val lock = Any()
     var state: MeruState = seed()
-    private val undo = ArrayDeque<Pair<String, MeruState>>()
+    /** How to take a change back. The answer is its own, or null for the usual words. */
+    private class Undo(val label: String, val back: () -> JSONObject?)
+    private val undo = ArrayDeque<Undo>()
     var nextTask = 10
     /** What stop_timer just logged, so the same minutes aren't logged twice (eval 15 Dec: 12 became 24). */
     var timerLogged: Triple<String, Double, LocalDateTime>? = null
     var nextHabit = 7
 
-    val eventDesk: EventDesk = object : EventDesk {
-        override val preparation = EventPreparation(now, zone, lock)
-        override val events get() = snapshot().events
-        override fun call(name: String, args: JSONObject) = this@FakeState.call(name, args)
-    }
+    private val lines = EventPreparation(now, zone)
 
-    fun snapshot(): MeruState = synchronized(lock) { state }
+    fun snapshot(): MeruState = synchronized(lock) { state.copy(events = book.rows.map { it.asEvent() }) }
+
+    private fun PretendEventBook.Row.asEvent(): Event {
+        val at = Instant.ofEpochMilli(event.begin).atZone(if (event.allDay) ZoneOffset.UTC else zone)
+        val last = Instant.ofEpochMilli(event.end - 1).atZone(if (event.allDay) ZoneOffset.UTC else zone).toLocalDate()
+        return Event("${event.id}", event.title, at.toLocalDate(), if (event.allDay) null else at.toLocalTime(), yearly, endDate = last.takeIf { event.allDay && it > at.toLocalDate() },
+            allDay = event.allDay, remindBefore = lead.takeIf { it != NO_REMINDER }, place = event.place)
+    }
 
     private fun seed(): MeruState {
         val today = now().toLocalDate()
@@ -99,7 +106,7 @@ internal class FakeState(
 
     // ---------------------------------------------------------------- tools
 
-    fun call(name: String, a: JSONObject): JSONObject = when (name) {
+    fun call(name: String, a: JSONObject, heard: List<String>): JSONObject = when (name) {
         "get_today" -> today()
         "get_stats" -> stats(a.optString("span"), a.optString("habit"))
         "report" -> report(a)
@@ -124,8 +131,10 @@ internal class FakeState(
         "delete_task" -> deleteTask(a.optString("task"))
         "complete_task" -> completeTask(a.optString("task"), a.optString("said"))
         "tick_checklist_item" -> tickItem(a.optString("task"), a.optString("item"), a.optBoolean("done", true), a.optString("said"))
-        "add_events" -> addEvents(a)
-        "update_event" -> updateEvent(a)
+        "find_events" -> runBlocking { events.find(a, heard) }
+        "add_events" -> synchronized(lock) { keep(runBlocking { events.add(a, heard) }) }
+        "update_event" -> synchronized(lock) { keep(runBlocking { events.change(a, heard) }) }
+        "answer_event" -> synchronized(lock) { keep(runBlocking { events.answer(a) }) }
         "undo" -> undoLast()
         else -> err("unknown tool $name")
     }
@@ -138,51 +147,42 @@ internal class FakeState(
     /** Habits whose report is only logged, never checked off ("always just log it"). */
     val logOnlyHabits = mutableSetOf<String>()
 
-    private fun addEvents(a: JSONObject): JSONObject = write("add events") {
-        eventDesk.preparation.add(a, state.events) { state = state.copy(events = state.events + it) }
+    /** Meru's own rules for spoken events, over a calendar in memory. */
+    val book = PretendEventBook(zone)
+    private val events = VoiceEvents(book, Tasks(), PlainWording({ now().toLocalDate() }, zone), { now().atZone(zone).toInstant().toEpochMilli() }, zone, { null })
+
+    private inner class Tasks : TaskBook {
+        override suspend fun timed(from: Long, until: Long) = state.tasks.filter { !it.done && it.dueDate != null && it.dueTime != null }
+            .map { BookTask(it.id, it.title, it.dueDate!!.atTime(it.dueTime).atZone(zone).toInstant().toEpochMilli(), it.minutes) }
+            .filter { it.at in from until until }
+        override suspend fun add(args: JSONObject, heard: List<String>) = saved { addTask(args) }
+        override suspend fun change(id: String, args: JSONObject, heard: List<String>) = saved { updateTask(args.put("task", id)) }
+        /** Its way back goes with the event's. */
+        private fun saved(change: () -> JSONObject): Outcome {
+            val had = undo.size
+            val said = change()
+            if (undo.size == had) return Outcome(said)
+            val back = undo.removeLast().back
+            return Outcome(said) { back() ?: ok("Undone.") }
+        }
     }
 
-    /** Change or remove one event: title, date, start time, or its reminder. */
-    private fun updateEvent(a: JSONObject): JSONObject = write("change event") {
-        val e = resolve(a.optString("event"), state.events, { it.id }, { it.title }, "event") ?: return@write it
-        if (a.optBoolean("delete")) {
-            state = state.copy(events = state.events.filter { x -> x.id != e.id })
-            return@write ok("Removed ${e.title}, ${whenOf(e)}.")
+    private fun keep(o: Outcome): JSONObject {
+        o.undo?.let { back ->
+            undo.addLast(Undo("event") { runBlocking { back() } })
+            while (undo.size > 30) undo.removeFirst()
+            onChange()
         }
-        var u = e
-        val changed = mutableListOf<String>()
-        a.optString("title").trim().takeIf { t -> t.isNotEmpty() && t != e.title }?.let { t -> u = u.copy(title = t); changed += "renamed" }
-        a.optString("date").trim().takeIf { t -> t.isNotEmpty() }?.let { t ->
-            val d = runCatching { LocalDate.parse(t) }.getOrNull() ?: return@write err("date must be YYYY-MM-DD")
-            if (d < now().toLocalDate() && !e.yearly) return@write err("$d has passed")
-            u = u.copy(date = d); changed += "moved"
-        }
-        a.optString("start_time").trim().takeIf { t -> t.isNotEmpty() }?.let { t ->
-            val tm = clock(t) ?: return@write err("start_time must be HH:MM")
-            val tz = a.optString("time_zone").trim()
-            val src = if (tz.isEmpty()) zone else runCatching { ZoneId.of(tz) }.getOrNull() ?: return@write err("unknown time zone '$tz'")
-            val at = ZonedDateTime.of(u.date, tm, src).withZoneSameInstant(zone)
-            u = u.copy(date = at.toLocalDate(), time = at.toLocalTime(), allDay = false, note = if (u.note == "time TBC") "" else u.note, remindAt = null); changed += "start time set"
-        }
-        a.optString("remind_at").trim().lowercase().takeIf { t -> t.isNotEmpty() }?.let { t ->
-            if (t == "none") { u = u.copy(remindAt = null, remindBefore = null); changed += "no reminder" }
-            else { u = u.copy(remindAt = clock(t) ?: return@write err("remind_at must be HH:MM or none"), remindBefore = null); changed += "reminder set" }
-        }
-        if (a.has("remind_before")) {
-            val m = a.optInt("remind_before", 0).coerceIn(0, 24 * 60)
-            if (u.time == null) return@write err("${e.title} has no start time: use remind_at for a time on the day")
-            u = u.copy(remindBefore = m, remindAt = null); changed += "reminder set"
-        }
-        if (changed.isEmpty()) return@write err("nothing to change")
-        state = state.copy(events = state.events.map { x -> if (x.id == e.id) u else x })
-        ok("${u.title}: ${whenOf(u)}.")
+        return o.json
     }
 
     private fun undoLast(): JSONObject = synchronized(lock) {
-        val (label, before) = undo.removeLastOrNull() ?: return err("nothing to undo")
-        state = before
+        val last = undo.lastOrNull() ?: return err("nothing to undo")
+        val said = last.back()
+        if (said?.optBoolean("again") != true) undo.removeLast()
+        events.close()
         onChange()
-        ok("Undone ($label).")
+        said ?: ok("Undone (${last.label}).")
     }
 
     /** Runs a change under the lock, remembering the state before it for undo. */
@@ -194,8 +194,10 @@ internal class FakeState(
         val out = block(miss)
         if (out === miss) return lastMiss ?: err("not found")
         if (state != before) {
-            undo.addLast(label to before)
+            undo.addLast(Undo(label) { state = before; null })
             while (undo.size > 30) undo.removeFirst()
+            // Something else was saved, so an open question about an event is over.
+            events.close()
             onChange()
         }
         out
@@ -269,8 +271,7 @@ internal class FakeState(
         return titles.indexOfFirst { matches(ref, it) }.takeIf { it >= 0 }
     }
 
-    fun whenOf(e: Event): String = eventDesk.preparation.whenOf(e)
-    fun human(d: LocalDate?, t: LocalTime?): String = eventDesk.preparation.human(d, t)
+    fun human(d: LocalDate?, t: LocalTime?): String = lines.human(d, t)
 
     fun ok(say: String) = JSONObject().put("ok", true).put("say", say)
     fun err(msg: String) = JSONObject().put("error", msg)

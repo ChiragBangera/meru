@@ -49,7 +49,8 @@ class LiveSessionTurnTest {
     private fun waitFor(timeoutMs: Long = 4000, cond: () -> Boolean) {
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end && !cond()) Thread.sleep(10)
-        assertTrue("timed out: yours ${events.yours} tools ${events.tools} claims ${events.claims} said ${events.gemini}", cond())
+        val seen = synchronized(events) { "yours ${events.yours} tools ${events.tools} claims ${events.claims} said ${events.gemini}" }
+        assertTrue("timed out: $seen", cond())
     }
 
     private fun log(said: String) = gemini.sendToolCall("log", JSONObject().put("kind", "meal").put("label", "breakfast").put("said", said))

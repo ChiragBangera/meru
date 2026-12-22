@@ -373,7 +373,7 @@ class VoiceEvents(
         val trouble = problems + added.filter { it.again != null }.map { "${it.draft.title} has no reminder: your phone’s calendar didn’t take it" }
         val card = EventCard(Kind.DONE, if (added.size == wanted) "DONE" else "${added.size} OF $wanted ADDED", "$names ${if (added.size == 1) "is" else "are"} in ${cardName(to)}",
             listOf(Line(sub, to.color)) + trouble.take(3).map { Line(it.trimEnd('.') + ".", strong = true) }, undo = true, notice = ADDED)
-        return Outcome(JSONObject().put("ok", true).put("say", "Added ${added.size} of $wanted: $names, in ${modelName(to)}.")
+        return Outcome(JSONObject().put("ok", true).put("say", "Added ${if (added.size == wanted) "$wanted events" else "${added.size} of $wanted"}: $names, in ${modelName(to)}.")
             .put("events", JSONArray(listed.map { JSONObject().put("event", ref(it)).put("title", it.title.take(60)) }))
             .apply { if (trouble.isNotEmpty()) put("problems", JSONArray(trouble)) }.put(EventCard.KEY, card.json()), undo)
     }

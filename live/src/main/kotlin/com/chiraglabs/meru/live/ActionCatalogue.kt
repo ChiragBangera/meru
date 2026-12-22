@@ -5,13 +5,10 @@ import org.json.JSONObject
 
 internal object ActionCatalogue {
     /**
-     * The actions. [real]: a session on the user's own Meru, where events are Meru tasks or
-     * phone-calendar entries, so there's no event store to change: update_event is left out
-     * (it would only ever answer "use update_task"), which keeps every turn smaller.
-     * [actions]: what the connected Meru answers. Empty means all (pretend Meru and tests);
-     * when given, actions added after voice version 2 are offered only if that Meru has them.
+     * The actions. [actions]: what the connected Meru answers. Empty means all (tests); when
+     * given, actions added after voice version 2 are offered only if that Meru has them.
      */
-    fun tools(real: Boolean = false, report: Boolean = true, actions: Set<String> = emptySet()): JSONArray {
+    fun tools(report: Boolean = true, actions: Set<String> = emptySet()): JSONArray {
         fun has(action: String) = actions.isEmpty() || action in actions
         fun fn(name: String, desc: String, props: JSONObject = JSONObject(), required: List<String> = emptyList()) = JSONObject()
             .put("name", name).put("description", desc)
@@ -27,7 +24,10 @@ internal object ActionCatalogue {
         val off = bool("false to undo or untick it; leave out to mark done (check off = true)")
         val whenDesc = str("HH:MM, after <moment or habit>, before <moment>, or anytime")
         val remindAt = str("Untimed event: HH:MM on the day, or none, as the user chose")
-        val remindBefore = num("Minutes before; 0 = at the time")
+        val remindBefore = num("Minutes before; 0 = at the time, -1 = none")
+        val end = str("HH:MM, only if said")
+        val length = num("Its length, only if said")
+        val place = str("Only if said")
         val howOften = str("every day, weekdays, weekends, days like Mon,Wed, N times a week/month, every N days")
         fun either(xs: List<String>) = if (xs.size < 2) xs.joinToString() else xs.dropLast(1).joinToString() + " or " + xs.last()
         return JSONArray()
@@ -42,7 +42,7 @@ internal object ActionCatalogue {
                     listOf("measure", "range")))
                 else put(fn("get_stats", "How habits went, as Meru's Effort page shows it.", JSONObject().put("span", str("week, month or year")).put("habit", str("Habit id, for one"))))
             }
-            .put(fn("find", "Find habits, tasks or events by words.", JSONObject().put("query", str()), listOf("query")))
+            .put(fn("find", "Find habits or tasks by words.", JSONObject().put("query", str()), listOf("query")))
             .put(fn("check_habit", "Mark a habit done or not done today.", JSONObject().put("habit", habit).put("said", said).put("done", off).put("at", str("HH:MM if they said when")), listOf("habit", "said")))
             .put(fn("add_count", "Add to a count habit; negative corrects.", JSONObject().put("habit", habit).put("said", said).put("amount", num("How many")).put("at", str("HH:MM if they said when")), listOf("habit", "said", "amount")))
             .put(fn("log_minutes", "Log minutes done on a time habit.", JSONObject().put("habit", habit).put("said", said).put("minutes", num()).put("at", str("HH:MM if they said when")), listOf("habit", "said", "minutes")))
@@ -115,22 +115,24 @@ internal object ActionCatalogue {
                                 "items", JSONObject().put("type", "OBJECT").put(
                                     "properties", JSONObject()
                                         .put("title", str()).put("date", str("YYYY-MM-DD"))
-                                        .put("start_time", str("HH:MM, or leave out")).put("time_zone", str("IANA zone, if not the user's"))
+                                        .put("start_time", str("HH:MM, or leave out")).put("end_time", end).put("minutes", length).put("place", place).put("time_zone", str("IANA zone, if not the user's"))
                                         .put("repeat", str("yearly, or leave out")),
                                 ).put("required", JSONArray(listOf("title", "date"))),
                             ),
                         ),
                 ),
             )
-            .apply { if (!real) put(
-                fn(
-                    "update_event", "Change or remove an event.",
-                    JSONObject().put("event", str("Event id")).put("title", str("Title")).put("date", str("YYYY-MM-DD"))
-                        .put("start_time", str("HH:MM")).put("time_zone", str("IANA zone, if not the user's"))
-                        .put("remind_at", remindAt).put("remind_before", remindBefore).put("delete", bool("true to remove it")),
-                    listOf("event"),
-                ),
-            ) }
+            .apply {
+                if (has(EventActions.FIND)) {
+                    put(fn(EventActions.FIND, "Look in their Google Calendar, by words or days. Only when they ask about it or want an event changed.",
+                        JSONObject().put("words", str("From its name or place")).put("from", str("YYYY-MM-DD")).put("to", str("YYYY-MM-DD"))))
+                    put(fn(EventActions.CHANGE, "Change one event: only what they said. Find it first.",
+                        JSONObject().put("event", str("From find_events")).put("title", str("New name")).put("date", str("YYYY-MM-DD"))
+                            .put("start_time", str("HH:MM")).put("end_time", end).put("minutes", length).put("place", place)
+                            .put("remind_before", remindBefore).put("delete", bool("true if they want it gone")),
+                        listOf("event")))
+                }
+            }
             .apply {
                 // The day log and notes: only when this Meru keeps them (Meru 0.8 on).
                 if (report) {

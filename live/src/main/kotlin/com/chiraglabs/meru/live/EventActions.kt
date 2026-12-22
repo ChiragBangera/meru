@@ -3,119 +3,131 @@ package com.chiraglabs.meru.live
 import org.json.JSONArray
 import org.json.JSONObject
 
+/**
+ * Where a spoken event goes, and the way there. Meru decides everything about its own
+ * calendar ([VoiceEvents]); this side only chooses the calendar or a task, and works out
+ * looked-up lists first.
+ */
 internal class EventActions(
-    private val real: Boolean,
     private val meru: MeruPort,
-    private val calendar: CalendarStore?,
-    private val eventDesk: EventDesk,
+    private val desk: EventPreparation,
     private val heard: () -> List<String>,
+    /** This sentence, and the ones before it that Live's own questions followed. */
+    private val counts: () -> List<String>,
+    private val turn: () -> Int,
     private val history: ActionUndo,
 ) {
-    /** Where events last went this session: "meru" or "calendar". */
-    private var destination: String? = null
+    /** Meru's own question about an event is waiting for an answer. */
+    var open = false
+        private set
+    /** What they had just said when it was asked. */
+    private var askedAfter = ""
+    /** Events saved as tasks in this conversation, so the same one isn't added twice. */
+    private val asTasks = mutableListOf<Event>()
+    private var lookedIn: Any? = null
+    private var looks = 0
 
-    private val calendarOn get() = real && calendar?.available() == true
+    /** An older Meru has no calendar for voice. A port that says nothing about itself is a test's. */
+    val calendar get() = meru.actions.isEmpty() || FIND in meru.actions
 
-    fun today(args: JSONObject): JSONObject =
-        meru.call("get_today", args, heard()).also { r ->
-            // Meru Live reads both: Meru's day and, when allowed, the phone's calendar.
-            if (calendarOn) r.put("phone_calendar", JSONArray(calendar!!.upcoming(7, 8).map { e ->
-                "${e.title}: ${e.start.toLocalDate()}" + if (e.allDay) " all day" else " ${e.start.toLocalTime().withSecond(0).withNano(0)}"
-            }))
-        }
+    fun find(args: JSONObject): JSONObject {
+        if (!calendar) return JSONObject().put("error", OLD)
+        val said = heard().lastOrNull().orEmpty()
+        if (said.isBlank()) return JSONObject().put("error", "their words didn't come through. Ask them to say it again.")
+        val sentence: Any = turn().takeIf { it >= 0 } ?: said
+        if (sentence != lookedIn) { lookedIn = sentence; looks = 0 }
+        if (++looks > MOST_LOOKS) return JSONObject().put("error", "that's enough looking for one sentence. Answer from what you have, or ask them for a day or a name.")
+        return asked(meru.call(FIND, args, counts()))
+    }
 
-    /**
-     * Events are checked by the desk (past dates, duplicates, missing times, reminders the user
-     * chose). With the real Meru, the ones added are then saved in Meru as timed tasks: a start
-     * time becomes the due time; with no start time, the reminder they chose becomes it.
-     */
-    fun save(name: String, args: JSONObject): JSONObject {
-        if (real && name == "update_event") {
-            return JSONObject().put("error", "saved events change where they are: Meru ones with update_task (the task ids add_events gave), phone calendar ones in the calendar app")
+    fun change(args: JSONObject): JSONObject {
+        if (!calendar) return JSONObject().put("error", OLD)
+        closeIfRefused()
+        return history.tracked(CHANGE, asked(meru.call(CHANGE, args, counts())))
+    }
+
+    fun add(args: JSONObject): JSONObject {
+        val said = counts()
+        val wanted = Where.of(said) == Where.CALENDAR
+        if (wanted && !calendar && Where.namesGoogle(said)) return JSONObject().put("error", OLD)
+        val there = wanted && calendar
+        if (there) closeIfRefused()
+        // "Work", after "which calendar?": Meru holds the request the answer belongs to.
+        if (there && open && !args.has("events") && !args.has("from_list")) return history.tracked(ADD, asked(meru.call(ADD, args, said)))
+        val ready = desk.ready(args, if (there) emptyList() else asTasks)
+        ready.reply?.let { return it }
+        if (there) {
+            val request = JSONObject().put("events", JSONArray(ready.events.map { it.args() })).put("listed", ready.listed)
+            for (key in listOf("remind_before", "remind_at")) args.opt(key)?.let { request.put(key, it) }
+            val r = asked(meru.call(ADD, request, said))
+            // Their calendar isn't voice's to use, and they didn't name Google: a task, as before.
+            if (r.optString("elsewhere") != "tasks") return history.tracked(ADD, r.also { problems(it, ready.problems) })
         }
-        // Where they go is the user's call, read from their own words (no extra field the model
-        // re-reads every turn), else where the last ones went this session, else Meru: never a
-        // question, since undo takes it back.
-        val asked = args.optString("to").trim().lowercase().ifEmpty { saidWhere() }
-        val dest = if (!real) "desk" else when {
-            calendarOn && (asked == "phone" || asked.startsWith("cal")) -> "calendar"
-            asked == "phone" -> return JSONObject().put("error", "the phone calendar isn't turned on: the user can allow it in Meru's Settings. Or add them to Meru.")
-            // Meru has a calendar of its own: "my calendar" is that one.
-            asked.isNotEmpty() -> "meru"
-            else -> destination ?: "meru"
-        }
-        val r = eventDesk.call(name, args)
-        if (!r.optBoolean("ok")) return r
-        if (!real) { history.record("desk"); return r }
-        if (dest == "calendar") return toCalendar(r)
-        destination = "meru"
-        val added = (0 until (r.optJSONArray("ids")?.length() ?: 0)).mapNotNull { i -> r.getJSONArray("ids").optString(i) }
-        val events = eventDesk.events.filter { it.id in added }
-        val tasks = mutableListOf<String>()
-        val problems = mutableListOf<String>()
-        events.forEach { e ->
-            val a = JSONObject().put("title", e.title).put("due_date", e.date.toString())
-            (e.time ?: e.remindAt)?.let { a.put("due_time", it.toString()) }
-            // A start time keeps the reminder chosen for it; a time chosen for an untimed event is the reminder itself.
-            if (e.time != null) e.remindBefore?.let { a.put("remind_before", it) } else if (e.remindAt != null) a.put("remind_before", 0)
-            listOfNotNull(e.note.ifBlank { null }, e.endDate?.let { "until $it" }).takeIf { it.isNotEmpty() }?.let { a.put("notes", it.joinToString(", ")) }
-            if (e.yearly) a.put("repeat", "every year")
+        return tasks(ready, args)
+    }
+
+    private fun tasks(ready: EventPreparation.Ready, args: JSONObject): JSONObject {
+        val saved = mutableListOf<Event>()
+        val answers = mutableListOf<JSONObject>()
+        val problems = ready.problems.toMutableList()
+        for (e in ready.events) {
+            val a = VoiceEvents.taskArgs(e.args(), args)
             var t = meru.call("add_task", a, heard())
             if (!t.optBoolean("ok") && e.yearly) t = meru.call("add_task", a.apply { remove("repeat") }, heard())
-            if (t.optBoolean("ok")) tasks += t.optString("id") else problems += "${e.title}: ${t.optString("error")}"
+            if (t.optBoolean("ok")) { saved += e; answers += t } else problems += "${e.title}: ${t.optString("error")}"
         }
-        history.record("both:${tasks.size}")
-        return JSONObject().put("ok", tasks.isNotEmpty())
-            .put("say", r.optString("say") + " Saved in Meru as ${if (tasks.size == 1) "a task" else "${tasks.size} tasks"}.")
-            .put("task_ids", JSONArray(tasks))
-            .apply { if (problems.isNotEmpty()) put("problems", JSONArray(problems)) }
+        if (saved.isEmpty()) return JSONObject().put("error", "nothing added").also { problems(it, problems) }
+        asTasks += saved
+        history.record(saved.size) { asTasks -= saved.toSet() }
+        // One task has Meru's own answer. Several get one line for all of them.
+        val out = if (saved.size == 1) answers.single() else JSONObject().put("ok", true).put("say", desk.summary(saved) + " Saved in Meru as ${saved.size} tasks.")
+        return out.put("task_ids", JSONArray(answers.map { it.optString("id") })).also { problems(it, problems) }
     }
 
-    /** "phone", "calendar" or "meru" if the user just named one, newest words first. */
-    private fun saidWhere(): String {
-        for (w in heard().takeLast(2).asReversed()) {
-            val t = w.lowercase()
-            if (Regex("""\b(phone|google|outlook|samsung)('s)? calendar\b""").containsMatchIn(t)) return "phone"
-            val cal = Regex("""\bcalendar\b""").containsMatchIn(t)
-            val meru = Regex("""\b(meru|miru|tasks?)\b""").containsMatchIn(t)
-            if (cal && !meru) return "calendar"
-            if (meru && !cal) return "meru"
-        }
-        return ""
+    /** A tap on the card. */
+    fun answer(id: String): JSONObject = history.tracked(CHANGE, asked(meru.call("answer_event", JSONObject().put("id", id), emptyList())))
+
+    /** "No" to Meru's question. */
+    fun refuse(): JSONObject {
+        val r = asked(meru.call(CHANGE, JSONObject(), counts()))
+        // It had closed by itself: nothing changed either way.
+        return if (r.has("error")) JSONObject().put("ok", true).put("changed", false).put("say", "Okay. Nothing changed.") else r
     }
 
-    /**
-     * Saved in the phone's calendar. A timed event keeps any "minutes before" reminder. Android's
-     * calendars can't remind at a set time on an all-day event, so that reminder becomes a small
-     * Meru task at the time the user chose.
-     */
-    private fun toCalendar(r: JSONObject): JSONObject {
-        val cal = calendar ?: return JSONObject().put("error", "the phone calendar isn't available")
-        val added = (0 until (r.optJSONArray("ids")?.length() ?: 0)).mapNotNull { i -> r.getJSONArray("ids").optString(i) }
-        val events = eventDesk.events.filter { it.id in added }
-        val ids = mutableListOf<Long>()
-        val problems = mutableListOf<String>()
-        var reminders = 0
-        events.forEach { e ->
-            val id = cal.add(CalendarAdd(e.title, e.date, e.time, e.endDate, e.yearly, e.note, e.remindBefore))
-            if (id == null) { problems += "${e.title}: the phone calendar refused it"; return@forEach }
-            ids += id
-            val at = e.remindAt
-            if (e.time == null && at != null) {
-                val t = meru.call("add_task", JSONObject().put("title", "Reminder: ${e.title}").put("due_date", e.date.toString()).put("due_time", at.toString()), heard())
-                if (t.optBoolean("ok")) reminders++ else problems += "${e.title}: no reminder (${t.optString("error")})"
-            }
+    /** Something else was saved: Meru has dropped its question too. */
+    fun moved() { open = false }
+
+    /** They may have said "no" with nothing called for it. What they ask for now is a new request. */
+    private fun closeIfRefused() {
+        if (!open) return
+        val all = heard()
+        val since = all.lastIndexOf(askedAfter)
+        if (since < 0) return
+        all.subList(since + 1, maxOf(since + 1, all.size - 1)).firstOrNull { TalkBackRules.isRefusal(it) }?.let { no ->
+            open = false
+            meru.call(CHANGE, JSONObject(), listOf(no))
         }
-        if (ids.isEmpty()) {
-            eventDesk.call("undo", JSONObject())
-            return JSONObject().put("error", "nothing was saved in the phone calendar").put("problems", JSONArray(problems))
-        }
-        destination = "calendar"
-        history.record("cal:${ids.joinToString(",")};$reminders")
-        val at = events.firstNotNullOfOrNull { it.remindAt }
-        return JSONObject().put("ok", true)
-            .put("say", r.optString("say") + " Saved in the phone calendar" +
-                (if (reminders > 0 && at != null) "; Meru will remind you at ${at} on the day, as phone calendars can't for all-day events" else "") + ".")
-            .apply { if (problems.isNotEmpty()) put("problems", JSONArray(problems)) }
+    }
+
+    private fun asked(r: JSONObject): JSONObject {
+        open = r.optBoolean("needs_answer")
+        if (open) askedAfter = heard().lastOrNull().orEmpty()
+        return r
+    }
+
+    private fun problems(r: JSONObject, more: List<String>) {
+        if (more.isEmpty()) return
+        val had = r.optJSONArray("problems") ?: JSONArray()
+        r.put("problems", JSONArray((0 until had.length()).map { had.get(it) } + more))
+    }
+
+    companion object {
+        const val FIND = "find_events"
+        const val ADD = "add_events"
+        const val CHANGE = "update_event"
+        /** What these answer with can hold other people's words, so logs keep only their names and counts. */
+        val ALL = setOf(FIND, ADD, CHANGE)
+        private const val MOST_LOOKS = 3
+        private const val OLD = "this Meru can't use their Google Calendar by voice yet: they need to update Meru. Habits and tasks work."
     }
 }
