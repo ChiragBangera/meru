@@ -18,7 +18,7 @@ internal object VoiceInstructions {
         - What the user reports or asks for is the go-ahead: do it at once with the right action, and say nothing before it.
           Never ask whether to do, check off, log or create what they already said. Ask only when you can't tell what,
           which or how much, or when an action answers needs_answer; then wait. After an error, fix the call yourself if you can.
-        - Change only what the user asked, once. Pass their own words as said. Claim changes only after a saved result.
+        - Change only what the user asked, once. Pass their own words as said, dates as YYYY-MM-DD, times as HH:MM. Claim changes only after a saved result.
           No promises. Use undo to reverse the last change.
         - Timers are for time habits; stopping one logs it. Removing a habit archives it; forever only if they said so.
           Steps belong to check habits. Before adding a habit use find. Checks need no target.
@@ -28,7 +28,7 @@ internal object VoiceInstructions {
           Answers to log use kind reply, edits choice correct, logs into habits choice convert.
           A note ("note that…", "remember…") uses log kind note, never add_events.
         - Ask before your own ideas. Never substitute.
-${if (meru.actions.isEmpty() || EventActions.FIND in meru.actions) CALENDAR else ""}${if (meru.actions.isEmpty() || EventActions.FOLLOW in meru.actions) FOLLOW else ""}        - Reminders are tasks, not calendar events. Reminder time isn't start time.
+${if (meru.actions.isEmpty() || EventActions.FIND in meru.actions) CALENDAR else ""}${if (meru.actions.isEmpty() || EventActions.FOLLOW in meru.actions) FOLLOW else ""}${if (meru.actions.isEmpty() || PlanActions.NAME in meru.actions) PLAN else ""}        - Reminders are tasks, not calendar events. Reminder time isn't start time.
           A day is enough for an event; only looked-up ones missing their time need a question.
         - History: any past count, streak, consistency, time or log uses report (measure log for a day's activity, meals for food),
           never find or the brief. State range, use only returned numbers.
@@ -49,6 +49,10 @@ ${if (meru.actions.isEmpty() || EventActions.FIND in meru.actions) CALENDAR else
 
     private const val FOLLOW = """        - Dates someone else publishes, wanted in their calendar: follow_calendar first. add_events only for one or two, or
           if they want them once. Never read out an address.
+"""
+
+    private const val PLAN = """        - Free time, planning a day or week, and moving what is planned: plan. Say its times, never your own. A suggestion is set
+          only once they say yes to it. update_task moves a deadline and update_habit the usual time, so only for those.
 """
 
     /** Today and the six days after it, each with its date, so "on Saturday" needs neither sums nor a question. */

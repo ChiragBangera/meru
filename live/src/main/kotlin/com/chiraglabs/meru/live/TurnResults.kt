@@ -31,6 +31,8 @@ internal class TurnResults(
     /** It has answered you at least once, so "thanks" is for that. */
     @Volatile private var answered = false
     @Volatile private var undid = false
+    /** This sentence got a suggestion: "I put it at eight, shall I set that?" claims nothing. */
+    @Volatile private var suggested = false
     /** The turn was closed locally after a silent save; a later empty model turn must not close it again. */
     @Volatile private var silentFinished = false
     /** This conversation used their calendar: what Live says may hold an event's name, so logs leave it out from then on. */
@@ -93,6 +95,7 @@ internal class TurnResults(
         numbersSent = false
         queryAnswered = false
         needsSpeech = false
+        suggested = false
         silentFinished = false
         resetMedia()
         mealGuard.nextTurn()
@@ -117,13 +120,15 @@ internal class TurnResults(
             // A look for a change is the way to it, not an answer. Finding nothing is worth hearing.
             val offered = name == EventActions.FOLLOW && EventCard.of(result) != null
             if (offered) synchronized(failed) { if (failed.removeAll { it.name == name } && failed.isEmpty()) needsSpeech = false }
-            val answers = offered || name in QUERY_TOOLS || name == EventActions.FIND && !TalkBackRules.onlyWantsAChange(words.current)
+            val planned = name == PlanActions.NAME || result.optString("resolved_as") == PlanActions.NAME
+            val does = if (planned) args.optString("do").trim().lowercase() else ""
+            val answers = offered || planned && does in PLAN_ANSWERS && !isWrite(name, result) || name in QUERY_TOOLS || name == EventActions.FIND && !TalkBackRules.onlyWantsAChange(words.current)
             if (answers) queryAnswered = true
             if (found) synchronized(failed) { if (failed.removeAll { it.name == name } && failed.isEmpty()) needsSpeech = false }
             else if (name == EventActions.FIND && !result.has("error")) { needsSpeech = true; synchronized(failed) { failed += Failed(name, args, "nothing found") } }
             // What you asked for is so, whether this call did it, an earlier one did, or you said no.
             val settled = isWrite(name, result) || Brain.alreadyDone(name, result) ||
-                name in Brain.WRITES && result.optBoolean("ok") && TalkBackRules.isRefusal(words.current)
+                name in Brain.WRITES && result.optBoolean("ok") && (does == "drop" || TalkBackRules.isRefusal(words.current))
             if (settled) synchronized(failed) {
                 // Only what the answer before this one refused can have been tried again.
                 if (failed.removeAll { it in failedBefore && (it.retriedBy(name, args) || it.name == EventActions.FIND && name in EventActions.ALL) } && failed.isEmpty()) needsSpeech = false
@@ -135,6 +140,8 @@ internal class TurnResults(
                 needsSpeech = true
             }
             if (result.optBoolean("needs_answer") || result.optBoolean("needs_confirmation")) words.questioned()
+            // The card asks as well, so their "yes" counts even if the question wasn't said.
+            if (planned && result.optBoolean("needs_answer")) { asked = true; suggested = true }
             if (settled) {
                 wroteSinceUser = true
                 standing = result.optString("say").ifBlank { null }
@@ -248,7 +255,7 @@ internal class TurnResults(
                 languageSent = true
                 TestLog.d("language check: reply not in the user's language; asking it to say it again")
                 note("[Note from the app, not spoken by the user: you replied in another language. The user doesn't speak it. Say that again in the user's language, the one in your instructions.]", turnComplete = true)
-            } else if (claimCheck && !wroteSinceUser && !claimSent && Claims.found(reply)) {
+            } else if (claimCheck && !wroteSinceUser && !claimSent && !(suggested && reply.contains('?')) && Claims.found(reply)) {
                 // It said it changed something; nothing did. Make it fix that out loud.
                 claimSent = true
                 TestLog.d("claim check: \"${forLog(reply)}\" but nothing was saved; asking it to correct")
@@ -281,6 +288,8 @@ internal class TurnResults(
     private val QUERY_TOOLS = setOf("report", "get_today", "get_stats", "web_search", "read_page")
 
     private companion object {
+        /** What they ask a plan for that is an answer, not a change. */
+        val PLAN_ANSWERS = setOf("free", "suggest")
         /** Scripts other than Latin letters: CJK, Japanese, Korean, Indian, Cyrillic, Arabic, Thai. */
         val OTHER_SCRIPT = Regex("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}\\p{IsDevanagari}\\p{IsBengali}\\p{IsTamil}\\p{IsTelugu}\\p{IsKannada}\\p{IsCyrillic}\\p{IsArabic}\\p{IsThai}]")
     }

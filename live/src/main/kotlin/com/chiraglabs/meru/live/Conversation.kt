@@ -88,7 +88,10 @@ internal class Conversation {
         if (Brain.alreadyDone(name, result)) {
             completed++
             caption = result.optString("say").trim()
-            if (name in EventActions.ALL) {
+            if (action == PlanActions.NAME) {
+                doneLine = "Already set"
+                card = EventCard(EventCard.Kind.DONE, "PLANNED", caption.trimEnd('.'))
+            } else if (name in EventActions.ALL) {
                 doneLine = "Already in your calendar"
                 card = EventCard(EventCard.Kind.DONE, "DONE", caption.trimEnd('.'))
             } else {
@@ -118,8 +121,9 @@ internal class Conversation {
         }
         if (text.isEmpty()) return
         val problems = result.optJSONArray("problems")
-        val detail = if (problems == null || problems.length() == 0) text else
-            text + "\n" + (0 until problems.length()).joinToString("\n") { problems.optString(it) }
+        // What the sentence already says isn't said twice.
+        val more = (0 until (problems?.length() ?: 0)).map { problems!!.optString(it) }.filter { it !in text }
+        val detail = (listOf(text) + more).joinToString("\n")
         turns.add(Turn(false, detail, change = true))
         receiptVisible = true
     }

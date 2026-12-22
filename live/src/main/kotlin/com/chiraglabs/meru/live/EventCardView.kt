@@ -9,7 +9,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
@@ -43,12 +45,15 @@ private val CardInk = Color(0xFF1A1814)
 private val CardWords = Color(0xFFEEEAE3)
 private val CardPaper = Color(0xFFF5F3EE)
 private val Under = CardWords.copy(alpha = .72f)
+private const val MOST_LINES = 10
 
 /** Under the card's sentence: which calendar, what it was before, what it overlaps. */
 @Composable
 fun EventCardLines(card: EventCard, modifier: Modifier = Modifier) {
     if (card.subs.isEmpty()) return
-    Column(modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    // A whole week: it scrolls inside the card, so the buttons under it stay in reach.
+    val long = if (card.subs.size > MOST_LINES) Modifier.heightIn(max = with(LocalDensity.current) { (MOST_LINES * 20).sp.toDp() }).verticalScroll(rememberScrollState()) else Modifier
+    Column(modifier.padding(top = 4.dp).then(long), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         card.subs.forEach { line ->
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (line.color != null || line.task) {

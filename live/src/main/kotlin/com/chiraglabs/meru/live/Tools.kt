@@ -24,6 +24,8 @@ class Tools(
     clock: () -> Long = System::currentTimeMillis,
     /** This sentence and the ones before it that Live's own questions followed ([LiveSession.counts]): all an event may be based on. */
     counts: () -> List<String> = { heard().takeLast(1) },
+    /** Whether they can see the card now. A plan they can't see is read out in full. */
+    onScreen: () -> Boolean = { true },
 ) {
     /** Looked-up lists, and events checked before they are saved. */
     private val desk = lists?.desk ?: EventPreparation(LocalDateTime::now, ZoneId.systemDefault())
@@ -40,6 +42,7 @@ class Tools(
     private val lookups = WebActions(web, note, heard, desk.found, evidence)
     private val history = ActionUndo(meru, repeats)
     private val events = EventActions(meru, desk, heard, counts, turn, history)
+    private val plan = PlanActions(meru, heard, history, onScreen)
     private val follows = FollowActions(meru, desk, lookups, heard, counts, events::asked)
     private val said = counts
 
@@ -63,9 +66,11 @@ class Tools(
         }
         // Said here because the model may think a task was all there was to find.
         if (name == "find" && events.calendar) result.put("note", "Their Google Calendar wasn't searched: that is find_events.")
-        if (name in Brain.WRITES) {
-            if (name !in EventActions.ALL && Brain.changed(name, result)) events.moved()
-            val action = result.optString("resolved_as", name)
+        val action = result.optString("resolved_as", name)
+        // Looking at free time asks nothing and changes nothing: an open question stays open.
+        if (name in Brain.WRITES && !(action == PlanActions.NAME && !result.optBoolean("needs_answer") && !Brain.changed(name, result))) {
+            if (action !in EventActions.ALL && Brain.changed(name, result)) events.moved()
+            if (action != PlanActions.NAME && !result.has("error")) plan.overtaken()
             logQuestion = when {
                 !result.optBoolean("needs_answer") || action !in setOf("log", "check_habit", "add_habit") -> null
                 action == "add_habit" || logQuestion == LogQuestion.CREATION ||
@@ -89,6 +94,11 @@ class Tools(
             val aboutLog = logQuestion != null || justLogged && name == "log"
             // "No" to Meru's question about an event is that question's answer, whatever the model called.
             if (events.open && TalkBackRules.isRefusal(words)) return events.refuse().also { if (name !in EventActions.ALL) it.put("resolved_as", EventActions.CHANGE) }
+            // The same for a plan that waits for a yes. A bare yes to it can't do anything else.
+            if (plan.open && TalkBackRules.isRefusal(words)) return plan.no()
+            if (plan.open && TalkBackRules.isNod(words)) return plan.yes()
+            // Meru holds a plan against their words itself.
+            if (name == PlanActions.NAME) return plan.run(args)
             val normalized = when {
                 meal != null -> JSONObject().put("kind", "meal").put("label", meal)
                 aboutLog && EXISTING_CHECK.matches(words) ->
@@ -199,17 +209,17 @@ class Tools(
     }
 
     /** A tap is its own request. Never interpret the previous utterance as the tap. */
-    internal fun undoFromReceipt(): JSONObject {
+    fun undoFromReceipt(): JSONObject {
         logQuestion = null
         return history.undo()
     }
 
     /** A tap on one of the card's choices or buttons: [id] is Meru's own, never the model's. */
-    internal fun answer(id: String): JSONObject {
+    fun answer(id: String): JSONObject {
         logQuestion = null
         justLogged = false
         awaitingListAnswer = false
-        return events.answer(id)
+        return if (PlanActions.owns(id)) plan.answer(id) else events.answer(id)
     }
 
     companion object {

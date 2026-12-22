@@ -114,7 +114,7 @@ internal class PlanAnswers(private val is24: () -> Boolean) {
         val times = if (n in 1..6) fits.joinToString(" ") { (d, all) -> all.joinToString(", ") { "${title(it.key)} at ${clock(it.from)}" } + (if (d == today) "" else " ${onDay(d, today)}") + "." } else if (n > 0) "$line." else "Nothing is set."
         return JSONObject().put("ok", true).put("changed", n > 0).put("set", n)
             .put("say", listOfNotNull(if (n > 0) "Set. $times" else times, back.take(8).joinToString(" ") { it.replace('’', '\'') + "." }.ifEmpty { null }, behind).joinToString(" "))
-            .apply { if (back.isNotEmpty()) put("problems", list(back, 8)) }
+            .apply { if (back.isNotEmpty()) put("problems", list(back.map { it.replace('’', '\'') }, 8)) }
             .put(EventCard.KEY, EventCard(if (n > 0) Kind.DONE else Kind.FAIL, if (n > 0) "PLANNED" else "NOT SET", line, back.take(8).map { Line(it) }, undo = n > 0, notice = when { n == 0 -> "Nothing set"; back.isEmpty() -> "Plan set"; else -> "$n of ${n + held.size} set" }).json())
     }
 
@@ -125,6 +125,7 @@ internal class PlanAnswers(private val is24: () -> Boolean) {
         val all = put + off
         val say = fits.flatMap { (d, l) -> l.map { "${title(it.key)} is at ${clock(it.from)} ${onDay(d, today)}." } } + away.map { (t, d) -> "$t has no time ${onDay(d, today)} any more." } + notes
         return JSONObject().put("ok", true).put("changed", true).put("say", say.joinToString(" "))
+            .apply { if (notes.isNotEmpty()) put("problems", JSONArray(notes)) }
             .put(EventCard.KEY, EventCard(Kind.DONE, "PLANNED", all.singleOrNull() ?: "${all.size} things changed", if (all.size == 1) emptyList() else all.take(12).map { Line(it) }, undo = true, notice = "Plan set").json())
     }
 

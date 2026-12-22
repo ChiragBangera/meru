@@ -16,6 +16,8 @@ import com.chiraglabs.meru.data.Repository
 import com.chiraglabs.meru.data.TaskEntity
 import com.chiraglabs.meru.data.TrackingMode
 import com.chiraglabs.meru.live.EventCard
+import com.chiraglabs.meru.live.MeruPort
+import com.chiraglabs.meru.live.Tools
 import com.chiraglabs.meru.plan.Hours
 import com.chiraglabs.meru.plan.PlanDesk
 import com.chiraglabs.meru.plan.PlanHours
@@ -453,6 +455,72 @@ class VoicePlanTest {
         assertTrue(plan(args("change") { items(item("h$run") { put("day", "2026-12-25"); put("time", "20:00"); put("on", "2026-12-24") }) }, "Move Thursday's run to Friday at eight").getBoolean("ok"))
         assertNull(put(run, date.plusDays(2)))
         assertNotNull(put(run, date.plusDays(1)))
+    }
+
+    // ── Through Live ─────────────────────────────────────────────────────
+
+    /** As Meru Live calls it: the same tools, the same way in, and what they said so far. */
+    private inner class Talk {
+        val said = mutableListOf<String>()
+        val port = object : MeruPort {
+            override val label = "Meru"
+            override val actions = VoiceContract.ACTIONS.toSet()
+            override fun brief() = ""
+            override fun call(name: String, args: JSONObject, heard: List<String>) = runBlocking { voice.call(name, args, heard) }
+        }
+        val tools = Tools(port, null, heard = { said.toList() }, turn = { said.size })
+        fun say(words: String) { said += words }
+        fun call(name: String, a: JSONObject) = tools.run(name, a)
+    }
+
+    @Test fun `a whole conversation, with one undo for what was set`() = runBlocking<Unit> {
+        evening()
+        val t = Talk()
+        t.say("When am I free tonight?")
+        assertTrue(t.call("plan", args("free")).getString("say").contains("7:45–8:45 pm"))
+        t.say("Plan the rest of my day")
+        assertTrue(t.call("plan", args("suggest")).getBoolean("needs_answer"))
+        t.say("Packing first, at quarter to eight")
+        assertTrue(t.call("plan", args("change") { items(item("t$pack") { put("time", "19:45") }) }).getBoolean("needs_answer"))
+        assertNull(row(pack).plannedMinute)
+        t.say("Okay")
+        val set = t.call("undo", JSONObject())
+        assertTrue("whatever is called, a bare yes sets it: $set", set.getBoolean("changed"))
+        assertEquals(1185, row(pack).plannedMinute)
+        assertNotNull(put(guitar))
+        t.say("Move guitar to tomorrow evening")
+        assertTrue(t.call("plan", args("change") { items(item("h$guitar") { put("day", "2026-12-23") }) }).getBoolean("changed"))
+        assertNotNull(put(guitar, date.plusDays(1)))
+        t.say("Undo that")
+        assertTrue(t.call("undo", JSONObject()).getBoolean("ok"))
+        assertNull(put(guitar, date.plusDays(1)))
+        t.say("Undo that too")
+        assertTrue(t.call("undo", JSONObject()).getBoolean("ok"))
+        assertNull(row(pack).plannedMinute)
+        assertNull(put(guitar))
+    }
+
+    @Test fun `through Live a planned task keeps its deadline`() = runBlocking<Unit> {
+        evening()
+        val t = Talk()
+        repo.saveTask(row(pack).copy(plannedDay = date.toEpochDay(), plannedMinute = 1290, plannedMinutes = 30))
+        val due = row(pack).dueAt
+        t.say("Do the packing tomorrow instead")
+        val refused = t.call("update_task", JSONObject().put("task", "t$pack").put("due_date", "2026-12-23"))
+        assertTrue(refused.toString(), refused.getString("error").contains("plan"))
+        assertTrue(t.call("plan", args("change") { items(item("t$pack") { put("day", "2026-12-23") }) }).getBoolean("changed"))
+        assertEquals(date.plusDays(1).toEpochDay() to due, row(pack).plannedDay to row(pack).dueAt)
+    }
+
+    @Test fun `a tap on the card sets it, through Live`() = runBlocking<Unit> {
+        evening()
+        val t = Talk()
+        t.say("Plan my evening")
+        val card = EventCard.of(t.call("plan", args("suggest")))!!
+        assertTrue(t.tools.answer(card.buttons.first().value).getBoolean("changed"))
+        assertNotNull(put(guitar))
+        assertTrue(t.tools.undoFromReceipt().getBoolean("ok"))
+        assertNull(put(guitar))
     }
 
     // ── The older actions ────────────────────────────────────────────────

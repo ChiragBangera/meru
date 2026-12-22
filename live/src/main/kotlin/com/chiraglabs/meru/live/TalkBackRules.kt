@@ -25,7 +25,10 @@ internal object TalkBackRules {
     private val LOG_ONLY = Regex("""\b(just|only) (log|record|save)\b""")
 
     /** For the few words whose action is easily missed: which one it is. */
-    fun rightTool(words: String) = if (LOG_ONLY.containsMatchIn(words.lowercase())) ": log with kind reply and choice log" else ""
+    fun rightTool(words: String) = words.lowercase().let { if (LOG_ONLY.containsMatchIn(it)) ": log with kind reply and choice log" else if (PLANNING.containsMatchIn(it)) ": plan" else "" }
+
+    /** "Plan my week", "plan the rest of today": for the plan action, not something to add on a day. */
+    private val PLANNING = Regex("""\bplan (out )?((my|the|this|next) (whole |entire )?(rest|day|week|weekend|morning|afternoon|evening|night|time)|today|tonight|tomorrow|(mon|tues|wednes|thurs|fri|satur|sun)day)\b""")
 
     private val ADD = Regex("""\b(add|put|create|schedule|book|set up|plan|remind)\b""")
     private val DAY = Regex("""\b(today|tonight|tomorrow|(mon|tues|wednes|thurs|fri|satur|sun)day|\d{1,2}(st|nd|rd|th))\b""")
@@ -38,7 +41,7 @@ internal object TalkBackRules {
     fun onlyWantsAChange(words: String) = words.lowercase().let { CHANGE.containsMatchIn(it) && !ASKS.containsMatchIn(it) }
 
     /** "Add a match on Saturday": what and when are both said, so there is nothing to ask first. */
-    fun namesADay(words: String) = isCommand(words) && words.lowercase().let { ADD.containsMatchIn(it) && DAY.containsMatchIn(it) }
+    fun namesADay(words: String) = isCommand(words) && words.lowercase().let { ADD.containsMatchIn(it) && DAY.containsMatchIn(it) && !PLANNING.containsMatchIn(it) }
 
     /** "Yes", "okay, thanks": an answer to a question, or nothing at all if none was asked. */
     fun isNod(text: String): Boolean = NODS.matches(text.trim().trimEnd('.', '!', ',').lowercase())

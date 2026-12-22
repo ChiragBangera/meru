@@ -135,8 +135,8 @@ internal class EventActions(
         const val ADD = "add_events"
         const val CHANGE = "update_event"
         const val FOLLOW = "follow_calendar"
-        /** What these answer with can hold other people's words, so logs keep only their names and counts. */
-        val ALL = setOf(FIND, ADD, CHANGE, FOLLOW)
+        /** What these answer with can hold other people's words or when they are busy, so logs keep only their names and counts. */
+        val ALL = setOf(FIND, ADD, CHANGE, FOLLOW, PlanActions.NAME)
         private const val MOST_LOOKS = 3
         private const val OLD = "this Meru can't use their Google Calendar by voice yet: they need to update Meru. Habits and tasks work."
     }
