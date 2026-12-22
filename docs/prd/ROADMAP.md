@@ -10,10 +10,10 @@ maps every point made that day to the requirement that covers it.
 
 | ID | What | Kind | Status | Needs first | Next step | Ships in |
 |---|---|---|---|---|---|---|
-| F-1 | Widgets stay light when Meru is set to Dark | Bug fix | Reported | none | Reproduce on the emulator, find the cause, fix with a test | Next small update |
-| F-2 | The 2×2 voice widget splits "1 pm" over two lines | Bug fix | Found | none | Fix alongside F-1 | Next small update |
+| F-1 | Widgets stay light when Meru is set to Dark | Bug fix | Fixed | none | Look once on your phone | With PRD-2 phase B |
+| F-2 | The 2×2 voice widget splits "1 pm" over two lines | Bug fix | Fixed | none | Look once on your phone | With PRD-2 phase B |
 | [PRD-1](PRD-1-voice-brain.md) | Voice brain: structure and safety | Product | Checking, ready | none | Waits for the release after the whole roadmap | One small update (nothing visible changes) |
-| [PRD-2](PRD-2-one-calendar.md) | One calendar | Product | Phase A merged, phase B building | PRD-1, for its voice part only | Phase A still needs a check with a real Google account | Three updates (phases A, B, C) |
+| [PRD-2](PRD-2-one-calendar.md) | One calendar | Product | Phase A merged, phase B built | PRD-1, for its voice part only | Phases A and B still need a check with a real Google account | Three updates (phases A, B, C) |
 | [PRD-3](PRD-3-calendar-feeds.md) | Calendar feeds | Product | Draft | PRD-2 | Your approval | After PRD-2 |
 | [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | Draft | PRD-1, PRD-2 | Your approval | After PRD-3 |
 | [PRD-5](PRD-5-notes.md) | Notes and other Google apps | Decision | Draft, needs your call | none | Your decision | Nothing to ship unless you choose to build notes |
@@ -164,3 +164,4 @@ Read the calendar decision first because it determines what the widget, feeds, L
 - 22 Dec 2026 — PRD 2 phase A built and checked with made-up calendars. What still needs a real Google account is in its log.
 - 22 Dec 2026 — PRD 2 phase A merged to main, not on Play. Phase B's screens are drawn and wait for your approval.
 - 22 Dec 2026 — You approved phase B's screens and all six choices. The build has started. F-1 and F-2 are part of it.
+- 22 Dec 2026 — PRD 2 phase B built and checked with made-up calendars, F-1 and F-2 with it. What still needs a real Google account is in its log. Not on Play.

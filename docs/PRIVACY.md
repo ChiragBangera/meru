@@ -17,7 +17,10 @@ account if you have that turned on in Android settings.
 calendars to show. Meru then reads the events for the days on screen from your phone's own
 calendar and shows them beside your habits and tasks. It keeps no copy: events are never saved,
 backed up, logged or sent anywhere. Only which calendars you chose (their names and accounts)
-is remembered, on this phone. Showing them here doesn't let Meru Live see them; that is a separate switch.
+is remembered, on this phone. The Calendar widget shows events on your home screen, if you add it.
+Meru writes to your calendar only when you add, change, move or undo an event yourself, and
+Google then syncs it as usual. None of this lets Meru Live see your events; that is a separate
+switch.
 Stop at any time in Settings → Google Calendar.
 
 Meru Live, built in or as the separate app, reads your day and makes the changes you ask
