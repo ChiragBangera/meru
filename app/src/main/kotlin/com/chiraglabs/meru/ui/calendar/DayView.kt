@@ -235,7 +235,8 @@ fun DayView(
                 }
             }
             if (moved == null && addingHere == null) ui.free.forEach { gap ->
-                FreeTime(timeline, gap, is24, clear = { y -> ui.moments.none { kotlin.math.abs(timeline.y(it.minute) - y) < 16f } }) { onAddAt(gap.start) }
+                val label = gap.label(ui.blocks) ?: return@forEach
+                FreeTime(timeline, gap, label, is24, clear = { y -> ui.moments.none { kotlin.math.abs(timeline.y(it.minute) - y) < 16f } }) { onAddAt(gap.start) }
             }
             ui.blocks.forEach { b ->
                 val lane = strips[b.key] ?: Lane(0, 1)

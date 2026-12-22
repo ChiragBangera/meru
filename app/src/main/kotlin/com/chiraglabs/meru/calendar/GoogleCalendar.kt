@@ -1,30 +1,51 @@
 package com.chiraglabs.meru.calendar
 
 import android.Manifest
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.database.Cursor
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
+import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.debounce
-import java.time.Instant
-import java.time.ZoneId
 
 /** NONE: no calendar chosen. OFF: some are, but Android's permission is off. */
 enum class Access { NONE, OFF, ON }
 
 /**
+ * Why a shown calendar may be out of date. PHONE: sync is off for the whole phone. OFF: for this calendar.
+ * COMING: Meru turned it on a moment ago. NOTHING: a while ago, and still no event of it is here.
+ */
+enum class Sleep { PHONE, OFF, COMING, NOTHING }
+
+/** A shown calendar that isn't up to date. [takesUp]: its events count as busy, so free time can't be told. */
+data class Asleep(val key: String, val name: String, val state: Sleep, val takesUp: Boolean)
+
+/** How far ahead a calendar has events, within the next year. */
+sealed interface Coverage {
+    data class Until(val last: LocalDate) : Coverage
+    data object Nothing : Coverage
+}
+
+/**
  * What a stretch of days holds. [missing] names the chosen calendars that couldn't be read;
- * [gone] says at least one of them isn't on this phone any more.
+ * [gone] says at least one of them isn't on this phone any more. [asleep] are the ones that were
+ * read but aren't being kept up to date.
  */
 data class CalendarRead(
     val access: Access,
@@ -33,9 +54,14 @@ data class CalendarRead(
     val gone: Boolean = false,
     /** These days are still being read, or are left over from the days shown before. */
     val loading: Boolean = false,
+    /** Something that takes up the person's time may be missing here. */
+    val blind: Boolean = missing.isNotEmpty(),
+    val asleep: List<Asleep> = emptyList(),
+    /** When to look again without anything having changed: a wait is over then. */
+    val again: Long? = null,
 ) {
-    /** Nothing chosen is missing, so an empty stretch really is free. */
-    val complete get() = access != Access.OFF && missing.isEmpty() && !loading
+    /** Nothing that takes up time is missing, so an empty stretch really is free. */
+    val complete get() = access != Access.OFF && !blind && !loading
 }
 
 /**
@@ -46,6 +72,7 @@ class GoogleCalendar(
     private val context: Context,
     val choices: CalendarChoices,
     private val fixedZone: ZoneId? = null,
+    internal val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val zone get() = fixedZone ?: ZoneId.systemDefault()
 
@@ -61,16 +88,105 @@ class GoogleCalendar(
         val here = readSources() ?: return CalendarRead(Access.ON, missing = chosen.map { it.name })
         val events = ArrayList<CalEvent>()
         val missing = ArrayList<String>()
+        val asleep = ArrayList<Asleep>()
+        val syncing = phoneSyncs()
         var gone = false
+        var blind = false
         for (choice in chosen) {
             val source = here.firstOrNull { it.key == choice.key }
             if (source == null) gone = true
-            val found = source?.let { events(it, choice.busyOnly, from, until) }
-            if (found == null) missing += choice.name else events += found
+            val found = source?.let { events(it, choice.busyOnly, from, until, choice.takesUp) }
+            if (found == null) { missing += choice.name; blind = blind || choice.takesUp } else {
+                events += found
+                sleep(source, syncing)?.let { asleep += Asleep(choice.key, choice.name, it, choice.takesUp) }
+            }
         }
         // Permission can go while this runs: then nothing read is shown.
         if (!allowed()) return CalendarRead(Access.OFF)
-        return CalendarRead(Access.ON, events.sortedWith(compareBy({ it.begin }, { it.title.lowercase() }, { it.key })), missing, gone)
+        return CalendarRead(Access.ON, events.sortedWith(compareBy({ it.begin }, { it.title.lowercase() }, { it.key })), missing, gone,
+            blind = blind || asleep.any { it.takesUp }, asleep = asleep,
+            again = asleep.filter { it.state == Sleep.COMING }.mapNotNull { choices.state.value.waiting[it.key]?.since }.minOrNull()?.plus(WAIT),
+        )
+    }
+
+    /** Null when it can't be told: the calendar can't be read, or isn't up to date. Never asks for a name. */
+    fun coverage(source: CalendarSource): Coverage? {
+        if (!allowed() || !phoneSyncs() || !source.syncOn || source.key in choices.state.value.waiting) return null
+        val now = clock()
+        val ahead = events(source, onlyBusy = true, now, now + YEAR) ?: return null
+        return ahead.maxOfOrNull { it.lastDate(zone) }?.let(Coverage::Until) ?: Coverage.Nothing
+    }
+
+    /** Android's own switch for the whole phone. The one for a single account isn't told to apps like Meru. */
+    fun phoneSyncs() = runCatching { ContentResolver.getMasterSyncAutomatically() }.getOrDefault(true)
+
+    /** Null while the calendar is being kept up to date, as far as the phone can tell. */
+    private fun sleep(source: CalendarSource, phoneSyncs: Boolean): Sleep? {
+        if (!phoneSyncs) return Sleep.PHONE
+        if (!source.syncOn) return Sleep.OFF
+        val waiting = choices.state.value.waiting[source.key] ?: return null
+        val here = !waiting.had && hasEvents(source)
+        if (!here && clock() - waiting.since in 0 until WAIT) return Sleep.COMING
+        // With older events there from the start, a new one can't be told from them: the wait just ends.
+        if (!here && !waiting.had) return Sleep.NOTHING
+        choices.arrived(source.key)
+        return null
+    }
+
+    /** Whether any event of this calendar is on the phone, on whichever day. */
+    internal fun hasEvents(source: CalendarSource): Boolean = runCatching {
+        context.contentResolver.query(
+            Events.CONTENT_URI, arrayOf(Events._ID), "${Events.CALENDAR_ID} = ? AND ${Events.DELETED} = ?", arrayOf(source.id.toString(), "0"), null,
+        )?.use { it.moveToFirst() }
+    }.getOrNull() == true
+
+    /**
+     * Where a reminder's event is now. One day of a repeating event that was moved is an event of its
+     * own to Android, tied to the day it replaces. One that Google gave a new number is the only
+     * event of its calendar at the start it had.
+     */
+    fun find(r: EventReminder): Found {
+        if (!allowed()) return Found.Unread
+        val choice = choices.state.value.calendars.firstOrNull { it.key == r.calendar } ?: return Found.Unread
+        val source = readSources()?.firstOrNull { it.key == r.calendar } ?: return Found.Unread
+        val busy = choice.busyOnly || source.sharedAsBusy
+        fun instances(from: Long) = events(source, busy, from, from + 1)?.filter { it.begin == from && !it.allDay }
+        fun CalEvent.found() = Found.At(id, begin, end, title.takeIf { !busy })
+        val own = rows(source, busy, ContentUris.withAppendedId(Events.CONTENT_URI, r.event)) ?: return Found.Unread
+        own.firstOrNull()?.let { row ->
+            if (row.cancelled) return Found.Gone
+            if (!row.repeats) return row.at
+            val changed = rows(source, busy, Events.CONTENT_URI, "${Events.ORIGINAL_ID} = ? AND ${Events.ORIGINAL_INSTANCE_TIME} = ?", arrayOf(r.event.toString(), r.set.toString()))
+                ?: return Found.Unread
+            changed.firstOrNull()?.let { return if (it.cancelled) Found.Gone else it.at }
+            (instances(r.set) ?: return Found.Unread).firstOrNull { it.id == r.event }?.let { return it.found() }
+        }
+        (instances(r.seen) ?: return Found.Unread).singleOrNull()?.let { return it.found() }
+        // Android drops a calendar's events when its sync is turned off, and gets them again later.
+        return if (!source.syncOn || source.key in choices.state.value.waiting) Found.Unread else Found.Gone
+    }
+
+    private class EventRow(val at: Found.At, val repeats: Boolean, val cancelled: Boolean)
+
+    /** Event rows of [source] that aren't deleted. Null when the phone couldn't say. */
+    private fun rows(source: CalendarSource, busy: Boolean, uri: Uri, where: String? = null, args: Array<String>? = null): List<EventRow>? {
+        val columns = listOf(Events._ID, Events.CALENDAR_ID, Events.DTSTART, Events.DTEND, Events.ALL_DAY, Events.RRULE, Events.RDATE, Events.STATUS, Events.DELETED) +
+            if (busy) emptyList() else listOf(Events.TITLE)
+        return runCatching {
+            context.contentResolver.query(uri, columns.toTypedArray(), where, args, null)?.use { c ->
+                c.rows {
+                    val allDay = c.getInt(4) == 1
+                    // An all-day event is a date: its midnight here, not in UTC.
+                    fun local(at: Long) = if (allDay) Instant.ofEpochMilli(at).atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli() else at
+                    val begin = local(c.getLong(2))
+                    EventRow(
+                        Found.At(c.getLong(0), begin, if (c.isNull(3)) begin else local(c.getLong(3)), if (busy) null else c.getString(9).orEmpty().ifBlank { "(No title)" }),
+                        repeats = !c.getString(5).isNullOrBlank() || !c.getString(6).isNullOrBlank(),
+                        cancelled = !c.isNull(7) && c.getInt(7) == Events.STATUS_CANCELED,
+                    ).takeIf { c.getLong(1) == source.id && c.getInt(8) == 0 }
+                }
+            }
+        }.getOrNull()
     }
 
     /** False once the event is deleted or moved. A read that fails proves neither, so it counts as there. */
@@ -112,13 +228,13 @@ class GoogleCalendar(
     }
 
     /** Null when the phone couldn't say. */
-    private fun events(source: CalendarSource, onlyBusy: Boolean, from: Long, until: Long): List<CalEvent>? {
+    private fun events(source: CalendarSource, onlyBusy: Boolean, from: Long, until: Long, takesUp: Boolean = true): List<CalEvent>? {
         // All-day events sit at midnight UTC, up to a day away from the phone's own midnight.
         val uri = Instances.CONTENT_URI.buildUpon().also { ContentUris.appendId(it, from - DAY); ContentUris.appendId(it, until + DAY) }.build()
         val busyOnly = onlyBusy || source.sharedAsBusy
         val columns = listOf(
             Instances.EVENT_ID, Instances.BEGIN, Instances.END, Instances.ALL_DAY, Instances.STATUS, Instances.SELF_ATTENDEE_STATUS,
-            Instances.AVAILABILITY, Instances.RRULE,
+            Instances.AVAILABILITY, Instances.RRULE, Instances.RDATE,
             // "Only Busy" doesn't read the title and hide it: it never asks.
         ) + if (busyOnly) emptyList() else listOf(Instances.TITLE, Instances.EVENT_LOCATION)
         val first = Instant.ofEpochMilli(from).atZone(zone).toLocalDate()
@@ -128,9 +244,11 @@ class GoogleCalendar(
                 c.rows {
                     val event = CalEvent(
                         id = c.getLong(0), begin = c.getLong(1), end = c.getLong(2), allDay = c.getInt(3) == 1,
-                        title = if (busyOnly) "Busy" else c.getString(8).orEmpty().ifBlank { "(No title)" },
-                        place = if (busyOnly) "" else c.getString(9).orEmpty(), rule = c.getString(7),
-                        free = c.getInt(6) == Instances.AVAILABILITY_FREE, source = source, busyOnly = busyOnly,
+                        title = if (busyOnly) "Busy" else c.getString(9).orEmpty().ifBlank { "(No title)" },
+                        place = if (busyOnly) "" else c.getString(10).orEmpty(),
+                        // Some repeat on dates listed one by one, without a rule.
+                        rule = c.getString(7)?.ifBlank { null } ?: "RDATE".takeIf { !c.getString(8).isNullOrBlank() },
+                        free = !takesUp || c.getInt(6) == Instances.AVAILABILITY_FREE, source = source, busyOnly = busyOnly,
                     )
                     val cancelled = !c.isNull(4) && c.getInt(4) == Instances.STATUS_CANCELED
                     val declined = c.getInt(5) == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED
@@ -147,5 +265,8 @@ class GoogleCalendar(
     private companion object {
         const val GOOGLE = "com.google"
         const val DAY = 86_400_000L
+        const val YEAR = 365 * DAY
+        /** How long to wait for a calendar's first event before saying that nothing came. */
+        const val WAIT = 120_000L
     }
 }

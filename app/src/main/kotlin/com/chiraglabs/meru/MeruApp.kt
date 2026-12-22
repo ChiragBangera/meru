@@ -41,6 +41,14 @@ class MeruApp : Application(), Configuration.Provider {
         com.chiraglabs.meru.calendar.GoogleCalendar(this, com.chiraglabs.meru.calendar.CalendarChoices(noBackupFilesDir.resolve("google_calendars.json")))
     }
     val calendarEditor: com.chiraglabs.meru.calendar.CalendarEditor by lazy { com.chiraglabs.meru.calendar.CalendarEditor(this, googleCalendar) }
+    val eventReminders: com.chiraglabs.meru.calendar.EventReminders by lazy {
+        com.chiraglabs.meru.calendar.EventReminders(noBackupFilesDir.resolve("event_reminders.json"))
+    }
+    val eventRinger: com.chiraglabs.meru.notifications.EventRinger by lazy {
+        com.chiraglabs.meru.notifications.EventRinger(this, googleCalendar, eventReminders) { r, calendar, news ->
+            com.chiraglabs.meru.notifications.HabitNotifier.event(this, r.event, calendar, news)
+        }
+    }
     val appUpdateHelper: com.chiraglabs.meru.update.InAppUpdateHelper by lazy {
         com.chiraglabs.meru.update.InAppUpdateHelper(this)
     }
@@ -133,6 +141,18 @@ class MeruApp : Application(), Configuration.Provider {
                 .flatMapLatest { if (it.calendars.isEmpty()) flowOf(Unit) else googleCalendar.changes.onStart { emit(Unit) } }
                 .drop(1)
                 .collect { com.chiraglabs.meru.widget.CalendarWidget.refresh(this@MeruApp) }
+        }
+
+        // Reminders for events Meru can only see: one set or taken away, a calendar hidden, or a change in
+        // one looks at them all again, now and when Meru isn't running.
+        scope.launch {
+            merge(
+                eventReminders.state.map { },
+                googleCalendar.choices.state.map { it.calendars }.distinctUntilChanged().flatMapLatest { if (it.isEmpty()) flowOf(Unit) else googleCalendar.changes.onStart { emit(Unit) } },
+            ).debounce(300).collect {
+                runCatching { eventRinger.check() }
+                com.chiraglabs.meru.widget.CalendarWatch.keep(this@MeruApp)
+            }
         }
 
         // Task and Tasks widgets: any change to a task redraws them. A second's wait

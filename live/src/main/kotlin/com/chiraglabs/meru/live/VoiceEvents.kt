@@ -154,14 +154,32 @@ class VoiceEvents(
                 JSONObject().put("event", ref(t)).put("title", e.title.take(120)).put("when", plainWhen(e)).put("calendar", modelName(e.calendar)).apply {
                     if (e.place.isNotBlank() && !e.busyOnly) put("place", e.place.take(120))
                     e.repeats?.let { put("repeats", it.lowercase()) }
-                    if (e.repeats != null || e.busyOnly || book.look(e)?.hold.let { it != null && it != BookHold.NONE }) put("can_change", false)
+                    if (e.free) put("takes_up_time", false)
+                    val here = book.look(e)
+                    if (e.repeats != null || e.busyOnly || here != null && here.hold != BookHold.NONE) put("can_change", false)
+                    if (here != null && here.hold == BookHold.SEE_ONLY && here.lead < 0 && !here.allDay && here.begin > now()) put("can_remind", true)
                 }
             }))
             .put("searched", "$from to $last").apply {
                 if (hits.size > shown.size) put("more", hits.size - shown.size)
-                if (read.unread.isNotEmpty()) put("couldnt_read", JSONArray(read.unread)).put("careful", "Say which calendar couldn't be read. Never say a time is empty.")
+                val old = read.asleep + read.stale
+                if (read.unread.isNotEmpty()) put("couldnt_read", JSONArray(read.unread))
+                if (old.isNotEmpty()) put("not_syncing", JSONArray(old))
+                val blind = read.unread.isNotEmpty() || read.asleep.isNotEmpty()
+                if (blind || old.isNotEmpty()) put("careful", listOfNotNull(
+                    "Say which calendar couldn't be read.".takeIf { read.unread.isNotEmpty() }, "Say which one isn't syncing on this phone, so it may be out of date.".takeIf { old.isNotEmpty() },
+                    "Never say a time is empty.".takeIf { blind },
+                ).joinToString(" "))
+                // Asked about a day, one that leaves their time free changes nothing. Something not found may be in any of them.
+                val doubt = if (query.isEmpty()) read.asleep else if (hits.isEmpty()) old else emptyList()
+                if (doubt.isNotEmpty()) put(EventCard.KEY, asleep(doubt).json())
             }
     }
+
+    private fun asleep(calendars: List<String>) = EventCard(
+        Kind.ANSWER, "MERU", "I can’t say for sure. ${names(calendars)} ${if (calendars.size == 1) "isn’t" else "aren’t"} syncing on this phone.",
+        listOf(Line("Turn on sync in Calendars to show.")), buttons = listOf(Button("Choose calendars", Act.CHOOSE_CALENDARS, main = true)),
+    )
 
     private fun plainWhen(e: BookEvent): String {
         val day = e.firstDay(zone).format(DateTimeFormatter.ofPattern("EEE yyyy-MM-dd", Locale.ENGLISH))
@@ -431,7 +449,9 @@ class VoiceEvents(
     // ---------------------------------------------------------------- changing
 
     /** What it should become: only what was asked for is here. */
-    private class To(val title: String?, val place: String?, val day: LocalDate?, val start: LocalTime?, val end: LocalTime?, val minutes: Int?, val lead: Int?)
+    private class To(val title: String?, val place: String?, val day: LocalDate?, val start: LocalTime?, val end: LocalTime?, val minutes: Int?, val lead: Int?) {
+        val onlyReminder get() = lead != null && listOfNotNull(title, place, day, start, end, minutes).isEmpty()
+    }
 
     suspend fun change(a: JSONObject, heard: List<String>): Outcome {
         answered(heard)?.let { return it }
@@ -526,12 +546,13 @@ class VoiceEvents(
         val event = thing.event!!
         val name = event.title
         fun deleted() = Outcome(fail("$name was deleted, so nothing was changed", card(Kind.FAIL, "NOT CHANGED", "$name was deleted, so there’s nothing to ${if (to.start != null || to.day != null) "move" else "change"}")))
-        if (event.repeats != null && !delete) return held(event, BookHold.REPEATS, 0)
         val here = book.look(event) ?: return deleted()
         if (delete) return Outcome(fail("Meru doesn't delete events. They can in Google Calendar; there's a button for it.",
             EventCard(Kind.FAIL, "NOT CHANGED", "Meru doesn’t delete events. You can in Google Calendar", buttons = listOf(Button("Open $name", Act.OPEN_EVENT, open(thing), main = true)))))
         if (here.hold == BookHold.UNREAD) return Outcome(noAnswer(name))
+        if (here.hold == BookHold.SEE_ONLY && to.onlyReminder) return remind(event.copy(title = here.title, begin = here.begin, end = here.end), here, to.lead!!)
         if (here.hold != BookHold.NONE) return held(event, here.hold, here.guests)
+        if (event.repeats != null) return held(event, BookHold.REPEATS, 0)
         if (confirmed == null && (here.title != event.title || here.place != event.place || here.begin != event.begin || here.end != event.end)) return still(thing, here, to)
 
         val edit = edit(here, to) ?: return Outcome(problem!!)
@@ -550,6 +571,51 @@ class VoiceEvents(
                 else -> Outcome(noAnswer(name))
             }
             is Booked.Unsure -> Outcome(noAnswer(name))
+        }
+    }
+
+    /** For an event they can see but not change: Meru rings, and the calendar stays as it is. */
+    private fun remind(event: BookEvent, here: BookNow, asked: Int): Outcome {
+        val name = event.title
+        fun nothing(say: String) = Outcome(JSONObject().put("ok", true).put("changed", false).put("say", "$say. Nothing changed."))
+        fun no(line: String, more: String? = null) = Outcome(fail("no reminder was set: $line", EventCard(Kind.FAIL, "NOT CHANGED", line, listOfNotNull(more?.let { Line(it) }))))
+        fun before(lead: Int) = if (lead == 0) "when it starts" else "${lengthWords(lead)} before"
+        fun rings(lead: Int) = "${before(lead)}, at ${words.clock(event.begin - lead * 60_000L)}"
+        if (event.allDay) return Outcome(JSONObject().put("error", "$name is an all-day event, so there's no time to ring before. Offer a task with a time that day (add_task)."))
+        if (asked < 0 && here.ours < 0) return if (here.lead >= 0) held(event, BookHold.SEE_ONLY, 0) else nothing("$name has no reminder")
+        if (asked >= 0 && event.begin <= now()) return no("$name has already started, so nothing would ring")
+        if (asked >= 0 && here.ours < 0 && here.lead >= 0) return nothing("Google already reminds you ${rings(here.lead)}")
+        val lead = ringable(asked, event.begin, now())
+        if (lead == here.ours) return nothing("Meru already reminds you ${rings(lead)}")
+        val saved = when (val r = book.remind(event, lead)) {
+            is Booked.Done -> r
+            Booked.Gone -> return Outcome(fail("$name was deleted, so no reminder was set", card(Kind.FAIL, "NOT CHANGED", "$name was deleted, so there’s nothing to ring for")))
+            is Booked.Refused -> return when (r.why) {
+                BookWhy.QUIET -> no("Notifications are off for Meru, so nothing would ring", "Turn them on in Meru’s Settings, under Notifications.")
+                BookWhy.ACCESS -> Outcome(fail("Android has calendar access turned off for Meru, so no reminder was set", noAccess()))
+                else -> no("Meru couldn’t set a reminder for $name")
+            }
+            else -> return no("Meru couldn’t set a reminder for $name")
+        }
+        val thing = Thing.of(event)
+        focus = thing
+        val day = local(event.begin).toLocalDate()
+        // This week a weekday says which day it is.
+        val near = if (day > today.plusDays(1) && day < today.plusDays(7)) day.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())) else low(words.day(day))
+        val line = "$name, $near ${words.clock(event.begin)}"
+        val set = lead >= 0
+        val card = EventCard(
+            Kind.DONE, if (set) "REMINDER SET" else "REMINDER OFF", line,
+            listOfNotNull(Line("${cardName(event.calendar)} · ${if (set) rings(lead) else "no reminder"}", event.calendar.color), Line("Meru rings. Your calendar isn’t changed.").takeIf { set }),
+            undo = true, notice = if (set) "Reminder set" else "Reminder off",
+        )
+        val say = if (set) "Meru will remind them of $line, ${rings(lead)}. Their calendar isn't changed." else "No reminder for $line now."
+        return Outcome(JSONObject().put("ok", true).put("event", ref(thing)).put("say", say).put(EventCard.KEY, card.json())) {
+            taps = emptyMap(); question = null
+            if (saved.undo() != Back.DONE) silent()
+            else ("Undone. " + if (here.ours < 0) "No reminder for $name" else "$name is back to ${before(here.ours)}").let {
+                JSONObject().put("ok", true).put("say", "$it.").put(EventCard.KEY, card(Kind.DONE, "DONE", it).json())
+            }
         }
     }
 
@@ -646,7 +712,7 @@ class VoiceEvents(
             BookHold.REPEATS -> "${event.title} repeats, so change it in Google Calendar" to "There you can pick just this day or all of them."
             BookHold.GUESTS -> (when (guests) { 0 -> "${event.title} is shared with others or a room"; 1 -> "1 other person is invited to ${event.title}"; else -> "$guests people are invited to ${event.title}" }) to "Google Calendar lets you choose whether to tell them."
             BookHold.OTHERS -> "Someone else made ${event.title}" to "Change your own copy in Google Calendar."
-            BookHold.SEE_ONLY -> "You can see ${cardName(event.calendar)} but not change it" to ""
+            BookHold.SEE_ONLY -> "You can see ${cardName(event.calendar)} but not change it" to if (event.calendar.followed) "Its times come from the link it follows." else ""
             BookHold.BUSY -> "Meru shows only “Busy” for this calendar" to "Open it in Google Calendar to see or change it."
             BookHold.LONG -> "${event.title} lasts a day or more, so change it in Google Calendar" to ""
             else -> "Meru couldn’t read ${event.title} just now" to "It’s still in Google Calendar."
@@ -657,10 +723,10 @@ class VoiceEvents(
 
     // ---------------------------------------------------------------- words
 
-    /** "Busy, 16:00–17:00": the first thing on at that time. Null too when a calendar there couldn't be read: then nobody knows. */
+    /** "Busy, 16:00–17:00": the first thing on at that time. Null too when a calendar there couldn't be read or is out of date: then nobody knows. */
     private suspend fun overlap(begin: Long, end: Long, mine: String?): String? {
         val read = book.read(begin, end)
-        if (read.lost || read.unread.isNotEmpty()) return null
+        if (read.lost || read.unread.isNotEmpty() || read.asleep.isNotEmpty()) return null
         val events = read.events.filter { !it.allDay && !it.free && it.end - it.begin < DAY && it.begin < end && it.end > begin }.map { Thing.of(it) }
         val jobs = tasks.timed(begin - DAY, end).map { Thing.of(it) }.filter { it.begin < end && maxOf(it.end, it.begin + 1) > begin }
         val others = (events + jobs).filter { it.key != mine }.sortedBy { it.begin }

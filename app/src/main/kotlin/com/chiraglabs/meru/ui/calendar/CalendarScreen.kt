@@ -439,10 +439,9 @@ fun CalendarScreen(
                             CalView.WEEK -> "This week"
                             CalView.MONTH -> "This month"
                         },
+                        editor = editor, choices = google.choices,
                         freeTime = view == CalView.DAY,
                         onConnect = connect,
-                        onNotNow = google.choices::closeOffer,
-                        onStop = { google.choices.save(emptyList()) },
                         onRetry = { retry++ },
                     )
                 }

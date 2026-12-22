@@ -27,7 +27,7 @@ enum class NotifKind(
     PACING("nudge_pacing", "Pacing nudges", "Count and time habits spread across the day · quiet", NotificationManager.IMPORTANCE_DEFAULT),
     STEP("nudge_step", "Step alerts", "Steps that carry their own time", NotificationManager.IMPORTANCE_DEFAULT),
     MORNING("checkin_morning", "Morning check-in", "8:00 · one question about last night’s unanswered habits", NotificationManager.IMPORTANCE_DEFAULT),
-    TASK_DUE("task_due", "Task deadlines", "Exactly when due · all-day tasks at 9:00", NotificationManager.IMPORTANCE_HIGH),
+    TASK_DUE("task_due", "Tasks and events", "Tasks when due, all-day ones at 9:00 · events you asked about", NotificationManager.IMPORTANCE_HIGH),
     OVERDUE("task_overdue", "Overdue digest", "Once at 7:00 when anything is late", NotificationManager.IMPORTANCE_DEFAULT),
     TIMER("focus_timer", "Focus timer", "The live card while a session runs · silent", NotificationManager.IMPORTANCE_LOW),
     TIMES_UP("focus_completion", "Time’s up", "Chime and a short buzz · set under Timer sound", NotificationManager.IMPORTANCE_HIGH),
@@ -102,9 +102,10 @@ object NotifChannels {
      */
     fun ensure(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        val existing = runCatching { manager.notificationChannels.map { it.id }.toSet() }.getOrDefault(emptySet())
+        val existing = runCatching { manager.notificationChannels.associate { it.id to it.name?.toString() } }.getOrDefault(emptyMap())
         for (id in legacy) if (id in existing) runCatching { manager.deleteNotificationChannel(id) }
-        val missing = NotifKind.entries.filter { it.channel !in existing }
+        // Creating one that's there under an older name only renames it.
+        val missing = NotifKind.entries.filter { existing[it.channel] != it.title }
         if (missing.isEmpty()) return
         val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val audio = AudioAttributes.Builder()

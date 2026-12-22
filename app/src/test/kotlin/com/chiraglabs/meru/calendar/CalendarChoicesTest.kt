@@ -51,4 +51,32 @@ class CalendarChoicesTest {
         CalendarChoices(file).apply { save(listOf(work)) }
         assertEquals("not another one instead", null, CalendarChoices(file).state.value.target)
     }
+
+    @Test fun aCalendarThatFollowsALinkLeavesTheTimeFreeUntilYouSayOtherwise() {
+        val football = Choice("sam@example.com\nabc@import.calendar.google.com", "Football", false)
+        val work = Choice("sam@example.com\nwork@example.com", "Work", false)
+        assertFalse(football.takesUp)
+        assertTrue(work.takesUp)
+        assertTrue(football.copy(takesTime = true).takesUp)
+        assertFalse(work.copy(takesTime = false).takesUp)
+    }
+
+    @Test fun whetherItTakesUpTimeIsKept() {
+        val choices = listOf(Choice("a", "Work", false, takesTime = false), Choice("b", "Family", false, takesTime = true), Choice("c", "Personal", false))
+        CalendarChoices(file).save(choices)
+        assertEquals(choices, CalendarChoices(file).state.value.calendars)
+    }
+
+    @Test fun aFileFromBeforeSaysItWasNeverSet() {
+        file.writeText("""{"offerClosed":true,"calendars":[{"key":"a","name":"Work","busyOnly":false}]}""")
+        assertEquals(null, CalendarChoices(file).state.value.calendars.single().takesTime)
+    }
+
+    @Test fun aCalendarNoLongerShownIsntWaitedFor() {
+        val choices = CalendarChoices(file)
+        choices.save(listOf(Choice("a", "Work", false), Choice("b", "Family", false)))
+        choices.await("a", had = false, now = 5); choices.await("b", had = true, now = 6)
+        choices.save(listOf(Choice("b", "Family", true)))
+        assertEquals(mapOf("b" to Waiting(6, true)), CalendarChoices(file).state.value.waiting)
+    }
 }

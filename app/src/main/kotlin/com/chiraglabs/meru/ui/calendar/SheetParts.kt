@@ -114,7 +114,7 @@ internal fun PartRow(
             }
             if (!below) { Spacer(Modifier.width(12.dp)); trailing?.invoke() }
         }
-        if (below) { Spacer(Modifier.height(10.dp)); trailing() }
+        if (below) { Spacer(Modifier.height(10.dp)); Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { trailing() } }
     }
 }
 
@@ -131,7 +131,7 @@ internal fun ValueButton(value: String, label: String, icon: ImageVector? = null
     Row(
         Modifier.heightIn(min = 44.dp).clip(shape).background(scheme.background).border(1.dp, scheme.outline, shape)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 13.dp).semantics(mergeDescendants = true) { contentDescription = label },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
     ) {
         if (icon != null) Icon(icon, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
         Text(value, style = MeruMono.kicker.copy(fontSize = 12.5.sp, letterSpacing = 0.sp), color = scheme.onSurface, maxLines = 1)

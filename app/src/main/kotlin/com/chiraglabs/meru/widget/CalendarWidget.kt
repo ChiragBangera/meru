@@ -7,11 +7,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.provider.CalendarContract
 import android.text.format.DateFormat
 import android.util.TypedValue
 import android.widget.RemoteViews
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -54,7 +52,6 @@ object CalendarWidget {
     internal const val ACTION_OPEN_DAY = "com.chiraglabs.meru.widget.CALENDAR_DAY"
     internal const val EXTRA_DAY = "day"
     internal const val EXTRA_ITEM = "item"
-    private const val WATCH = "calendar-widget-watch"
     private const val TICK = "calendar-widget-tick"
 
     private const val ITEM_LABEL = 1
@@ -131,7 +128,7 @@ object CalendarWidget {
                 val manager = AppWidgetManager.getInstance(app)
                 ids.forEach { id -> runCatching { manager.updateAppWidget(id, views(app, card)) } }
                 tickAt(app, next)
-                watch(app)
+                CalendarWatch.keep(app)
             }
         }
     }
@@ -160,20 +157,7 @@ object CalendarWidget {
 
     internal fun stopTicks(app: Context) {
         runCatching { WorkManager.getInstance(app).cancelUniqueWork(TICK) }
-        runCatching { WorkManager.getInstance(app).cancelUniqueWork(WATCH) }
-    }
-
-    /** Asks Android to wake Meru when the phone's calendar changes, so an event moved in Google moves here too. */
-    internal fun watch(app: Context, again: Boolean = false) {
-        val google = (app as MeruApp).googleCalendar
-        val manager = WorkManager.getInstance(app)
-        if (google.choices.state.value.calendars.isEmpty() || !google.allowed()) { manager.cancelUniqueWork(WATCH); return }
-        val work = OneTimeWorkRequestBuilder<CalendarChangedWorker>().setConstraints(
-            Constraints.Builder().addContentUriTrigger(CalendarContract.CONTENT_URI, true)
-                // A sync makes many changes at once.
-                .setTriggerContentUpdateDelay(2, TimeUnit.SECONDS).setTriggerContentMaxDelay(20, TimeUnit.SECONDS).build(),
-        ).build()
-        manager.enqueueUniqueWork(WATCH, if (again) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP, work)
+        CalendarWatch.keep(app)
     }
 
     // ---- Drawing ----
@@ -275,11 +259,12 @@ object CalendarWidget {
     const val ACCESS = "access"
 }
 
-/** The phone's calendar changed: the widget follows, and waits for the next change. */
+/** The phone's calendar changed: the widget and the reminders for events follow, and wait for the next change. */
 class CalendarChangedWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         CalendarWidget.refresh(applicationContext)
-        if (CalendarWidget.ids(applicationContext).isNotEmpty()) CalendarWidget.watch(applicationContext, again = true)
+        (applicationContext as MeruApp).eventRinger.check()
+        CalendarWatch.keep(applicationContext, again = true)
         return Result.success()
     }
 }

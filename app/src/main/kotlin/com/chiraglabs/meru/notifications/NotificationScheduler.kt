@@ -74,6 +74,7 @@ class NotificationScheduler(private val context: Context) {
         const val DIGEST_REQUEST_CODE = 4_002
         const val EVENING_REQUEST_CODE = 4_003
         const val LOOK_BACK_REQUEST_CODE = 4_004
+        const val EVENT_REQUEST_CODE = 4_005
 
         // Timer countdown (service PendingIntent).
         private const val BAND_TIMER_ALARM = 500_000_000
@@ -85,6 +86,7 @@ class NotificationScheduler(private val context: Context) {
         private const val BAND_NOTIF_HABIT_PACING = 1_500_000_000
         private const val BAND_NOTIF_TASK = 1_600_000_000
         private const val BAND_SNOOZE = 1_700_000_000
+        private const val BAND_NOTIF_EVENT = 1_800_000_000
 
         /** How many sub-task/pacing slots the scheduler arms and cancels. */
         const val STEP_SLOTS = ID_SLOTS
@@ -128,6 +130,9 @@ class NotificationScheduler(private val context: Context) {
 
         fun taskNotificationId(taskId: Long): Int = BAND_NOTIF_TASK + slot(taskId)
 
+        /** By the number Android gives a calendar event. */
+        fun eventNotificationId(eventId: Long): Int = BAND_NOTIF_EVENT + slot(eventId)
+
         /** One snooze per habit at a time ("In 15 min" works once). */
         fun snoozeRequestCode(habitId: Long): Int = BAND_SNOOZE + slot(habitId)
 
@@ -156,6 +161,11 @@ class NotificationScheduler(private val context: Context) {
                 mutex.withLock { scheduleToday() }
             } catch (_: Exception) {
                 // Local scheduling must never crash the app.
+            }
+            try {
+                // Events that only Meru rings for: after a restart and at midnight too.
+                (context.applicationContext as? com.chiraglabs.meru.MeruApp)?.eventRinger?.check()
+            } catch (_: Exception) {
             } finally {
                 onFinished?.invoke()
             }

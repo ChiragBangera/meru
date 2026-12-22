@@ -35,6 +35,7 @@ class NotificationSchedulerCodeTest {
         for (id in ids) {
             assertTrue(seen.add(NotificationScheduler.habitNotificationId(id)))
             assertTrue(seen.add(NotificationScheduler.taskNotificationId(id)))
+            assertTrue(seen.add(NotificationScheduler.eventNotificationId(id)))
 
             for (index in 0 until NotificationScheduler.STEP_SLOTS) {
                 assertTrue(seen.add(NotificationScheduler.habitNotificationId(id, index, null)))

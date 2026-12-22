@@ -218,4 +218,131 @@ class GoogleCalendarTest {
         google.stillThere(read("2026-12-22").events.single())
         assertEquals(0, phone.writes)
     }
+
+    private fun chooseRaces(takesTime: Boolean? = null, busyOnly: Boolean = false) =
+        choices.save(google.sources().map { Choice(it.key, it.name, busyOnly, takesTime.takeIf { _ -> it.followed }) })
+
+    @Test fun aCalendarThatFollowsALinkIsKnownByItsAddress() {
+        phone.calendar(1, "Football", owner = "abc@import.calendar.google.com", access = CalendarContract.Calendars.CAL_ACCESS_READ)
+        phone.calendar(2, "Holidays", owner = "en.usa#holiday@group.v.calendar.google.com", access = CalendarContract.Calendars.CAL_ACCESS_READ)
+        phone.calendar(3, "Odd", owner = "import.calendar.google.com@example.com")
+        assertEquals(listOf(true, false, false), google.sources().map { it.followed })
+    }
+
+    @Test fun aRaceLeavesTheTimeFreeUnlessYouSayItTakesIt() {
+        phone.calendar(1, "Football", owner = "abc@import.calendar.google.com"); phone.calendar(2, "Work")
+        phone.event(10, 1, "City v Spurs", millis("2026-12-22T20:00", zone), millis("2026-12-22T22:00", zone))
+        phone.event(11, 2, "Call", millis("2026-12-22T21:00", zone), millis("2026-12-22T22:00", zone))
+        chooseRaces()
+        assertEquals(listOf(true, false), read("2026-12-22").events.map { it.free })
+        chooseRaces(takesTime = true)
+        assertEquals(listOf(false, false), read("2026-12-22").events.map { it.free })
+    }
+
+    @Test fun anyCalendarCanLeaveTheTimeFree() {
+        phone.calendar(1, "Work")
+        choices.save(google.sources().map { Choice(it.key, it.name, false, takesTime = false) })
+        phone.event(10, 1, "Call", millis("2026-12-22T21:00", zone), millis("2026-12-22T22:00", zone))
+        assertTrue(read("2026-12-22").events.single().free)
+    }
+
+    @Test fun onlyAnUnreadCalendarThatTakesTimeMakesFreeTimeAGuess() {
+        phone.calendar(1, "Football", owner = "abc@import.calendar.google.com"); phone.calendar(2, "Work")
+        chooseRaces()
+        phone.failing += 1
+        assertEquals(listOf("Football"), read("2026-12-22").missing)
+        assertTrue(read("2026-12-22").complete)
+        phone.failing += 2
+        assertFalse(read("2026-12-22").complete)
+    }
+
+    // Whether what's on the phone is up to date
+
+    private var clock = 1_000_000L
+    private fun waiting(name: String, had: Boolean = false) {
+        google = GoogleCalendar(app, choices, zone) { clock }
+        choices.await(google.sources().first { it.name == name }.key, had, clock)
+    }
+    private fun asleep() = read("2026-12-22").asleep.map { it.name to it.state }
+
+    @Test fun aCalendarThatIsntSyncingIsNeverTakenForReadInFull() {
+        phone.calendar(1, "Family", sync = false); phone.calendar(2, "Work"); choose("Family", "Work")
+        phone.event(10, 1, "Left over", millis("2026-12-22T09:00", zone), millis("2026-12-22T10:00", zone))
+        val read = read("2026-12-22")
+        assertEquals(listOf("Family" to Sleep.OFF), asleep())
+        assertEquals("what's still there shows", listOf("Left over"), read.events.map { it.title })
+        assertTrue(read.missing.isEmpty())
+        assertFalse(read.complete)
+    }
+
+    @Test fun oneThatLeavesTheTimeFreeDoesntHideFreeTime() {
+        phone.calendar(1, "Football", owner = "abc@import.calendar.google.com", sync = false); choose("Football")
+        assertEquals(listOf("Football" to Sleep.OFF), asleep())
+        assertTrue(read("2026-12-22").complete)
+    }
+
+    @Test fun thePhonesOwnSwitchHoldsForEveryCalendar() {
+        phone.calendar(1, "Family", sync = false); phone.calendar(2, "Work"); choose("Family", "Work")
+        android.content.ContentResolver.setMasterSyncAutomatically(false)
+        try { assertEquals(listOf("Family" to Sleep.PHONE, "Work" to Sleep.PHONE), asleep()) } finally { android.content.ContentResolver.setMasterSyncAutomatically(true) }
+        assertEquals(listOf("Family" to Sleep.OFF), asleep())
+    }
+
+    @Test fun afterTurningItOnMeruWaitsForTheFirstEvent() {
+        phone.calendar(1, "Family"); choose("Family"); waiting("Family")
+        assertEquals(listOf("Family" to Sleep.COMING), asleep())
+        assertFalse(read("2026-12-22").complete)
+        assertEquals("looks again when it's been long enough", clock + 120_000, read("2026-12-22").again)
+        // A restart in between forgets nothing.
+        choices = CalendarChoices(folder.root.resolve("calendars.json")); google = GoogleCalendar(app, choices, zone) { clock }
+        clock += 119_000
+        assertEquals(listOf("Family" to Sleep.COMING), asleep())
+        clock += 1_000
+        assertEquals(listOf("Family" to Sleep.NOTHING), asleep())
+        assertEquals(null, read("2026-12-22").again)
+        // On any day, not only the one that's shown.
+        phone.event(10, 1, "Dinner", millis("2027-03-01T09:00", zone), millis("2027-03-01T10:00", zone))
+        assertTrue(asleep().isEmpty())
+        assertTrue(choices.state.value.waiting.isEmpty())
+        assertTrue(read("2026-12-22").complete)
+    }
+
+    @Test fun eventsFromBeforeSayNothingAboutTheNewOnes() {
+        phone.calendar(1, "Family"); choose("Family")
+        phone.event(10, 1, "Old", millis("2026-11-01T09:00", zone), millis("2026-11-01T10:00", zone))
+        waiting("Family", had = true)
+        assertEquals(listOf("Family" to Sleep.COMING), asleep())
+        clock += 120_000
+        assertTrue("then there's nothing more to go by", asleep().isEmpty())
+    }
+
+    @Test fun closingTheNoticeEndsTheWait() {
+        phone.calendar(1, "Family"); choose("Family"); waiting("Family")
+        clock += 500_000
+        choices.arrived(google.sources().single().key)
+        assertTrue(asleep().isEmpty())
+    }
+
+    @Test fun howFarACalendarGoesIsItsLastEventInTheNextYear() {
+        clock = millis("2026-12-22T09:00", zone); google = GoogleCalendar(app, choices, zone) { clock }
+        phone.calendar(1, "Football")
+        val football = google.sources().single()
+        assertEquals(Coverage.Nothing, google.coverage(football))
+        phone.event(9, 1, "Last season", millis("2026-05-20T15:00", zone), millis("2026-05-20T17:00", zone))
+        assertEquals(Coverage.Nothing, google.coverage(football))
+        phone.event(10, 1, "City v Spurs", millis("2026-12-26T20:00", zone), millis("2026-12-26T22:00", zone))
+        phone.event(11, 1, "Final", millis("2027-05-24T15:00", zone), millis("2027-05-24T17:00", zone))
+        phone.asked.clear()
+        assertEquals(Coverage.Until(LocalDate.parse("2027-05-24")), google.coverage(football))
+        assertFalse("no names are read for it", phone.asked.any { CalendarContract.Instances.TITLE in it.second })
+        phone.failing += 1
+        assertEquals(null, google.coverage(football))
+    }
+
+    @Test fun aCalendarThatIsntUpToDateSaysNothingAboutHowFarItGoes() {
+        phone.calendar(1, "Football", sync = false); choose("Football")
+        assertEquals(null, google.coverage(google.sources().single()))
+        phone.calendars.clear(); phone.calendar(1, "Football"); waiting("Football")
+        assertEquals(null, google.coverage(google.sources().single()))
+    }
 }

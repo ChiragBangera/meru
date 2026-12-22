@@ -190,7 +190,7 @@ private fun Caption(text: String) {
 private fun EventPanel(card: EventCard, call: LiveCall) {
     val context = LocalContext.current
     val meru = remember { RealMeru.installed(context) }
-    val tint = when (card.kind) { EventCard.Kind.DONE -> Color(0xff86dabb); EventCard.Kind.ASK -> Gold; EventCard.Kind.FAIL -> Color(0xffffab9d) }
+    val tint = when (card.kind) { EventCard.Kind.DONE -> Color(0xff86dabb); EventCard.Kind.ASK, EventCard.Kind.ANSWER -> Gold; EventCard.Kind.FAIL -> Color(0xffffab9d) }
     Column(Modifier.fillMaxWidth().background(Raised, RoundedCornerShape(19.dp)).padding(14.dp)) {
         Text(card.kicker, color = tint, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = .6.sp)
         Text(card.line, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold)

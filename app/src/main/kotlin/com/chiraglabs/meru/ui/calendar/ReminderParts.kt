@@ -1,5 +1,11 @@
 package com.chiraglabs.meru.ui.calendar
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -11,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -18,15 +25,22 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.chiraglabs.meru.MeruApp
 import com.chiraglabs.meru.data.Lead
 import com.chiraglabs.meru.data.clockWords
 import com.chiraglabs.meru.data.leadLine
+import com.chiraglabs.meru.notifications.NotifChannels
+import com.chiraglabs.meru.notifications.NotifKind
+import com.chiraglabs.meru.notifications.NotifPrefs
 import com.chiraglabs.meru.ui.components.MeruSheet
 import com.chiraglabs.meru.ui.components.MeruSwitch
 import com.chiraglabs.meru.ui.components.PrimaryButton
 import java.time.ZoneId
+import kotlinx.coroutines.launch
 
 /** The usual reminder for new things with a time; null until the person has answered. */
 @Composable
@@ -45,8 +59,35 @@ internal fun RemindRow(asked: Int, start: Long, is24: Boolean, by: String, divid
     val words = Lead.words(Lead.fit(asked, start, now))
     PartRow(
         "Remind me", line ?: leadLine(asked, start, now, is24, by), divider, onClick = onOpen, clickLabel = "Pick from a list",
-        lead = { Icon(CalIcons.Bell, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)) }, wraps = true,
+        lead = { BellIcon() }, wraps = true,
     ) { ValueButton(words, "$words. Tap to change", CalIcons.Cycle) { onStep(Lead.step(asked, start, now)) } }
+}
+
+@Composable
+internal fun BellIcon() = Icon(CalIcons.Bell, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+
+/** Whether a reminder of Meru's own would be heard, and the call that turns on whatever is in the way: Meru's switches, then Android's. */
+@Composable
+internal fun rememberMayRing(): Pair<Boolean, () -> Unit> {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember { NotifPrefs(context) }
+    val master by prefs.master.collectAsStateWithLifecycle(true)
+    val kinds by prefs.all.collectAsStateWithLifecycle(emptyMap())
+    fun allowedNow() = NotifChannels.allowedBySystem(context, NotifKind.TASK_DUE)
+    var android by remember { mutableStateOf(allowedNow()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { android = allowedNow() }
+    fun settings() = context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+    // Refused before, Android doesn't ask again: only its own page can turn them on.
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> android = allowedNow(); if (!yes) settings() }
+    val ours = master && kinds[NotifKind.TASK_DUE] != false
+    return (android && ours) to {
+        if (!ours) scope.launch { prefs.setMaster(true); prefs.set(NotifKind.TASK_DUE, true) }
+        if (!android) {
+            val blocked = !NotificationManagerCompat.from(context).areNotificationsEnabled()
+            if (blocked && Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else settings()
+        }
+    }
 }
 
 /** The same choices as a list, each with its time. [what] is "Prepare slides, 5 pm". */

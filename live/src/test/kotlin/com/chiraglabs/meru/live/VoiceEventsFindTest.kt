@@ -100,4 +100,55 @@ class VoiceEventsFindTest {
         assertEquals("No calendars are shown in Meru yet", rig.find().card.line)
         assertTrue(rig.book.looked.isEmpty())
     }
+
+    @Test fun aCalendarThatIsntSyncingIsNamedAndNothingIsCalledFree() {
+        rig.book.calendar("Family")
+        rig.book.asleep += "Family"
+        rig.event("Dentist", 23, 9)
+        val found = rig.find("from" to "2026-12-23")
+        assertEquals("Family", found.getJSONArray("not_syncing").getString(0))
+        assertTrue(found.getString("careful").contains("Never say a time is empty"))
+        val card = found.card
+        assertEquals("MERU", card.kicker)
+        assertEquals("I can’t say for sure. Family isn’t syncing on this phone.", card.line)
+        assertEquals(listOf("Turn on sync in Calendars to show."), card.texts)
+        assertEquals(EventCard.Act.CHOOSE_CALENDARS, card.button("Choose calendars").act)
+        assertNull("the one they asked for was found", EventCard.of(rig.find("words" to "dentist")))
+        assertEquals("not found, but it may only be missing here", "MERU", rig.find("words" to "recital").card.kicker)
+    }
+
+    @Test fun oneThatLeavesTheirTimeFreeOnlyMattersWhenSomethingIsntFound() {
+        rig.book.calendar("Football")
+        rig.book.stale += "Football"
+        val day = rig.find("from" to "2026-12-23")
+        assertEquals("Football", day.getJSONArray("not_syncing").getString(0))
+        assertFalse(day.getString("careful").contains("empty"))
+        assertNull(EventCard.of(day))
+        assertEquals("I can’t say for sure. Football isn’t syncing on this phone.", rig.find("words" to "spurs").card.line)
+    }
+
+    @Test fun severalThatArentSyncingAreCounted() {
+        rig.book.calendar("Family"); rig.book.calendar("Football")
+        rig.book.asleep += "Family"; rig.book.stale += "Football"
+        assertEquals("I can’t say for sure. Family and Football aren’t syncing on this phone.", rig.find("words" to "spurs").card.line)
+        assertEquals("I can’t say for sure. Family isn’t syncing on this phone.", rig.find("from" to "2026-12-23").card.line)
+    }
+
+    @Test fun whatDoesntTakeUpTimeSaysSo() {
+        rig.event("Dentist", 23, 9)
+        val game = rig.event("City v Spurs", 23, 11)
+        game.event = game.event.copy(free = true)
+        val rows = rig.find("from" to "2026-12-23").rows()
+        assertFalse(rows[0].has("takes_up_time"))
+        assertFalse(rows[1].getBoolean("takes_up_time"))
+    }
+
+    @Test fun oneThatCanOnlyBeSeenCanStillGetAReminder() {
+        rig.event("City v Spurs", 26, 20, hold = BookHold.SEE_ONLY)
+        rig.event("Earlier game", 22, 9, hold = BookHold.SEE_ONLY)
+        rig.event("Google rings", 26, 12, hold = BookHold.SEE_ONLY).lead = 15
+        rig.event("Client call", 26, 9, hold = BookHold.OTHERS)
+        fun can(words: String) = rig.find("words" to words, "from" to "2026-12-22", "to" to "2026-12-27").rows().single().optBoolean("can_remind")
+        assertEquals(listOf(true, false, false, false), listOf("spurs", "earlier", "google", "client").map(::can))
+    }
 }

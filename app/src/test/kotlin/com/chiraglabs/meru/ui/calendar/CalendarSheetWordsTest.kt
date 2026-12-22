@@ -2,6 +2,8 @@ package com.chiraglabs.meru.ui.calendar
 
 import com.chiraglabs.meru.calendar.CalEvent
 import com.chiraglabs.meru.calendar.CalendarSource
+import com.chiraglabs.meru.calendar.Choice
+import com.chiraglabs.meru.calendar.Coverage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -35,12 +37,17 @@ class CalendarSheetWordsTest {
     }
 
     @Test fun aCalendarSaysWhatWillBeSeen() {
-        assertEquals("Titles shown", sourceWords(work, on = true, busyOnly = false))
-        assertEquals("Only “Busy”", sourceWords(work, on = true, busyOnly = true))
-        assertEquals("Only “Busy”", sourceWords(work.copy(sharedAsBusy = true, canEdit = false), on = true, busyOnly = false))
-        assertEquals("Can’t be changed here, only seen", sourceWords(work.copy(canEdit = false), on = true, busyOnly = false))
-        assertEquals("Sync is off on this phone", sourceWords(work.copy(syncOn = false), on = true, busyOnly = true))
-        assertNull("a calendar that's off shows nothing", sourceWords(work, on = false, busyOnly = false))
+        val shown = Choice(work.key, "Work", false)
+        val busy = shown.copy(busyOnly = true)
+        assertEquals("Titles shown", sourceWords(work, shown))
+        assertEquals("Only “Busy”", sourceWords(work, busy))
+        assertEquals("Only “Busy”", sourceWords(work.copy(sharedAsBusy = true, canEdit = false), shown))
+        assertEquals("Can’t be changed here, only seen", sourceWords(work.copy(canEdit = false), shown))
+        assertEquals("Titles shown · leaves your time free", sourceWords(work, shown.copy(takesTime = false)))
+        assertEquals("Titles shown", sourceWords(work, shown.copy(takesTime = true)))
+        assertEquals("Sync is off, so nothing new arrives", sourceWords(work.copy(syncOn = false), busy))
+        assertNull("a calendar that's off shows nothing", sourceWords(work, null))
+        assertEquals("Sync is off", sourceWords(work.copy(syncOn = false), null))
     }
 
     @Test fun theButtonCountsTheCalendars() {
@@ -76,5 +83,39 @@ class CalendarSheetWordsTest {
         assertTrue(contrast(readable(pale, grey, 0xFF1A1814.toInt()), grey) >= 3.0)
         val blue = 0xFF3F5BC4.toInt()
         assertEquals("a readable colour is left alone", blue, readable(blue, grey, 0xFF1A1814.toInt()))
+    }
+
+    @Test fun theWarningBeforeSavingNamesOnlyWhatTakesUpTime() {
+        fun block(title: String, from: Int, to: Int, free: Boolean) = DayBlock(
+            key = title, title = title, from = from, to = to, meta = "", look = BlockLook.EVENT,
+            event = event(at("2026-12-22T14:00"), at("2026-12-22T14:45")).copy(free = free),
+        )
+        assertNull(overlapNote(listOf(block("City v Spurs", 1200, 1320, free = true)), false))
+        assertEquals("Overlaps Call, 8–9 pm" to "Work", overlapNote(listOf(block("City v Spurs", 1200, 1320, free = true), block("Call", 1200, 1260, free = false)), false))
+    }
+
+    @Test fun aCalendarThatFollowsALinkSaysSo() {
+        val football = work.copy(key = "sam@example.com\nabc@import.calendar.google.com", name = "Football", canEdit = false)
+        val shown = Choice(football.key, "Football", false)
+        assertEquals("Follows a link · leaves your time free", sourceWords(football, shown))
+        assertEquals("Follows a link · takes up your time", sourceWords(football, shown.copy(takesTime = true)))
+        assertEquals("Only “Busy” · leaves your time free", sourceWords(football, shown.copy(busyOnly = true)))
+        assertEquals("Follows a link", sourceWords(football, null))
+        assertEquals("Its 2 reminders will stop", sourceWords(football, null, reminders = 2))
+        assertEquals("Its reminder will stop", sourceWords(football, null, reminders = 1))
+    }
+
+    @Test fun howFarAFollowedCalendarGoesIsNeverAGuess() {
+        val google = "Google decides when to check the link for changes, and Meru can’t hurry it."
+        assertEquals("Events here run until 24 May. $google", coverageWords(Coverage.Until(LocalDate.parse("2027-05-24")), today))
+        assertEquals("Events here go on for a year or more. $google", coverageWords(Coverage.Until(LocalDate.parse("2027-12-20")), today))
+        assertEquals("Nothing coming up. That’s normal between seasons, but a new season may use a new link.", coverageWords(Coverage.Nothing, today))
+        assertEquals("the phone can't say", google, coverageWords(null, today))
+    }
+
+    @Test fun eachAccountSaysHowManyCalendarsAreHere() {
+        assertEquals("1 calendar here", hereWords(1, phoneSyncs = true))
+        assertEquals("3 calendars here", hereWords(3, phoneSyncs = true))
+        assertEquals("3 calendars here · sync is off on this phone", hereWords(3, phoneSyncs = false))
     }
 }

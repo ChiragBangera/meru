@@ -283,7 +283,7 @@ fun PlanTomorrowScreen(
                 }
             }
 
-            if (events.access != Access.NONE) CalendarNotice(events, chosen, weekday, onConnect = connect, onNotNow = {}, onStop = { google.choices.save(emptyList()) }, onRetry = { retry++ })
+            if (events.access != Access.NONE) CalendarNotice(events, chosen, weekday, app.calendarEditor, google.choices, onConnect = connect, onRetry = { retry++ })
 
             Label(if (isTomorrow) "TOMORROW" else weekday.uppercase(Locale.getDefault()), Modifier.padding(start = 20.dp, top = 18.dp))
             Column(

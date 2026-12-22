@@ -176,4 +176,15 @@ class CalendarEventsTest {
 
     @Test fun lengthsReadShort() =
         assertEquals(listOf("15 min", "1 h", "1 h 30 m"), listOf(15, 60, 90).map(::lengthWords))
+
+    @Test fun theFreeLabelStandsWhereNoRaceCoversIt() {
+        val evening = Gap(17 * 60, 22 * 60)
+        fun race(from: Int, to: Int) = DayBlock(key = "$from", title = "Race", from = from, to = to, meta = "", look = BlockLook.EVENT)
+        assertEquals(evening, evening.label(emptyList()))
+        assertEquals("before it", Gap(17 * 60, 20 * 60), evening.label(listOf(race(20 * 60, 22 * 60))))
+        assertEquals("after it", Gap(19 * 60, 22 * 60), evening.label(listOf(race(17 * 60, 19 * 60))))
+        assertEquals("between two", Gap(18 * 60, 20 * 60), evening.label(listOf(race(20 * 60, 21 * 60 + 30), race(16 * 60, 18 * 60))))
+        assertEquals("one inside another", Gap(20 * 60, 22 * 60), evening.label(listOf(race(17 * 60, 20 * 60), race(18 * 60, 19 * 60))))
+        assertNull("no room to read it", evening.label(listOf(race(17 * 60 + 20, 22 * 60))))
+    }
 }

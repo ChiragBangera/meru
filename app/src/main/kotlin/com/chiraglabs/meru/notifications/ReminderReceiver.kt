@@ -37,6 +37,7 @@ class ReminderReceiver : BroadcastReceiver() {
                     if (ReminderPolicy.shouldPostTaskAtFireTime(task)) HabitNotifier.taskDue(context, task!!)
                 }
             }
+            ACTION_EVENT -> async { (context.applicationContext as com.chiraglabs.meru.MeruApp).eventRinger.check() }
             ACTION_MORNING -> {
                 val pending = goAsync()
                 NotificationScheduler(context).postMorning { pending.finish() }
@@ -78,6 +79,7 @@ class ReminderReceiver : BroadcastReceiver() {
         const val ACTION_REMINDER = "com.chiraglabs.meru.action.REMINDER"
         const val ACTION_SNOOZED = "com.chiraglabs.meru.action.SNOOZED"
         const val ACTION_TASK_REMINDER = "com.chiraglabs.meru.action.TASK_REMINDER"
+        const val ACTION_EVENT = "com.chiraglabs.meru.action.EVENT_REMINDER"
         const val ACTION_ROLLOVER = "com.chiraglabs.meru.action.ROLLOVER"
         const val ACTION_MORNING = "com.chiraglabs.meru.action.MORNING_CHECKIN"
         const val ACTION_DIGEST = "com.chiraglabs.meru.action.OVERDUE_DIGEST"

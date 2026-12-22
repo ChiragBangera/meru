@@ -43,6 +43,19 @@ fun addedWords(draft: EventDraft, today: LocalDate, is24: Boolean, online: Boole
     return time
 }
 
+/**
+ * Whether Meru offers to ring for [event] itself: only where neither Meru nor the person can give it
+ * a reminder in Google, and Google has none on it. One that's [set] stays, so it can be taken away.
+ */
+fun meruRings(event: CalEvent, now: EventNow?, set: Boolean, at: Long): Boolean = when {
+    event.allDay || event.begin <= at || now == null -> false
+    set -> true
+    else -> !event.busyOnly && now.hold == Hold.SEE_ONLY && now.alerts.isEmpty()
+}
+
+/** The first tap on "No reminder": the usual one, or ten minutes if there's none to go by, or when it starts if that has passed. */
+fun firstLead(usual: Int?, start: Long, now: Long): Int = Lead.fit(usual?.takeIf { it >= 0 } ?: Lead.SUGGESTED, start, now)
+
 private val NOWHERE = CalendarSource(0, "", "", "", 0, canEdit = false, syncOn = false)
 
 /** Why some shown calendars aren't offered for new events. */

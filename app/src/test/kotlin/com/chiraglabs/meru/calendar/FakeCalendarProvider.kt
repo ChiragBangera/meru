@@ -38,7 +38,8 @@ class FakeCalendarProvider : ContentProvider() {
     var blind = false
     private var nextId = 1000L
 
-    fun install() = apply { ShadowContentResolver.registerProviderInternal("com.android.calendar", this) }
+    /** A phone's sync switch is on unless someone turned it off; Robolectric starts with it off. */
+    fun install() = apply { android.content.ContentResolver.setMasterSyncAutomatically(true); ShadowContentResolver.registerProviderInternal("com.android.calendar", this) }
 
     fun calendar(
         id: Long, name: String, account: String = "sam@example.com", owner: String = "cal$id@example.com",
@@ -123,6 +124,11 @@ class FakeCalendarProvider : ContentProvider() {
 
     override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?): Int =
         write("update ${uri.pathSegments.joinToString(" ")}", values!!.keySet().toSet()) {
+            if (uri.pathSegments[0] == "calendars") {
+                val i = calendars.indexOfFirst { it[Calendars._ID] == ContentUris.parseId(uri) }
+                if (i >= 0) calendars[i] = calendars[i] + values.keySet().associateWith { values[it] }
+                return@write if (i >= 0) 1 else 0
+            }
             matching(uri, selection, args).onEach { row -> values.keySet().forEach { row[it] = values[it] } }.size
                 .also { if (uri.pathSegments[0] == "events") instance(ContentUris.parseId(uri)) }
         }

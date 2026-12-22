@@ -76,6 +76,12 @@ private val TAB_ORDER = AppTabs.routes
 
 private data class ThemeChoice(val dark: Boolean, val font: AppFont)
 
+/**
+ * Whether the tap that opened Meru has been followed already: its screen was [rebuilt] and read the same intent again.
+ * Every intent adds one to [epoch], so past the first it's a new tap, as when a reminder opens Meru after Android closed it.
+ */
+internal fun isOldTap(rebuilt: Boolean, epoch: Long): Boolean = rebuilt && epoch <= 1
+
 @Composable
 fun MeruApp(
     openHabitId: Long? = null,
@@ -269,10 +275,9 @@ fun MeruApp(
         val skipRestoredRoute = remember { booleanArrayOf(routedOnce.value) }
         LaunchedEffect(openHabitId, openHabitTitle, openHabitIcon, openTab, intentEpoch) {
             routedOnce.value = true
-            if (skipRestoredRoute[0]) {
-                skipRestoredRoute[0] = false
-                return@LaunchedEffect
-            }
+            val old = isOldTap(rebuilt = skipRestoredRoute[0], epoch = intentEpoch)
+            skipRestoredRoute[0] = false
+            if (old) return@LaunchedEffect
             if (openTab != null) {
                 navController.navigate(openTab) {
                     popUpTo(navController.graph.startDestinationId) { saveState = true }

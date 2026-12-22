@@ -2,12 +2,14 @@ package com.chiraglabs.meru.voice
 
 import android.Manifest
 import android.app.Application
+import android.provider.CalendarContract
 import android.provider.CalendarContract.Events
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.chiraglabs.meru.calendar.CalendarChoices
 import com.chiraglabs.meru.calendar.CalendarEditor
 import com.chiraglabs.meru.calendar.Choice
+import com.chiraglabs.meru.calendar.EventReminders
 import com.chiraglabs.meru.calendar.FakeCalendarProvider
 import com.chiraglabs.meru.calendar.GoogleCalendar
 import com.chiraglabs.meru.calendar.millis
@@ -46,6 +48,8 @@ class GoogleEventBookTest {
     private lateinit var db: AppDatabase
     private lateinit var google: GoogleCalendar
     private lateinit var voice: VoiceActions
+    private val kept by lazy { EventReminders(folder.root.resolve("event_reminders.json")) }
+    private var mayRing = true
     private var switch = BookState.READY
     private val now = at("10:00")
 
@@ -60,7 +64,7 @@ class GoogleEventBookTest {
         google.choices.aim(google.sources().first { it.name == "Work" }.key)
         db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
         val editor = CalendarEditor(app, google, zone)
-        voice = VoiceActions(Repository(db), db, now = { now }, zone = zone, book = GoogleEventBook(google, editor, { zone }) { switch })
+        voice = VoiceActions(Repository(db), db, now = { now }, zone = zone, book = GoogleEventBook(google, editor, kept, { mayRing }, { zone }) { switch })
     }
 
     @After fun tearDown() = db.close()
@@ -96,6 +100,17 @@ class GoogleEventBookTest {
         phone.event(11, 1, "Salary review", at("14:00"), at("15:00"))
         val found = call("find_events", "", "from" to "2026-12-22").toString()
         assertTrue(found.contains("Busy")); assertFalse(found.contains("Salary"))
+    }
+
+    /** 22 Dec 2026, on screen: sync was on and nothing had come, but the answer said it wasn't syncing, every time. */
+    @Test fun anEmptyCalendarThatLeavesTimeFreeIsntCalledOutOfSync() {
+        phone.calendar(4, "Football", owner = "abc@import.calendar.google.com")
+        val football = google.sources().first { it.name == "Football" }
+        google.choices.save(listOf(Choice(football.key, football.name, false, takesTime = false)))
+        google.choices.await(football.key, had = false, now = System.currentTimeMillis())
+        assertTrue("on its way", call("find_events", "", "from" to "2026-12-22").has("not_syncing"))
+        google.choices.await(football.key, had = false, now = System.currentTimeMillis() - 600_000)
+        assertFalse("sync is on, there's just nothing in it", call("find_events", "", "from" to "2026-12-22").has("not_syncing"))
     }
 
     @Test fun someoneMovesItBeforeTheSave() {
@@ -246,5 +261,51 @@ class GoogleEventBookTest {
         assertTrue(runBlocking { db.taskDao().observeAll().first() }.isEmpty())
         assertFalse(folder.root.walk().filter { it.isFile }.any { "Client call" in it.readText() })
         for (action in listOf("get_today", "brief", "find")) assertFalse(action, call(action, "", "query" to "client").toString().contains("Client call"))
+    }
+
+    private fun follow(takesTime: Boolean? = null) {
+        phone.calendar(4, "Football", owner = "abc@import.calendar.google.com", access = CalendarContract.Calendars.CAL_ACCESS_READ)
+        google.choices.save(google.sources().filter { it.name != "Hidden" }.map { Choice(it.key, it.name, false, takesTime) })
+        phone.event(20, 4, "City v Spurs", at("20:00"), at("22:00"))
+    }
+    private fun remind(lead: Int = 10) = call("update_event", "remind me ten minutes before city v spurs", "event" to ref("spurs"), "remind_before" to lead)
+
+    @Test fun aReminderForAFollowedGameIsKeptByMeru() {
+        follow()
+        val r = remind()
+        assertEquals("City v Spurs, today 8 pm", r.card.line)
+        assertEquals("Football · 10 min before, at 7:50 pm", r.card.subs.first().text)
+        assertEquals(listOf(20L to 10), kept.state.value.map { it.event to it.lead })
+        assertEquals("the phone's calendar isn't written to", 0, phone.writes)
+        assertEquals("Undone. No reminder for City v Spurs", undo().card.line)
+        assertTrue(kept.state.value.isEmpty())
+    }
+
+    @Test fun eachDayOfAFollowedRepeatIsItsOwn() {
+        follow()
+        phone.event(21, 4, "Training", at("18:00"), at("19:00"), rule = "FREQ=DAILY")
+        phone.instances += phone.instances.last() + ("begin" to at("18:00", "2026-12-23")) + ("end" to at("19:00", "2026-12-23"))
+        call("update_event", "remind me ten minutes before training", "event" to ref("training"), "remind_before" to 10)
+        val days = google.read(at("00:00"), at("23:00", "2026-12-23")).events.filter { it.id == 21L }
+        assertEquals(listOf(10, null), days.map { kept.of(it)?.lead })
+    }
+
+    @Test fun nothingIsSetWhileNotificationsAreOff() {
+        follow(); mayRing = false
+        assertEquals("NOT CHANGED", remind().card.kicker)
+        assertTrue(kept.state.value.isEmpty())
+    }
+
+    @Test fun aFollowedGameLeavesTheTimeFree() {
+        follow(takesTime = false)
+        val game = call("find_events", "", "words" to "spurs").getJSONArray("events").getJSONObject(0)
+        assertFalse(game.getBoolean("takes_up_time")); assertTrue(game.getBoolean("can_remind"))
+    }
+
+    @Test fun aCalendarWithSyncOffIsntVouchedFor() {
+        phone.calendars.replaceAll { if (it[CalendarContract.Calendars.CALENDAR_DISPLAY_NAME] == "Personal") it + (CalendarContract.Calendars.SYNC_EVENTS to 0) else it }
+        val r = call("find_events", "am i free tonight", "from" to "2026-12-22")
+        assertEquals("I can’t say for sure. Personal isn’t syncing on this phone.", r.card.line)
+        assertFalse(r.toString().contains("example.com"))
     }
 }

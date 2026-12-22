@@ -9,8 +9,8 @@ import java.time.ZoneOffset
 /** OFF: voice's own switch. ASK_AGAIN: a yes from before voice could change events. NO_ACCESS: Android's. */
 enum class BookState { OFF, ASK_AGAIN, NO_ACCESS, NO_CALENDARS, READY }
 
-/** One of the person's calendars. [key] and [account] never reach the model. */
-data class BookPlace(val key: String, val name: String, val account: String, val color: Int)
+/** One of the person's calendars. [key] and [account] never reach the model. [followed]: its times come from a link. */
+data class BookPlace(val key: String, val name: String, val account: String, val color: Int, val followed: Boolean = false)
 
 /** One time an event happens. An all-day one runs from midnight to midnight UTC. [repeats] is in words: "Every Tuesday". */
 data class BookEvent(
@@ -20,8 +20,13 @@ data class BookEvent(
     fun firstDay(zone: ZoneId): LocalDate = Instant.ofEpochMilli(begin).atZone(if (allDay) ZoneOffset.UTC else zone).toLocalDate()
 }
 
-/** [unread]: shown calendars that couldn't be read. [lost]: access went while reading. */
-data class BookRead(val events: List<BookEvent>, val unread: List<String> = emptyList(), val lost: Boolean = false)
+/**
+ * [unread]: shown calendars that couldn't be read. [asleep]: ones that aren't syncing, so what's here may
+ * be old; [stale]: the same, for ones that leave the person's time free. [lost]: access went while reading.
+ */
+data class BookRead(
+    val events: List<BookEvent>, val unread: List<String> = emptyList(), val asleep: List<String> = emptyList(), val stale: List<String> = emptyList(), val lost: Boolean = false,
+)
 
 /** [lead]: minutes before it starts, or [NO_REMINDER]. */
 data class BookDraft(val title: String, val begin: Long, val end: Long, val allDay: Boolean = false, val place: String = "", val lead: Int = NO_REMINDER, val yearly: Boolean = false)
@@ -31,10 +36,10 @@ const val NO_REMINDER = -1
 /** Why an event is changed in Google Calendar and not here. */
 enum class BookHold { NONE, REPEATS, GUESTS, OTHERS, SEE_ONLY, BUSY, LONG, UNREAD }
 
-/** The event at this moment. [token] is the calendar's own, handed back when it is changed. */
+/** The event at this moment. [ours]: when Meru itself rings for it, beside the calendar's own [lead]. [token] is the calendar's own, handed back when it is changed. */
 data class BookNow(
     val title: String, val place: String, val begin: Long, val end: Long, val allDay: Boolean, val lead: Int,
-    val guests: Int = 0, val hold: BookHold = BookHold.NONE, val token: Any? = null,
+    val guests: Int = 0, val hold: BookHold = BookHold.NONE, val token: Any? = null, val ours: Int = NO_REMINDER,
 )
 
 /** What it becomes. A null [lead] leaves its reminders alone. */
@@ -42,7 +47,8 @@ data class BookEdit(val title: String, val place: String, val begin: Long, val e
 
 /** What Undo found. GONE: someone deleted it. NO_ANSWER: it can be tried again. */
 enum class Back { DONE, GONE, CHANGED, NO_ANSWER }
-enum class BookWhy { ACCESS, CALENDAR, PHONE, UNCLEAR }
+/** QUIET: Meru's notifications are off, so a reminder wouldn't be heard. */
+enum class BookWhy { ACCESS, CALENDAR, PHONE, UNCLEAR, QUIET }
 
 /** What really happened, read back from the calendar. */
 sealed interface Booked {
@@ -72,6 +78,8 @@ interface EventBook {
     fun add(place: BookPlace, draft: BookDraft): Booked
     /** Writes only if the event is still as it [was]. */
     fun change(event: BookEvent, was: BookNow, to: BookEdit): Booked
+    /** Meru's own reminder for an event that can only be seen. The calendar isn't written to. [NO_REMINDER] takes it away. */
+    fun remind(event: BookEvent, lead: Int): Booked
 }
 
 /** A task with a time, beside the events. [id] is the one voice knows ("t12"). */
