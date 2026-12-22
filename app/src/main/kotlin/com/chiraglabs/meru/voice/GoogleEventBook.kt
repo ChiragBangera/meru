@@ -11,6 +11,7 @@ import com.chiraglabs.meru.calendar.EventReminders
 import com.chiraglabs.meru.calendar.GoogleCalendar
 import com.chiraglabs.meru.calendar.Hold
 import com.chiraglabs.meru.calendar.Saved
+import com.chiraglabs.meru.calendar.Sleep
 import com.chiraglabs.meru.calendar.Undone
 import com.chiraglabs.meru.calendar.Why
 import com.chiraglabs.meru.data.Lead
@@ -73,7 +74,7 @@ class GoogleEventBook(
         val read = google.read(from, until)
         return BookRead(
             read.events.map { e -> BookEvent(e.id, e.title, e.begin, e.end, e.allDay, e.place, place(e.source), repeatWords(e.rule, e.firstDate(zone())), e.busyOnly, e.free) },
-            read.missing, read.asleep.filter { it.takesUp }.map { it.name }, read.asleep.filter { !it.takesUp }.map { it.name }, lost = read.access == Access.OFF,
+            read.missing, read.asleep.filter { it.takesUp }.map { it.name }, read.asleep.filter { !it.takesUp && it.state != Sleep.NOTHING }.map { it.name }, lost = read.access == Access.OFF,
         )
     }
 

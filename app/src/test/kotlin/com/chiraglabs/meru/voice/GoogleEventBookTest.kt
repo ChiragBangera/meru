@@ -102,6 +102,17 @@ class GoogleEventBookTest {
         assertTrue(found.contains("Busy")); assertFalse(found.contains("Salary"))
     }
 
+    /** 22 Dec 2026, on screen: sync was on and nothing had come, but the answer said it wasn't syncing, every time. */
+    @Test fun anEmptyCalendarThatLeavesTimeFreeIsntCalledOutOfSync() {
+        phone.calendar(4, "Football", owner = "abc@import.calendar.google.com")
+        val football = google.sources().first { it.name == "Football" }
+        google.choices.save(listOf(Choice(football.key, football.name, false, takesTime = false)))
+        google.choices.await(football.key, had = false, now = System.currentTimeMillis())
+        assertTrue("on its way", call("find_events", "", "from" to "2026-12-22").has("not_syncing"))
+        google.choices.await(football.key, had = false, now = System.currentTimeMillis() - 600_000)
+        assertFalse("sync is on, there's just nothing in it", call("find_events", "", "from" to "2026-12-22").has("not_syncing"))
+    }
+
     @Test fun someoneMovesItBeforeTheSave() {
         clientCall(); val e = ref("client")
         phone.events.getValue(10).let { it[Events.DTSTART] = at("14:30"); it[Events.DTEND] = at("15:15") }
