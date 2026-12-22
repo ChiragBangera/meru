@@ -241,7 +241,7 @@ internal class SaidWords(val text: String, private val today: LocalDate) {
             "move", "moved", "change", "reschedule", "push", "shift", "rename", "make", "bring", "set", "delay", "postpone", "extend", "shorten", "cancel", "delete", "remove", "update", "switch", "swap", "edit",
             "correct", "instead", "earlier", "later", "forward", "back", "up", "by", "no", "nope", "yes", "actually", "sorry", "meant", "mean", "wait", "not", "then", "just", "now", "also", "so", "ok", "okay",
             "calendar", "google", "today", "tomorrow", "next", "hour", "hours", "minute", "minutes", "half", "oclock", "am", "pm", "morning", "afternoon", "evening", "until", "till", "its", "time", "start", "starts",
-            "end", "ends", "day", "place", "name", "clear", "reminder", "into", "let", "s", "us", "hey", "meru", "after", "before",
+            "end", "ends", "day", "place", "name", "clear", "reminder", "into", "let", "us", "long", "longer", "shorter", "hey", "meru", "after", "before",
         )
     }
 }
