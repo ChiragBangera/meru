@@ -14,6 +14,7 @@ import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
+import com.chiraglabs.meru.live.FeedLink
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -107,6 +108,33 @@ class GoogleCalendar(
             blind = blind || asleep.any { it.takesUp }, asleep = asleep,
             again = asleep.filter { it.state == Sleep.COMING }.mapNotNull { choices.state.value.waiting[it.key]?.since }.minOrNull()?.plus(WAIT),
         )
+    }
+
+    /** Calendars that reached this phone since the person went to add one in Google. Meru shows none of them by itself. */
+    fun news(now: Long = clock()): List<CalendarSource> {
+        val expected = choices.expected(now) ?: return emptyList()
+        val shown = choices.state.value.calendars.map { it.key }
+        return sources().filter { it.key !in expected.before && it.key !in shown }
+    }
+
+    /**
+     * The one calendar on this phone that holds all of [next], a link's coming events. It looks in the ones that
+     * aren't shown too, and keeps nothing. Where only "Busy" is shown it doesn't look: Meru never asks for those names.
+     */
+    fun having(next: List<FeedEvent>): CalendarSource? {
+        if (next.isEmpty()) return null
+        val busy = choices.state.value.calendars.filter { it.busyOnly }.map { it.key }
+        fun plain(title: String) = title.lowercase().split(Regex("\\s+")).joinToString(" ").trim().removeSuffix("…").take(70)
+        fun CalEvent.same(e: FeedEvent) = plain(title) == plain(e.title) && if (e.allDay || !e.timeKnown) {
+            firstDate(zone) == Instant.ofEpochMilli(e.begin).atZone(ZoneOffset.UTC).toLocalDate()
+        } else !allDay && begin == e.begin
+        return sources().firstOrNull { s ->
+            s.key !in busy && !s.sharedAsBusy && next.all { e ->
+                // A date alone is at midnight UTC: the whole of that day here is looked at.
+                val from = if (e.allDay || !e.timeKnown) Instant.ofEpochMilli(e.begin).atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli() else e.begin
+                events(s, onlyBusy = false, from, if (e.allDay || !e.timeKnown) from + DAY else from + 1).orEmpty().any { it.same(e) }
+            }
+        }
     }
 
     /** Null when it can't be told: the calendar can't be read, or isn't up to date. Never asks for a name. */
@@ -216,11 +244,13 @@ class GoogleCalendar(
                 c.rows {
                     val account = c.getString(1).orEmpty()
                     val access = c.getInt(6)
+                    val called = c.getString(4).orEmpty().ifBlank { account }
+                    val name = FeedLink.safeName(called)
                     if (c.getString(2) != GOOGLE) null else CalendarSource(
                         id = c.getLong(0), key = account + "\n" + c.getString(3).orEmpty(), account = account,
-                        name = c.getString(4).orEmpty().ifBlank { account }, color = c.getInt(5) or (0xFF shl 24),
+                        name = name, color = c.getInt(5) or (0xFF shl 24),
                         canEdit = access >= Calendars.CAL_ACCESS_CONTRIBUTOR, syncOn = c.getInt(7) == 1,
-                        sharedAsBusy = access <= Calendars.CAL_ACCESS_FREEBUSY,
+                        sharedAsBusy = access <= Calendars.CAL_ACCESS_FREEBUSY, nameless = name != called,
                     )
                 }
             }

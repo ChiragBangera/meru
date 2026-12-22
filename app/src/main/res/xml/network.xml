@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Some public calendars are only on plain http. Meru opens one of those only when its link says http or webcal,
+     https didn't work and the link holds no secret (FeedLook, FeedLink.tries). Voice's services are never spoken to in the open. -->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">googleapis.com</domain>
+        <domain includeSubdomains="true">tavily.com</domain>
+        <domain includeSubdomains="true">wikipedia.org</domain>
+    </domain-config>
+</network-security-config>

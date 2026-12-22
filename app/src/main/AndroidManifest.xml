@@ -19,7 +19,8 @@
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <!-- Meru Live, the optional voice companion, may call Meru's voice door. Signature level:
-         only an app signed with Meru's own key ever gets it. Meru itself still has no internet. -->
+         only an app signed with Meru's own key ever gets it. Meru goes online in two places: voice,
+         during a session, and FeedLook, for one calendar link when you tap to see what's in it. -->
     <permission
         android:name="${voicePermission}"
         android:label="Talk to Meru"
@@ -43,6 +44,7 @@
         android:name=".MeruApp"
         android:allowBackup="true"
         android:backupAgent=".backup.MeruBackupAgent"
+        android:networkSecurityConfig="@xml/network"
         android:fullBackupOnly="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
