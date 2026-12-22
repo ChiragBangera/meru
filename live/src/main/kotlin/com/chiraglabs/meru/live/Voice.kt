@@ -73,8 +73,8 @@ class Voice private constructor(context: Context) {
     fun preview() = call.preview()
     fun undo() = call.undo()
     fun choose(choice: EventCard.Choice) { call.answer(choice.id) }
-    /** Add on the dates sheet. Null: no session is on. False: it's busy just now. */
-    fun addDates(): Boolean? = if (call.active) call.answer(DatesDesk.ADD) else null
+    /** Add on the dates sheet. Null: no session is on, and the card it left goes, as it asks about these. False: it's busy just now. */
+    fun addDates(): Boolean? = if (call.active) call.answer(DatesDesk.ADD) else { clear(); null }
     /** "Show it" was tapped, and Meru shows that calendar now. */
     fun shownNow() = call.chat.shownNow()
     /** "Turn on" was answered with yes in Meru's sheet: do what was asked before it. */

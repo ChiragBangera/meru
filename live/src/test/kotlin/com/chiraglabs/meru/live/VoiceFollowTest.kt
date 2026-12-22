@@ -185,6 +185,13 @@ class VoiceFollowTest {
         assertEquals(listOf(EventCard.Act.PASTE_LINK, EventCard.Act.ADD_KEY), r.card.buttons.map { it.act })
     }
 
+    /** Found on the emulator: after one was shown, asking for another said "nothing found" without looking. */
+    @Test fun askingForAnotherLooksAgain() {
+        follow("bin days"); search(); follow("bin days", link(sources[0]))
+        say("Is there another one")
+        assertTrue(follow("bin days").has("next"))
+    }
+
     @Test fun nothingFoundIsSaid() {
         follow("bin days"); search()
         val r = follow("bin days")

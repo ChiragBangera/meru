@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -278,12 +280,12 @@ internal fun SourceChoices(source: CalendarSource, choice: Choice, google: Googl
 
 /** A quiet way on from under a list. */
 @Composable
-private fun QuietLink(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Row(
+private fun QuietLink(label: String, modifier: Modifier = Modifier, onClick: () -> Unit, icon: ImageVector = CalIcons.Right) = Row(
     modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 10.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
 ) {
     Text(label, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.ExtraBold))
-    Icon(CalIcons.Right, null, Modifier.size(16.dp), tint = Roles.ink3)
+    Icon(icon, null, Modifier.size(16.dp), tint = Roles.ink3)
 }
 
 @Composable
@@ -313,7 +315,7 @@ private fun ColumnScope.ChooseSheetBody(
                 }
             }
         }
-        QuietLink("Follow a new calendar", Modifier.padding(start = 12.dp, top = 6.dp), onFollow)
+        QuietLink("Follow a new calendar", Modifier.padding(start = 12.dp, top = 6.dp), onFollow, Icons.Rounded.Add)
         QuietLink("A calendar is missing?", Modifier.padding(start = 12.dp), onMissing)
         SheetWords(voiceNote(VoiceCalendar.on(LocalContext.current)), Modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp), size = 12.5f)
     }

@@ -205,8 +205,9 @@ private fun ColumnScope.AnswerSheet(card: EventCard, busy: Boolean, answer: Date
     val context = LocalContext.current
     SheetBody(buttons = {
         card.buttons.forEach { b -> PrimaryButton(b.label, { if (b.act == EventCard.Act.ANSWER) answer.press(b) else context.openFor(b) }, enabled = !busy) }
+        if (card.buttons.isEmpty()) PrimaryButton("Done", answer::close, enabled = !busy)
         if (card.undo) LineButton("Undo") { answer.undo() }
-        if (card.buttons.isEmpty()) PrimaryButton("Done", answer::close, enabled = !busy) else QuietButton("Close", answer::close)
+        if (card.buttons.isNotEmpty()) QuietButton("Close", answer::close)
     }) {
         SheetTitle(card.line, Modifier.padding(top = 14.dp))
         card.subs.forEach { SheetWords(it.text, Modifier.padding(top = 4.dp)) }

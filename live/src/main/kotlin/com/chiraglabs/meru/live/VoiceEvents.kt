@@ -553,7 +553,7 @@ class VoiceEvents(
 
     private fun dateLine(d: BookDraft, e: JSONObject): String {
         val day = words.day(day(d), true)
-        if (!d.allDay) return "$day, ${words.range(d.begin, d.end)}"
+        if (!d.allDay) return "$day, " + if (e.optString("end_time").isBlank()) words.clock(d.begin) else words.range(d.begin, d.end)
         val last = Instant.ofEpochMilli(d.end - 1).atZone(ZoneOffset.UTC).toLocalDate()
         return if (last > day(d)) dayRange(day(d), last) else day + if (e.optString("repeat") == "yearly") " · all day" else " · no time given"
     }

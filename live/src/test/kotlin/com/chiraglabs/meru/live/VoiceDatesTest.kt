@@ -36,6 +36,12 @@ class VoiceDatesTest {
         assertFalse("the model has no use for each of them", Brain.forModel(r).toString().contains("Spring concert"))
     }
 
+    /** The site gave no end, so the list doesn't claim one. */
+    @Test fun aStartWithoutAnEndIsShownAsJustThat() {
+        offer(term.take(5) + row("Summer play", "2027-07-09", "19:00"))
+        assertEquals("Fri 9 July, 19:00", now.rows.last().line)
+    }
+
     @Test fun fiveAreAddedAsBefore() {
         val r = offer(term.take(5))
         assertEquals(5, titles.size)

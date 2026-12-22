@@ -24,7 +24,7 @@ internal class WebActions(
     var sought = false
         private set
     val possible get() = web?.finds == true
-    fun seek(on: Boolean) { if (on && !seeking) sought = false; seeking = on }
+    fun seek(on: Boolean) { if (on != seeking) sought = false; seeking = on }
 
     private fun same(address: String) = address.substringAfter("://").removePrefix("www.").substringBefore('#').trimEnd('/')
     private fun site(address: String) = same(address).substringBefore('/').lowercase()
