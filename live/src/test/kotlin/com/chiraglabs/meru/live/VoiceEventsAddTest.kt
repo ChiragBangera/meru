@@ -208,6 +208,15 @@ class VoiceEventsAddTest {
         assertEquals(1, rows.size)
     }
 
+    @Test fun choosingCalendarsCarriesOnWithTheEventToo() {
+        rig.book.state = BookState.NO_CALENDARS
+        val r = rig.add("add a call to my calendar at three", rig.row("Call", start = "15:00"))
+        assertTrue(rows.isEmpty())
+        rig.book.state = BookState.READY
+        assertEquals("Call, today 15:00–15:30", rig.tap(r.card.button("Choose calendars").value).card.line)
+        assertEquals(1, rows.size)
+    }
+
     @Test fun keepItInMeruSavesATask() {
         rig.book.state = BookState.ASK_AGAIN
         val r = rig.add("put a call in my calendar at three", rig.row("Call", start = "15:00", args = arrayOf("place" to "Riverside")))

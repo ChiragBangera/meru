@@ -764,18 +764,20 @@ fun MeruApp(
             }
         }
             // The card's buttons that need one of Meru's own sheets. The sheet can outlast the card.
-            var turnOn by remember { mutableStateOf<com.chiraglabs.meru.live.EventCard.Button?>(null) }
-            val chooseCalendars = com.chiraglabs.meru.ui.calendar.rememberCalendarConnect(app.googleCalendar, changed = true)
+            var waiting by remember { mutableStateOf<com.chiraglabs.meru.live.EventCard.Button?>(null) }
+            /** What was asked before the button goes on now, or not at all. */
+            fun carryOn(yes: Boolean) { waiting?.let { if (yes) voice.carryOn(it) }; waiting = null }
+            // Nothing picked: voice still can't look, so the card stays as it is.
+            val chooseCalendars = com.chiraglabs.meru.ui.calendar.rememberCalendarConnect(app.googleCalendar, changed = true) { shown -> carryOn(shown) }
             val letVoice = com.chiraglabs.meru.ui.voice.rememberVoiceCalendar { on ->
-                turnOn?.let { if (on) voice.carryOn(it) }
-                turnOn = null
+                if (on && app.googleCalendar.choices.state.value.calendars.isEmpty()) chooseCalendars() else carryOn(on)
             }
             com.chiraglabs.meru.ui.calendar.FollowHost(app, com.chiraglabs.meru.ui.components.rememberIs24Hour(), onVoice = { if (!voice.on) startVoice(null) })
             val showCalendar = com.chiraglabs.meru.ui.calendar.rememberShowCalendar(app) { voice.shownNow() }
             com.chiraglabs.meru.ui.voice.VoiceCard(voice, micAt) { button ->
                 when (button.act) {
-                    com.chiraglabs.meru.live.EventCard.Act.TURN_ON -> { turnOn = button; letVoice() }
-                    com.chiraglabs.meru.live.EventCard.Act.CHOOSE_CALENDARS -> chooseCalendars()
+                    com.chiraglabs.meru.live.EventCard.Act.TURN_ON -> { waiting = button; letVoice() }
+                    com.chiraglabs.meru.live.EventCard.Act.CHOOSE_CALENDARS -> { waiting = button; chooseCalendars() }
                     com.chiraglabs.meru.live.EventCard.Act.OPEN_SITE -> app.follow.site(button.value) { url -> context.openInBrowser(url) }
                     com.chiraglabs.meru.live.EventCard.Act.LOOK_INSIDE -> { app.follow.tapped(button.value); app.follow.look() }
                     com.chiraglabs.meru.live.EventCard.Act.PASTE_LINK -> app.follow.open()

@@ -71,7 +71,16 @@ import kotlinx.coroutines.launch
 /** What Talk back does as it stands now: one meaning at a time. */
 internal fun talkBackLine(on: Boolean) = if (on) "Also says what it saved" else "Saves quietly and shows a tick"
 
-internal fun calendarLine(on: Boolean) = if (on) "Finds, adds and changes events when you ask" else "Events you mention go into Meru as tasks"
+/** Voice's Google Calendar row. On means it works: allowed here and by Android, with a calendar to look in. */
+internal enum class VoiceCalendarRow(val on: Boolean, val line: String) {
+    OFF(false, "Events you mention go into Meru as tasks"),
+    ON(true, "Finds, adds and changes events when you ask");
+
+    companion object { fun of(yes: Boolean, permitted: Boolean, shown: Int) = if (yes && permitted && shown > 0) ON else OFF }
+}
+
+/** Settings › Calendar. Android said yes and nothing is picked yet: that's a step to take, not off. */
+internal fun calendarValue(access: Boolean, shown: Int) = if (!access) "Off" else if (shown == 0) "Choose" else "$shown shown"
 
 /** Voice on the main Settings page: what people change, and the way to the rest. */
 @Composable
@@ -117,14 +126,15 @@ internal fun VoicePage(onBack: () -> Unit, startAfter: Boolean = false, onReady:
     val habits by repo.allHabits.collectAsStateWithLifecycle(initialValue = emptyList())
     var sheet by remember { mutableStateOf(if (startAfter && !voice.ready) VoiceSheet.GoogleKey else null) }
     var more by remember { mutableStateOf(false) }
-    // On means it works: allowed here and by Android.
-    fun calendarOn() = VoiceCalendar.on(context) && VoiceCalendar.permitted(context)
-    var calendar by remember { mutableStateOf(calendarOn()) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { calendar = calendarOn() }
     val google = (context.applicationContext as MeruApp).googleCalendar
-    val chooseCalendars = rememberCalendarConnect(google, changed = true)
+    val chosen by google.choices.state.collectAsStateWithLifecycle()
+    fun allowed() = VoiceCalendar.on(context) to VoiceCalendar.permitted(context)
+    var may by remember { mutableStateOf(allowed()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { may = allowed() }
+    val calendar = VoiceCalendarRow.of(may.first, may.second, chosen.calendars.size)
+    val chooseCalendars = rememberCalendarConnect(google, changed = true) { may = allowed() }
     val letVoice = rememberVoiceCalendar { on ->
-        calendar = calendarOn()
+        may = allowed()
         // Voice sees only what Meru shows, so with nothing shown there's one more thing to pick.
         if (on && google.choices.state.value.calendars.isEmpty()) chooseCalendars()
     }
@@ -165,11 +175,8 @@ internal fun VoicePage(onBack: () -> Unit, startAfter: Boolean = false, onReady:
             SwitchRow("Talk back", talkBackLine(voice.talkBack), voice.talkBack, divider = false) { voice.talkBack = it }
             AppRow("Voice", value = voice.voice, onClick = { sheet = VoiceSheet.Voice })
             AppRow("Sound", value = Voice.sounds.firstOrNull { it.first == voice.sound }?.second ?: "Auto", onClick = { sheet = VoiceSheet.Sound })
-            SwitchRow("Google Calendar", calendarLine(calendar), calendar) { on ->
-                if (on) letVoice() else {
-                    VoiceCalendar.set(context, false)
-                    calendar = false
-                }
+            SwitchRow("Google Calendar", calendar.line, calendar.on) { on ->
+                if (on) letVoice() else { VoiceCalendar.set(context, false); may = allowed() }
             }
         }
 

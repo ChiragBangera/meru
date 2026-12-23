@@ -49,6 +49,7 @@ android {
     defaultConfig {
         // Meru's Play Store ID from its first release. Google Play never lets it change.
         applicationId = "com.chiraglabs.sadhana"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         // Android 12 and up only (17 Nov 2026): older phones keep the version they have.
         minSdk = 31
         targetSdk = 36
@@ -79,6 +80,8 @@ android {
             manifestPlaceholders["voicePermission"] = "com.chiraglabs.meru.permission.VOICE_DEV"
             buildConfigField("String", "VOICE_PERMISSION", "\"com.chiraglabs.meru.permission.VOICE_DEV\"")
             buildConfigField("boolean", "DEV", "true")
+            // Two apps called Meru side by side can't be told apart. Inside, it is Meru.
+            manifestPlaceholders["appLabel"] = "Meru test"
             // -PdevFast: the dev app at the speed of a Play build, to judge motion. A debuggable
             // app runs much of Compose in the interpreter. run-as and the debugger don't work in it.
             if (project.hasProperty("devFast")) isDebuggable = false

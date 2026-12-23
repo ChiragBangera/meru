@@ -32,6 +32,9 @@ data class Busy(val day: LocalDate, val from: Int, val to: Int) {
 
 /** One day as it stands. [sure] is false when something that takes up time may be missing: then there is no free time to speak of. */
 data class Facts(val day: DayRoom, val things: List<Thing>, val sure: Boolean) {
+    /** Meru picks times only in [part] of the day, when there is one. */
+    fun within(part: Pair<Int, Int>?): Facts = copy(day = day.copy(part = part))
+
     /** How many things Meru would plan have no time that day. */
     val waiting: Int get() = things.count { it.rank in Rank.DUE..Rank.HIGH }
 

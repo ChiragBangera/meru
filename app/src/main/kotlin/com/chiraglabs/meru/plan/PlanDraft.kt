@@ -89,10 +89,11 @@ data class PlanDraft(
     /** What's on the day besides the draft. */
     val there: List<Taken> = day.taken.filter { it.key !in placedKeys }
 
-    /** The free stretches, with what this plan and earlier ones put there counted as free. */
-    val open: List<Gap> = day.gaps { !it.set && it.key !in placedKeys }
+    /** The free stretches Meru may pick from, with what this plan and earlier ones put there counted as free. */
+    val open: List<Gap> = day.inPart(day.gaps { !it.set && it.key !in placedKeys })
     val free: Int = day.real(open)
-    val planned: Int = placed.sumOf { it.minutes } + there.filter { it.set }.sumOf { it.to - it.from }
+    /** What of [free] has a plan already. */
+    val planned: Int = placed.sumOf { day.inPart(it.from, it.to) } + there.filter { it.set }.sumOf { day.inPart(it.from, it.to) }
 
     /** Would be in the plan if Meru knew how long they take. */
     val unsized: List<Thing> = things.filter { it.key !in placedKeys && it.key !in out && it.rank <= Rank.HIGH && minutesOf(it) == null }
@@ -159,6 +160,9 @@ data class PlanDraft(
         return t.usual?.takeIf { usual && it in after until before }?.let { u -> starts.map { ((u + QUARTER / 2) / QUARTER * QUARTER).coerceIn(it.first, it.last) }.minByOrNull { abs(it - u) } } ?: starts.firstOrNull()?.first
     }
 
+    /** The same where Meru picks the time itself. */
+    fun roomInPart(key: String, minutes: Int): Int? = room(key, minutes, day.part?.first ?: 0, day.part?.second ?: DAY)
+
     /** At [at] for [minutes], chosen by the person. */
     fun hand(key: String, at: Int, minutes: Int): PlanDraft {
         val t = byKey[key] ?: return this
@@ -192,7 +196,7 @@ data class PlanDraft(
     private fun solve(): PlanDraft {
         val base = mend().placed
         val picks = things.filter { it.rank in Rank.DUE..Rank.HIGH && it.key !in out && minutesOf(it) != null }
-        val set = there.filter { t -> t.set && base.none { it.key == t.key } }.sumOf { it.to - it.from } + base.sumOf { it.minutes }
+        val set = copy(placed = base).planned
         return copy(placed = fill(base, picks) { more -> 4 * (set + more) <= 3 * free }.sorted())
     }
 
@@ -217,7 +221,8 @@ data class PlanDraft(
 
     private fun spot(t: Thing, now: List<Placed>): Placed? {
         val minutes = minutesOf(t) ?: return null
-        val gaps = gaps(t.key, now).filter { it.to - it.from >= minutes }
+        // One that was set already isn't Meru's pick: it stays near its time, anywhere in the day.
+        val gaps = gaps(t.key, now).let { if (t.at != null) it else day.inPart(it) }.filter { it.to - it.from >= minutes }
         if (gaps.isEmpty()) return null
         fun start(g: Gap) = nextQuarter(g.from).takeIf { it + minutes <= g.to } ?: g.from
         val was = t.at

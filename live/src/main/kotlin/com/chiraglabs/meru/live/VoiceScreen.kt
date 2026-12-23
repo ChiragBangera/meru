@@ -206,7 +206,7 @@ private fun EventPanel(card: EventCard, call: LiveCall) {
                 // Meru opens links itself, and only after a tap: this fills its field.
                 EventCard.Act.LOOK_INSIDE -> meru?.let { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, ("webcal://" + b.value.substringAfter("://")).toUri()).setPackage(it)) } }
                 else -> if (b.act == EventCard.Act.SEE_DATES && !call.answer(DatesDesk.SEE)) Unit else if (!context.openFor(b, meru ?: context.packageName) && meru != null)
-                    context.packageManager.getLaunchIntentForPackage(meru)?.let { runCatching { context.startActivity(it) } }
+                    context.packageManager.getLaunchIntentForPackage(meru)?.let { runCatching { context.startActivity(it.placed(b)) } }
             }
         })
     }
