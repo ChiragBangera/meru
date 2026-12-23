@@ -1,6 +1,6 @@
 # PRD 2 · One calendar
 
-**All three phases merged, checked with made-up calendars · Not on Play · Checks with a real Google account are open**
+**All three phases merged, checked with made-up calendars · Not on Play · Passed with one event in a real Google account, 23 Dec 2026**
 
 [Roadmap](ROADMAP.md) · [Coverage and evidence](TRACE.md) · [Voice](PRD-1-voice-brain.md) · [Feeds](PRD-3-calendar-feeds.md) · [Planning](PRD-4-plan-day-week.md)
 
