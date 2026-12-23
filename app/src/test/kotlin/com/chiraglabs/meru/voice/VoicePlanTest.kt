@@ -130,6 +130,81 @@ class VoicePlanTest {
         assertTrue(plan(args("free") { put("from", "Friday") }, "When am I free on Friday?").has("error"))
     }
 
+    @Test fun `free time before work is told, and nothing is suggested there`() = runBlocking<Unit> {
+        habit("Guitar")
+        val r = plan(args("free") { put("from", "2026-12-24") }, "When am I free Thursday morning?")
+        val free = r.getJSONArray("days").getJSONObject(0).getJSONArray("free")
+        assertTrue(r.toString(), free.getString(0).endsWith("-09:30") && free.getString(1) == "19:00-23:00")
+        assertTrue(r.getString("say"), r.getString("say").contains("9:30 am"))
+        assertTrue(plan(args("suggest") { put("from", "2026-12-24") }, "Plan Thursday").times().all { it >= "19:00" })
+    }
+
+    /** When each suggested thing starts. */
+    private fun JSONObject.times() = getJSONArray("days").let { l -> (0 until l.length()).flatMap { n -> l.getJSONObject(n).optJSONArray("suggested").let { s -> (0 until (s?.length() ?: 0)).map { s.getString(it).take(5) } } } }
+
+    @Test fun `only the part of the day they name is planned, also after a change`() = runBlocking<Unit> {
+        now = date.plusDays(4).atTime(12, 0)
+        val jobs = listOf("Paint the shelf", "Clean the oven", "Sort photos").map { task(it, 120, date.plusDays(4)) }
+        fun evening(r: JSONObject, n: Int) = r.times().let { t -> assertTrue("$t in $r", t.size == n && t.all { it >= "17:00" }) }
+        val r = plan(args("suggest"), "Plan my evening")
+        evening(r, 2)
+        assertTrue("the third has no room then", r.has("no_room"))
+        assertTrue("the rest of the day is still open", r.getJSONArray("days").getJSONObject(0).getJSONArray("free").getString(0).startsWith("12:00"))
+        val out = plan(args("change") { items(item("t${jobs[0]}") { put("out", true) }) }, "Plan my evening", "Leave painting the shelf out")
+        evening(out, 1)
+        // A time they say themselves goes where they say.
+        val moved = plan(args("change") { items(item("t${jobs[1]}") { put("time", "14:00") }) }, "Leave painting the shelf out", "Put the oven at two in the afternoon")
+        assertTrue(moved.toString(), "14:00" in moved.times())
+        plan(args("drop"), "Put the oven at two in the afternoon", "No")
+        evening(plan(args("suggest"), "What should I do tonight?"), 2)
+        evening(plan(args("suggest"), "Can you plan the rest of this evening, please?"), 2)
+    }
+
+    @Test fun `a part of the day that isn't what they want planned changes nothing`() = runBlocking<Unit> {
+        now = date.plusDays(4).atTime(12, 0)
+        task("Paint the shelf", 60, date.plusDays(4))
+        for (words in listOf("Plan my day", "Plan the rest of my day, I was busy in the morning", "Plan my day around my evening walk", "Plan my evening walk", "Plan my afternoon and evening",
+            "I'm busy this evening, plan the rest of the day", "Plan my day but not the evening", "Plan my afternoon"))
+            assertEquals(words, listOf("12:00"), plan(args("suggest"), words).times())
+        for (words in listOf("Plan my evening around dinner", "Organise tonight", "What can I do this evening?", "Plan my Saturday evening for me"))
+            assertEquals(words, listOf("17:00"), plan(args("suggest"), words).times())
+    }
+
+    @Test fun `evenings of a week are every evening, and one evening beside a whole day isn't`() = runBlocking<Unit> {
+        now = date.plusDays(4).atTime(12, 0)
+        habit("Guitar")
+        assertEquals(listOf("17:00", "17:00"), plan(args("suggest"), "Plan my evenings this week").times())
+        val both = plan(args("suggest") { put("from", "2026-12-26"); put("to", "2026-12-27") }, "Plan this evening and tomorrow")
+        assertTrue(both.toString(), both.times().last() < "17:00")
+    }
+
+    @Test fun `the part they named is kept while Meru asks for their hours`() = runBlocking<Unit> {
+        now = date.plusDays(4).atTime(12, 0)
+        hours = PlanHours(folder.root.resolve("none.json")) { date }
+        voice = VoiceActions(repo, db, now = { now.atZone(zone).toInstant().toEpochMilli() }, zone = zone, plan = VoicePlan(PlanDesk(repo, google, hours, zone, { null }) { now }, { calendar }, { false }))
+        task("Paint the shelf", 60, date.plusDays(4))
+        plan(args("suggest"), "Plan my evening")
+        val r = plan(args("hours") { put("work_days", "weekdays"); put("work_start", "09:00"); put("work_end", "17:00"); put("day_ends", "23:00") }, "Plan my evening", "Nine to five on weekdays, and my day ends at eleven")
+        assertEquals(r.toString(), listOf("17:00"), r.times())
+    }
+
+    @Test fun `on a Sunday a week is today, and next week is offered`() = runBlocking<Unit> {
+        now = date.plusDays(5).atTime(12, 0)
+        task("Paint the shelf", 60, date.plusDays(5))
+        fun JSONObject.dates() = getJSONArray("days").let { l -> (0 until l.length()).map { l.getJSONObject(it).getString("day").substringAfter(" ").take(10) } }
+        val r = plan(args("suggest"), "Plan my week")
+        assertEquals(listOf("2026-12-27"), r.dates())
+        assertTrue(r.getString("say"), r.getString("say").contains("next week"))
+        // One question at a time, and it is about today.
+        assertTrue(r.getString("say").endsWith("Shall I set that?"))
+        val next = plan(args("suggest"), "Plan my week", "No, plan next week")
+        assertEquals("2026-12-28" to "2027-01-03", next.dates().let { it.first() to it.last() })
+        assertFalse(next.getString("say").contains("ends today"))
+        assertFalse(plan(args("suggest"), "Plan my day").getString("say").contains("next week"))
+        now = date.plusDays(4).atTime(12, 0)
+        assertFalse("on a Saturday there is a week left", plan(args("suggest"), "Plan my week").getString("say").contains("next week"))
+    }
+
     @Test fun `an event is only ever busy`() = runBlocking<Unit> {
         evening()
         for (r in listOf(plan(args("free"), "When am I free?"), plan(args("suggest"), "Plan my evening"),

@@ -71,6 +71,18 @@ class DayRoomTest {
     }
 
     @Test
+    fun `before work is open too, though nothing is placed there`() {
+        val wednesday = tuesday.plusDays(1)
+        val r = room(listOf(event(420, 450)), date = wednesday)
+        assertEquals(listOf(Gap(390, 420), Gap(450, 570), Gap(1140, 1380)), r.open)
+        assertEquals(listOf(Gap(1140, 1380)), r.free)
+        assertEquals("what has passed isn't", listOf(Gap(480, 570), Gap(1140, 1380)), room(now = 480).open)
+        val night = Hours(setOf(DayOfWeek.TUESDAY), start = 1320, end = 360, after = 60, until = 1410)
+        assertEquals("a night's work and the rest after it aren't", listOf(Gap(420, 1410)), room(date = wednesday, hours = night).open)
+        assertEquals(emptyList<Gap>(), room(date = wednesday, whole = "Trip").open)
+    }
+
+    @Test
     fun `work past midnight takes up both days`() {
         val night = Hours(setOf(DayOfWeek.TUESDAY), start = 1320, end = 360, after = 30, until = 1410)
         val first = room(date = tuesday, now = 600, hours = night)

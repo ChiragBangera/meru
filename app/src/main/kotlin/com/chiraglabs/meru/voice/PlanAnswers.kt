@@ -22,6 +22,7 @@ import com.chiraglabs.meru.plan.Unfit
 import com.chiraglabs.meru.plan.WeekDraft
 import com.chiraglabs.meru.plan.What
 import com.chiraglabs.meru.plan.Why
+import com.chiraglabs.meru.ui.calendar.Gap
 import com.chiraglabs.meru.ui.calendar.lengthWords
 import org.json.JSONArray
 import org.json.JSONObject
@@ -36,9 +37,9 @@ internal class PlanAnswers(private val is24: () -> Boolean) {
 
     /** What's open and what's set, day by day. */
     fun free(seen: VoicePlan.Look, today: LocalDate, turnOn: String?): JSONObject {
-        val say = if (!seen.sure) unsure(seen) else seen.facts.joinToString(" ") { f -> "${day(f.day.date, today).replaceFirstChar(Char::uppercase)}: ${open(f)}." }
+        val say = if (!seen.sure) unsure(seen) else seen.facts.joinToString(" ") { f -> "${day(f.day.date, today).replaceFirstChar(Char::uppercase)}: ${open(f, f.day.open)}." }
         val lines = seen.facts.flatMap { f ->
-            val free = if (seen.sure) open(f).replaceFirstChar(Char::uppercase) else "Not counting your calendar"
+            val free = if (seen.sure) open(f, f.day.open).replaceFirstChar(Char::uppercase) else "Not counting your calendar"
             if (seen.facts.size == 1) listOf(Line(free)) else listOf(Line("${day(f.day.date, today).replaceFirstChar(Char::uppercase)} · $free"))
         }
         val card = if (turnOn != null) EventCard(Kind.ANSWER, "YOUR TIME", "Your calendar isn’t counted", listOf(Line("Voice can’t see Google Calendar yet, so Meru can’t say when you’re free.")), buttons = listOf(Button("Turn on", Act.TURN_ON, turnOn, main = true)))
@@ -210,9 +211,9 @@ internal class PlanAnswers(private val is24: () -> Boolean) {
     private fun taken(t: Taken) = if (t.what == What.EVENT) "busy" else "taken by ${t.title}"
     private fun short(s: String) = s.removeSuffix(".").replace(", so ", ". ")
 
-    private fun open(f: Facts): String {
+    /** [gaps]: where Meru may put something, unless they asked when they're free. */
+    private fun open(f: Facts, gaps: List<Gap> = f.day.gaps { true }): String {
         if (f.day.whole != null) return "busy all day"
-        val gaps = f.day.gaps { true }
         return if (gaps.isEmpty()) "no time free" else "free " + and(gaps.map { clockRange(it.from, it.to, is24()) })
     }
 
@@ -226,7 +227,7 @@ internal class PlanAnswers(private val is24: () -> Boolean) {
         val taken = (d?.there ?: f.day.taken).filter { it.to > now }
         if (f.day.whole != null) o.put("busy", "all day")
         else {
-            if (sure) o.put("free", JSONArray(f.day.gaps { true }.map { span(it.from, it.to) }))
+            if (sure) o.put("free", JSONArray((if (d == null) f.day.open else f.day.gaps { true }).map { span(it.from, it.to) }))
             val busy = taken.filter { it.what == What.EVENT }.fold(emptyList<Pair<Int, Int>>()) { all, t -> if (all.isNotEmpty() && t.from <= all.last().second) all.dropLast(1) + (all.last().first to maxOf(all.last().second, t.to)) else all + (t.from to t.to) }
             if (busy.isNotEmpty()) o.put("busy", list(busy.map { span(it.first, it.second) }, maxOf(most, 6)))
         }
