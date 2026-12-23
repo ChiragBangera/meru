@@ -72,6 +72,46 @@ class TurnParityTest {
         assertEquals(10 to 0, allowed to stale)
     }
 
+    /** "Undo that", so soon after "Yes" that its words were joined to it: they are a sentence of their own. */
+    @Test fun undoSaidRightAfterAnActionWorksOnce() {
+        val meru = FakeMeru({ Evals.NOW }, Evals.ZONE)
+        val script = ScriptedProvider()
+        val replies = LinkedBlockingQueue<JSONObject>()
+        lateinit var session: LiveSession
+        val tools = Tools(meru, null, heard = { session.heard() }, turn = { session.utterance })
+        session = LiveSession(options, script, tools::run, { null }, Recorder(), isWrite = Brain::changed)
+        fun act(name: String, vararg kv: Pair<String, Any>): JSONObject {
+            script.emit(ProviderEvent.Actions(listOf(ActionCall("$name${System.nanoTime()}", name, JSONObject().apply { kv.forEach { (k, v) -> put(k, v) } }))) { r -> r.forEach { replies.add(it.result) } })
+            return requireNotNull(replies.poll(4, TimeUnit.SECONDS)).also { script.emit(ProviderEvent.Content(complete = true)) }
+        }
+        fun says(words: String) = script.emit(ProviderEvent.Content(input = words))
+        fun water() = meru.snapshot().habits.single { it.id == "h2" }.amount
+        val before = water()
+        try {
+            session.start()
+            session.sendText("I drank a glass of water")
+            assertTrue(act("add_count", "habit" to "h2", "amount" to 1, "said" to "a glass of water").optBoolean("ok"))
+            session.sendText("Yes")
+            assertTrue(act("add_task", "title" to "Buy milk", "said" to "Yes").optBoolean("ok"))
+            // Its words come before Google says that anyone spoke.
+            says(" Undo that")
+            script.emit(ProviderEvent.Activity("speech", true))
+            val undone = act("undo")
+            assertTrue(undone.toString(), undone.optBoolean("ok"))
+            assertTrue(meru.snapshot().tasks.none { it.title == "Buy milk" })
+            assertEquals(listOf("I drank a glass of water", "Yes", "Undo that"), session.heard())
+            // The rest of the sentence, a second call for it and a noise in the room undo nothing more.
+            says(" please")
+            act("undo")
+            script.emit(ProviderEvent.Activity("speech", true))
+            act("undo")
+            assertEquals(before + 1, water(), 0.0)
+            assertEquals(3, session.heard().filter { it.isNotEmpty() }.size)
+        } finally {
+            session.stop()
+        }
+    }
+
     @Test fun lastFinisherDecidesOnce() {
         for (first in listOf("a", "b", "both")) {
             for (failure in listOf(false, true)) {
