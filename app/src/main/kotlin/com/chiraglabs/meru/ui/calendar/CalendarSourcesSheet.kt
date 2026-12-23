@@ -310,7 +310,7 @@ private fun ColumnScope.ChooseSheetBody(
         sources.groupBy { it.account }.forEach { (account, list) ->
             val style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp)
             if (!hasAllSwitch(list)) Text(account, style = style, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp).semantics { heading() })
-            else Row(Modifier.padding(start = 20.dp, end = 18.dp, top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            else Row(Modifier.padding(start = 20.dp, end = 34.dp, top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(account, style = style, modifier = Modifier.weight(1f).semantics { heading() })
                 Spacer(Modifier.width(12.dp))
                 Text("All", style = style, color = scheme.onSurfaceVariant)
