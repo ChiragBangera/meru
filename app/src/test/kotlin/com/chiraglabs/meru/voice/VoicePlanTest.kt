@@ -168,6 +168,22 @@ class VoicePlanTest {
         assertTrue(plan(args("set"), "Forget the whole plan for today", "Yes").has("error"))
     }
 
+    @Test fun `the day a thing is on already may come along when another one's day was said`() = runBlocking<Unit> {
+        val guitar = habit("Guitar", weekly = 3); val shelf = task("Paint the shelf", 60, date.plusDays(1)); val pack = task("Pack", 30)
+        val words = "Leave painting the shelf out, and put guitar on Friday at eight in the evening"
+        val r = plan(args("suggest"), "Plan my week")
+        val on = r.getJSONArray("days").let { l -> (0 until l.length()).map { l.getJSONObject(it) } }.first { it.optJSONArray("suggested").toString().contains("Paint") }.getString("day").substringAfter(" ").take(10)
+        assertFalse("not the day they said", on == "2026-12-25")
+        val c = plan(args("change") { items(item("t$shelf") { put("out", true); put("day", on) }, item("h$guitar") { put("day", "2026-12-25"); put("time", "20:00") }) }, "Plan my week", words)
+        assertTrue(c.toString(), c.getString("brief").contains("Paint the shelf is out") && c.getString("brief").contains("Guitar at 8 pm on Friday"))
+        // Its own part of the sentence names no day, so staying where it is isn't against their words.
+        val both = plan(args("change") { items(item("t$pack") { put("day", "2026-12-22"); put("time", "21:00") }, item("h$guitar") { put("day", "2026-12-25"); put("time", "19:00") }) }, words, "Put packing at nine, and guitar on Friday at seven in the evening")
+        assertTrue(both.toString(), both.optBoolean("needs_answer"))
+        // The day they did name for it still counts.
+        val wrong = plan(args("change") { items(item("h$guitar") { put("day", "2026-12-24"); put("time", "20:00") }) }, words, "Put guitar on Friday at eight")
+        assertTrue(wrong.toString(), wrong.getString("error").contains("Guitar") && wrong.getString("error").contains("2026-12-25"))
+    }
+
     @Test fun `an approval with set it or go ahead behind it is a yes`() = runBlocking<Unit> {
         evening()
         for (yes in listOf("Looks good, set it.", "Sounds good, go ahead", "Perfect, lock it in", "That's fine, do it please")) {

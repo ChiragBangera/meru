@@ -28,6 +28,7 @@ class PlanTurnTest {
             calls += name to JSONObject(args.toString())
             if (name == "answer_event") return set()
             if (name != PlanActions.NAME) return fake.call(name, args, heard)
+            if (args.optString("do") == "hours") return JSONObject().put("error", "work_end isn't a time they said")
             return when (args.optString("do")) {
                 "free" -> JSONObject().put("ok", true).put("changed", false).put("say", "Today: free 7:45–8:45 pm.").put("days", days(1))
                 "suggest" -> JSONObject().put("needs_answer", true).put("changed", false).put("say", "Guitar at 7:45 pm for 45 min. Shall I set that?").put("days", days(if (args.has("to")) 5 else 1))
@@ -118,6 +119,15 @@ class PlanTurnTest {
             assertTrue("$no: ${events.claims}", events.claims.isEmpty())
         }
         assertFalse(TalkBackRules.isRefusal("No, leave the shelf out"))
+    }
+
+    @Test fun theSameRefusalOverAndOverIsStopped() {
+        session.sendText("I work until six")
+        repeat(2) { assertFalse(call("plan", "do" to "hours").getString("error").contains("don't call")) }
+        val third = call("plan", "do" to "hours").getString("error")
+        assertTrue(third, third.startsWith("work_end isn't a time they said") && third.contains("don't call it again"))
+        session.sendText("I mean until seven")
+        assertFalse("a new sentence starts again", call("plan", "do" to "hours").getString("error").contains("don't call"))
     }
 
     @Test fun aYesAfterSomethingElseWasSavedIsNotSentToThePlan() {

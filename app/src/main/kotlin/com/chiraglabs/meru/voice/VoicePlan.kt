@@ -268,7 +268,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val low = text.lowercase()
         val time = clock(i, "time"); val after = clock(i, "after"); val before = clock(i, "before")
         if (listOf("time", "after", "before").any { i.optString(it).isNotBlank() && clock(i, it) == null }) return "time, after and before must be HH:MM"
-        val day = date(i, "day"); val from = date(i, "on")
+        var day = date(i, "day"); val from = date(i, "on")
         if (i.optString("day").isNotBlank() && day == null || i.optString("on").isNotBlank() && from == null) return "day and on must be YYYY-MM-DD"
         val minutes = if (i.has("minutes")) i.optInt("minutes").takeIf { it in 5..720 } ?: return "minutes must be 5 to 720" else null
         val out = i.optBoolean("out")
@@ -277,15 +277,21 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         if (!said.asksChange && !ASKS.containsMatchIn(low) && !names(title, low) && said.whole.let { it.new.times + it.old.times }.isEmpty() && said.whole.let { it.new.days + it.old.days }.isEmpty()) return "they didn't ask for a change. Nothing was changed"
         val times = said.whole.let { it.old.times + it.new.times }
         if (time != null && times.isNotEmpty() && !said.whole.relative && !heard(said, time)) return "that isn't the time they said. Pass the time they said, or ask"
-        val days = said.whole.let { it.old.days + it.new.days }
-        if (day != null && days.isNotEmpty() && day !in days && !said.whole.relative && !(day == today && THIS_DAY.containsMatchIn(low))) return "they said ${days.sorted().joinToString(" or ")}, not $day"
-        if (day != null && day < today) return "$day has passed. Ask for another day"
-        val anyway = i.optBoolean("anyway") && ANYWAY.containsMatchIn(low)
-
         val drafted = own?.takeIf { it.has(key) }?.draft
         // Where it stands in the suggestion, and what is really set besides that.
         val sits = drafted?.sits(key).orEmpty()
         val on = if (key.startsWith("t:")) sits.keys.toList().ifEmpty { desk.days(key) } else (sits.keys + (desk.days(key) - sits.values.filterNotNull().toSet())).sorted()
+        val days = said.whole.let { it.old.days + it.new.days }
+        if (day != null && days.isNotEmpty() && day !in days && !said.whole.relative && !(day == today && THIS_DAY.containsMatchIn(low))) {
+            // In "leave the shelf out and put guitar on Friday" the shelf's day is only where it is, or where it would be anyway.
+            val its = low.split(CLAUSE).filter { names(title, it) }
+            val unsaid = many > 1 && its.isNotEmpty() && its.all { c -> SaidWords(c, today).whole.let { it.old.days + it.new.days }.isEmpty() }
+            if (!unsaid || day !in on && !out && (on.isNotEmpty() || day != today)) return "for $title they said ${days.sorted().joinToString(" or ")}, not $day. Pass that day, or no day if it wasn't for $title"
+            if (day !in on) day = null
+        }
+        if (day != null && day < today) return "$day has passed. Ask for another day"
+        val anyway = i.optBoolean("anyway") && ANYWAY.containsMatchIn(low)
+
         val habit = seen.habits[key.substringAfter(':').toLong()]?.takeIf { key.startsWith("h:") }
         val period = habit != null && (habit.frequencyMode == FrequencyMode.WEEKLY.ordinal || habit.frequencyMode == FrequencyMode.MONTHLY.ordinal)
         val wanted = day ?: said.whole.new.days.singleOrNull()?.takeIf { many == 1 }
