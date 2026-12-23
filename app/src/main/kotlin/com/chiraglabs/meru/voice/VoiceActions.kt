@@ -788,7 +788,9 @@ class VoiceActions(
                 return err("Ask before deleting ${h.title} forever: it removes its whole history. Delete without forever to archive it instead.")
             }
             repo.hardDeleteHabit(h.id)
-            remember("delete ${h.title} forever") { throw IllegalStateException("A permanent delete can't be undone.") }
+            // Said once by an undo and then gone, so what came before it can still be undone.
+            events?.close()
+            push("delete ${h.title} forever") { err("${h.title} was deleted forever, so that can't be undone. Tell them. Undo again only if they ask, for the change before it.") }
             return ok("Deleted ${h.title} forever and removed its history.")
         }
         if (h.deleted) return ok("${h.title} is already archived.").put("changed", false)
@@ -1038,7 +1040,8 @@ class VoiceActions(
 
     private suspend fun undoLast(): JSONObject {
         val (label, back) = undo.lastOrNull() ?: return err("nothing to undo")
-        val said = back()
+        // What can't be undone any more goes too: kept, it would block everything before it.
+        val said = runCatching { back() }.getOrElse { err("Meru couldn't undo that ($label): ${(it.message ?: it.javaClass.simpleName).take(200)}") }
         // The phone didn't answer: it stays the next thing to undo.
         if (said?.optBoolean("again") != true) undo.removeLast()
         events?.close()
