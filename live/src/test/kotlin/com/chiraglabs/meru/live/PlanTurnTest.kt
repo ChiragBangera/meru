@@ -31,6 +31,7 @@ class PlanTurnTest {
             return when (args.optString("do")) {
                 "free" -> JSONObject().put("ok", true).put("changed", false).put("say", "Today: free 7:45–8:45 pm.").put("days", days(1))
                 "suggest" -> JSONObject().put("needs_answer", true).put("changed", false).put("say", "Guitar at 7:45 pm for 45 min. Shall I set that?").put("days", days(if (args.has("to")) 5 else 1))
+                    .apply { if (args.has("to")) put("brief", "Today: Guitar at 7:45 pm. 4 more on the other days. Shall I set that?") }
                     .put(EventCard.KEY, EventCard(EventCard.Kind.ASK, "YOUR TURN", "A plan for today", buttons = listOf(EventCard.Button("Set it", EventCard.Act.ANSWER, "p1"))).json())
                 "set" -> set()
                 "drop" -> JSONObject().put("ok", true).put("changed", false).put("say", "Okay. Nothing changed.")
@@ -143,10 +144,14 @@ class PlanTurnTest {
 
     @Test fun withoutTheCardEverythingIsSaid() {
         session.sendText("Plan my week")
-        assertTrue(call("plan", "do" to "suggest", "to" to "2026-12-20").getString("next").contains("main points"))
+        val seen = call("plan", "do" to "suggest", "to" to "2026-12-20")
+        assertTrue(seen.toString(), seen.getString("say").startsWith("Today: Guitar") && seen.getString("next").contains("only this"))
+        assertFalse(seen.has("brief"))
         screen = false
         session.sendText("Plan my week again")
-        assertTrue(call("plan", "do" to "suggest", "to" to "2026-12-20").getString("next").contains("every day"))
+        val unseen = call("plan", "do" to "suggest", "to" to "2026-12-20")
+        assertTrue(unseen.toString(), unseen.getString("say").startsWith("Guitar at") && unseen.getString("next").contains("every day"))
+        assertFalse(unseen.has("brief"))
     }
 
     @Test fun theLogKeepsNoTimesAndNoNames() {

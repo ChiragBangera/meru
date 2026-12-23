@@ -156,6 +156,46 @@ class VoicePlanTest {
         assertEquals(1185 to 1290, row(pack).plannedMinute to put(guitar)!!.minute)
     }
 
+    @Test fun `an approval with set it or go ahead behind it is a yes`() = runBlocking<Unit> {
+        evening()
+        for (yes in listOf("Looks good, set it.", "Sounds good, go ahead", "Perfect, lock it in", "That's fine, do it please")) {
+            plan(args("suggest"), "Plan the rest of my day")
+            val r = plan(args("set"), "Plan the rest of my day", yes)
+            assertTrue("$yes: $r", r.optBoolean("changed"))
+            voice.call("undo", JSONObject(), listOf("Undo that"))
+        }
+        for (no in listOf("Looks good, set it for Friday", "Good, but move guitar", "Looks good, set it at nine")) {
+            plan(args("suggest"), "Plan the rest of my day")
+            assertTrue(no, plan(args("set"), "Plan the rest of my day", no).has("error"))
+            assertNull(no, put(guitar))
+        }
+    }
+
+    @Test fun `a time that has passed this morning asks about tonight`() = runBlocking<Unit> {
+        evening()
+        plan(args("suggest"), "Plan the rest of my day")
+        val r = plan(args("change") { items(item("t$pack") { put("time", "09:45") }) }, "Plan the rest of my day", "Put packing at a quarter to ten instead")
+        assertTrue(r.toString(), r.optString("error").contains("21:45"))
+        val next = plan(args("change") { items(item("t$pack") { put("time", "21:45") }) }, "Plan the rest of my day", "Put packing at a quarter to ten instead")
+        assertTrue(next.toString(), next.getJSONArray("days").toString().contains("21:45-22:15 Pack"))
+        // Said as the morning, it is the morning: the nearest time that is left is offered.
+        val am = plan(args("change") { items(item("t$pack") { put("time", "09:45") }) }, "Plan the rest of my day", "No, put packing at 9:45 am")
+        assertFalse(am.toString(), am.has("error"))
+    }
+
+    @Test fun `a week has a short version for when the times are on the screen`() = runBlocking<Unit> {
+        habit("Guitar"); val shelf = task("Paint the shelf", 60)
+        val r = plan(args("suggest"), "Plan my week")
+        val brief = r.getString("brief")
+        assertTrue(brief, brief.startsWith("Today: ") && brief.contains("Paint the shelf at") && !brief.contains("Thursday:") && brief.contains("5 more on the other days") && brief.endsWith("Shall I set that?"))
+        val c = plan(args("change") { items(item("t$shelf") { put("day", "2026-12-24"); put("time", "20:00") }) }, "Plan my week", "Put painting the shelf on Thursday at eight in the evening")
+        val changed = c.getString("brief")
+        assertTrue(changed, changed.contains("Paint the shelf at 8") && changed.contains("on Thursday") && !changed.contains("Friday") && changed.endsWith("Shall I set that?"))
+        val out = plan(args("change") { items(item("t$shelf") { put("out", true) }) }, "Plan my week", "Put painting the shelf on Thursday at eight in the evening", "Leave painting the shelf out").getString("brief")
+        assertTrue(out, out.contains("Paint the shelf is out"))
+        assertFalse("one day is said in full", plan(args("suggest"), "Plan my evening").has("brief"))
+    }
+
     @Test fun `yes to something else, or much later, sets nothing`() = runBlocking<Unit> {
         evening()
         plan(args("suggest"), "Plan my evening")

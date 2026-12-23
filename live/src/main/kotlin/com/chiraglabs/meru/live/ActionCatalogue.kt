@@ -143,11 +143,11 @@ internal object ActionCatalogue {
             }
             .apply {
                 fun list(vararg of: Pair<String, JSONObject>) = JSONObject().put("type", "ARRAY").put("items", JSONObject().put("type", "OBJECT").put("properties", JSONObject().apply { of.forEach { (k, v) -> put(k, v) } }))
-                if (has(PlanActions.NAME)) put(fn(PlanActions.NAME, "Plan days. Meru picks the times.", JSONObject()
-                    .put("do", str("free, suggest, change, set (their yes), drop (their no) or hours"))
+                if (has(PlanActions.NAME)) put(fn(PlanActions.NAME, "Free time and plans. Meru picks the times.", JSONObject()
+                    .put("do", str("suggest (a plan), free (their free time), change, set (a yes), drop (a no) or hours"))
                     .put("from", str()).put("to", str())
-                    .put("items", list("item" to str("Id"), "day" to str("New day"), "on" to str("Its day, if several"), "time" to str(), "after" to str(), "before" to str(),
-                        "minutes" to num(), "out" to of("BOOLEAN", "Take it off"), "anyway" to of("BOOLEAN", "They accept a clash")))
+                    .put("items", list("item" to str("Id"), "day" to str("YYYY-MM-DD"), "on" to str("Its day, if several"), "time" to str("HH:MM"), "after" to str(), "before" to str(),
+                        "minutes" to num(), "out" to of("BOOLEAN", "Take it off"), "anyway" to of("BOOLEAN", "Despite a clash")))
                     .put("busy", list("day" to str(), "from" to str(), "to" to str(), "out" to of("BOOLEAN", "Free after all")))
                     .put("work_days", str("or none")).put("work_start", str()).put("work_end", str()).put("day_ends", str())
                     .put("day_off", str()).put("day_on", str()).put("remind", of("BOOLEAN", "")), listOf("do")))
