@@ -14,7 +14,7 @@ internal object TalkBackRules {
         return !QUESTION_START.containsMatchIn(t)
     }
 
-    private val REFUSAL = Regex("""^(no|nope|nah|no thanks|no thank you|cancel|cancel that|never mind|nevermind|forget it|leave it)$""")
+    private val REFUSAL = "(no|nope|nah|no thanks|no thank you|cancel|cancel that|never mind|nevermind|forget it|leave it|not now)".let { Regex("^$it([,.! ]+$it)*$") }
 
     private const val NOD = "(yes|yeah|yep|yup|ok|okay|all right|alright|right|that's right|correct|sure|good|great|perfect|nice|cool|thanks|thank you|thanks a lot)"
     private val NODS = Regex("^$NOD([,.! ]+($NOD|meru|please))*$")

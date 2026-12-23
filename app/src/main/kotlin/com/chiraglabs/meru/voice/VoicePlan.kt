@@ -98,7 +98,8 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
             "suggest" -> { val days = range(a, said); if (days is Range.No) fail(days.why) else { readBusy(a, said)?.let { return it }; suggest((days as Range.Days).all, text) } }
             "change" -> change(a, text, said)
             "set" -> notYet(text, said)
-            "drop" -> drop(text)
+            // "Leave the shelf out" is about the shelf, not a no to all of it.
+            "drop" -> if (open?.let { o -> (o.draft.placed.map { it.second.key } + o.draft.unsized.map { it.key }).any { k -> names(o.draft.thing(k)?.title.orEmpty(), text) } } == true) fail("they said more than no, so the suggestion is still open. Use change with items: out for what to leave out, day and time for what moves") else drop(text)
             "hours" -> hours(a, text, said)
             else -> fail("do must be free, suggest, change, set, drop or hours")
         }

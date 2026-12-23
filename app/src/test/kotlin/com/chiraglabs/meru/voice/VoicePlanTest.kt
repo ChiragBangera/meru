@@ -156,6 +156,18 @@ class VoicePlanTest {
         assertEquals(1185 to 1290, row(pack).plannedMinute to put(guitar)!!.minute)
     }
 
+    @Test fun `leaving one thing out is not a no to all of it`() = runBlocking<Unit> {
+        evening()
+        plan(args("suggest"), "Plan the rest of my day")
+        val r = plan(args("drop"), "Plan the rest of my day", "Leave packing out, and put guitar at half past nine")
+        assertTrue(r.toString(), r.optString("error").contains("change"))
+        val c = plan(args("change") { items(item("t$pack") { put("out", true) }, item("h$guitar") { put("time", "21:30") }) }, "Plan the rest of my day", "Leave packing out, and put guitar at half past nine")
+        assertTrue(c.toString(), c.optBoolean("needs_answer") && !c.getString("say").contains("Pack at"))
+        // A no in other words still ends it.
+        assertTrue(plan(args("drop"), "Leave packing out, and put guitar at half past nine", "Forget the whole plan for today").optBoolean("ok"))
+        assertTrue(plan(args("set"), "Forget the whole plan for today", "Yes").has("error"))
+    }
+
     @Test fun `an approval with set it or go ahead behind it is a yes`() = runBlocking<Unit> {
         evening()
         for (yes in listOf("Looks good, set it.", "Sounds good, go ahead", "Perfect, lock it in", "That's fine, do it please")) {

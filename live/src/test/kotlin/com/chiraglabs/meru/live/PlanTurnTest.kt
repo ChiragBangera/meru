@@ -110,6 +110,16 @@ class PlanTurnTest {
         assertFalse(meru.calls.any { it.first == "undo" })
     }
 
+    @Test fun aLongerNoIsStillANo() {
+        for (no in listOf("No, leave it.", "No thanks, never mind", "Nah. Not now")) {
+            session.sendText("Plan my evening, please"); call("plan", "do" to "suggest"); reply("Guitar at 7:45. Shall I set that?")
+            // Gemini answers it without calling anything: there is nothing it should have done.
+            session.sendText(no); reply("Got it, I won't schedule anything for now.")
+            assertTrue("$no: ${events.claims}", events.claims.isEmpty())
+        }
+        assertFalse(TalkBackRules.isRefusal("No, leave the shelf out"))
+    }
+
     @Test fun aYesAfterSomethingElseWasSavedIsNotSentToThePlan() {
         session.sendText("Plan my evening"); call("plan", "do" to "suggest"); reply("Guitar at 7:45. Shall I set that?")
         session.sendText("I drank two glasses of water"); assertTrue(call("add_count", "habit" to "h2", "amount" to 2, "said" to "two glasses of water").toString(), meru.calls.last().first == "add_count")
