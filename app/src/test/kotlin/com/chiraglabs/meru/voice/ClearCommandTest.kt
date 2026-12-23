@@ -669,6 +669,20 @@ class ClearCommandTest {
         assertEquals("45 was never said", false, task().durationMinutes == 45)
     }
 
+    /** What the real Gemini sent once: six as the time, and an hour. */
+    @Test fun theEndIsNotTakenForTheStart() {
+        says("Add a task to review slides tomorrow from 5:00 to 6:00 in the evening")
+        val day = "due_date" to today.plusDays(1).toString()
+        val no = call("add_task", "title" to "Review slides", day, "due_time" to "18:00", "minutes" to 60).getString("error")
+        assertTrue(no, no.contains("starts") && no.contains("18:00"))
+        assertTrue(runBlocking { db.taskDao().observeAll().first() }.isEmpty())
+        saved("add_task", call("add_task", "title" to "Review slides", day, "due_time" to "17:00", "minutes" to 60))
+        val task = runBlocking { db.taskDao().observeAll().first() }.single()
+        says("Move the slides task to between seven and eight tomorrow")
+        assertTrue(call("update_task", "task" to "t${task.id}", "due_time" to "20:00", "minutes" to 60).getString("error").contains("starts"))
+        assertEquals(at(today.plusDays(1), 17, 0), runBlocking { db.taskDao().getById(task.id) }!!.dueAt)
+    }
+
     @Test fun aLengthThatIsNotSavedIsSaid() {
         says("Add a task to review slides at 5 today")
         val r = call("add_task", "title" to "Review slides", "due_date" to today.toString(), "due_time" to "17:00", "minutes" to 45)

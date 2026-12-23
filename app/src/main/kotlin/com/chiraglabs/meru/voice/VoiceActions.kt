@@ -918,7 +918,7 @@ class VoiceActions(
         if (stage != null && stage.id == STAGE_DONE) return err("Add the task first, then complete it.")
         val tagIds = resolveTags(strings(a.optJSONArray("tags"))) ?: return miss!!
         val lead = if (dueAt != null && !allDay) before(a, dueAt, null) else Lead.NONE
-        val (minutes, noLength) = taskLength(a, dueAt.takeIf { !allDay }, spoken, heard)
+        val (minutes, noLength) = taskLength(a, dueAt.takeIf { !allDay }, spoken, heard) ?: return miss!!
         var t = TaskEntity(
             title = title, dueAt = dueAt, allDay = allDay, priority = priority(a.optString("priority"), 1),
             checklistJson = encodeChecklist(strings(a.optJSONArray("checklist")).map { ChecklistItem(it) }),
@@ -946,10 +946,16 @@ class VoiceActions(
         ).put("id", "t$id").put(EventCard.KEY, taskCard(saved).json()).problem(noLength)
     }
 
-    /** The length the voice sent: its minutes when their words hold it, else what to say about it. */
-    private fun taskLength(a: JSONObject, due: Long?, spoken: String, heard: List<String>): Pair<Int?, String?> {
+    /** The length the voice sent: its minutes when their words hold it, else what to say about it. Null, with [miss] set: it sent the end as the time. */
+    private fun taskLength(a: JSONObject, due: Long?, spoken: String, heard: List<String>): Pair<Int?, String?>? {
         val sent = a.optInt("minutes").takeIf { it != 0 } ?: return null to null
-        val said = TaskLength.said(sent, heard.ifEmpty { listOf(spoken) }, due?.let { LocalTime.ofInstant(Instant.ofEpochMilli(it), zone) }, today)
+        val lines = heard.ifEmpty { listOf(spoken) }
+        val at = due?.let { LocalTime.ofInstant(Instant.ofEpochMilli(it), zone) }
+        val said = TaskLength.said(sent, lines, at, today)
+        if (!said && at != null && a.optString("due_time").isNotBlank() && TaskLength.isEnd(at, lines, today)) {
+            miss = err("due_time is when it starts, and $at is when they said it ends. Nothing was saved. Send the start and the minutes")
+            return null
+        }
         return if (said) sent to null else null to "The length of $sent minutes was not saved: their words don't give it. Ask how long it takes, or send update_task with the minutes they said."
     }
 
@@ -1001,7 +1007,7 @@ class VoiceActions(
             u = u.copy(dueAt = d, allDay = allDay, reminderEnabled = lead != Lead.NONE, remindBefore = lead.takeIf { it != Lead.NONE })
             changed += "due ${whenOf(u)}" + reminderWords(u)
         }
-        val (minutes, noLength) = taskLength(a, u.dueAt?.takeIf { !u.allDay }, spoken, heard)
+        val (minutes, noLength) = taskLength(a, u.dueAt?.takeIf { !u.allDay }, spoken, heard) ?: return miss!!
         minutes?.takeIf { it != u.durationMinutes }?.let {
             // A planned task is that long in its plan too.
             u = u.copy(durationMinutes = it, plannedMinutes = if (u.plannedMinutes != null) it else null)

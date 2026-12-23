@@ -291,7 +291,7 @@ class BrainTest {
             val date = tool.getJSONObject("parameters").getJSONObject("properties").optJSONObject("date")
             assertEquals(name, "STRING", date?.optString("type"))
         }
-        assertTrue(Brain.instructions("English", Evals.NOW, Evals.ZONE, meru()).contains("date only if that part wasn't today"))
+        assertTrue(Brain.instructions("English", Evals.NOW, Evals.ZONE, meru()).contains("date only if it wasn't done today"))
     }
 
     @Test fun aTaskCanBeGivenALength() {

@@ -6,10 +6,16 @@ import java.time.LocalTime
 
 /** How long a task takes is the voice's to work out. It counts when their words hold that length, or the end it gives. */
 internal object TaskLength {
+    /** Whether [due] is where what they said ends: "from five to six" with six sent as the time. */
+    fun isEnd(due: LocalTime, heard: List<String>, today: LocalDate) = heard.lastOrNull().orEmpty().let { ends(it.lowercase().replace('\u2019', '\''), today).any { e -> e.fits(due) } }
+
+    private fun ends(text: String, today: LocalDate) =
+        ENDS.findAll(text).mapNotNull { m -> SaidWords("at " + CLOCK.matchAt(text, m.range.last + 1)?.value.orEmpty(), today).whole.new.times.firstOrNull() }
+
     fun said(sent: Int, heard: List<String>, due: LocalTime?, today: LocalDate): Boolean = sent in 1 until DAY && (heard.all { it.isBlank() } || heard.any { line ->
         val text = line.lowercase().replace('\u2019', '\'').replace(NOT_LENGTH, " ")
         SpokenLength.named(text) && SpokenLength.holds(sent.toDouble(), text) ||
-            due != null && ENDS.findAll(text).any { m -> SaidWords("at " + CLOCK.matchAt(text, m.range.last + 1)?.value.orEmpty(), today).whole.new.times.firstOrNull()?.fits(due.plusMinutes(sent.toLong())) == true }
+            due != null && ends(text, today).any { it.fits(due.plusMinutes(sent.toLong())) }
     })
 
     private const val DAY = 1440
