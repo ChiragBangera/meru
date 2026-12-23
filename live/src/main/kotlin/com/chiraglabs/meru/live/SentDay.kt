@@ -9,7 +9,7 @@ object SentDay {
     fun of(raw: String): LocalDate? = DAY.matchEntire(raw.trim())?.let { m -> runCatching { LocalDate.parse(m.groupValues[1]) }.getOrNull() }
 
     /** The last day of a stretch that starts on [first]. Up to midnight doesn't count the day that begins then. */
-    fun last(raw: String, first: LocalDate?): LocalDate? = of(raw)?.let { d ->
-        if (first != null && d > first && DAY.matchEntire(raw.trim())?.groupValues?.get(2) == "00:00") d.minusDays(1) else d
+    fun last(raw: String, first: LocalDate): LocalDate? = of(raw)?.let { d ->
+        if (d > first && DAY.matchEntire(raw.trim())?.groupValues?.get(2) == "00:00") d.minusDays(1) else d
     }
 }

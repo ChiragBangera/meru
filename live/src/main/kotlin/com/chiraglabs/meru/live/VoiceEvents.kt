@@ -7,6 +7,7 @@ import com.chiraglabs.meru.live.EventCard.Kind
 import com.chiraglabs.meru.live.EventCard.Line
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -140,13 +141,16 @@ class VoiceEvents(
         fun date(key: String) = SentDay.of(a.optString(key))
         // "Thursday morning" says when. With a day to look at, it isn't part of a name.
         val dated = a.optString("from").isNotBlank() || a.optString("to").isNotBlank()
-        val query = a.optString("words").trim().let { w -> if (!dated) w else VoiceNames.words(w).filter { it !in WHEN && it !in VoiceNames.STOP }.joinToString(" ") }
+        val words = a.optString("words").trim()
+        val query = if (!dated) words else words.lowercase().split(NOT_A_WORD).filter { it.isNotEmpty() && it !in WHEN && it !in VoiceNames.STOP }.joinToString(" ")
         for (key in listOf("from", "to")) if (a.optString(key).isNotBlank() && date(key) == null) return JSONObject().put("error", "$key must be YYYY-MM-DD")
         val from = date("from") ?: today
         val last = (SentDay.last(a.optString("to"), from) ?: if (a.optString("from").isNotBlank()) from else today.plusDays(if (query.isEmpty()) 7 else FAR)).coerceIn(from, from.plusDays(366))
         val read = book.read(midnight(from), midnight(last.plusDays(1)))
         if (read.lost) return fail("calendar access is off, so nothing could be looked at", noAccess())
-        val hits = read.events.filter { e -> query.isEmpty() || VoiceNames.matches(query, e.title) || !e.busyOnly && VoiceNames.matches(query, e.place) }
+        fun named(q: String) = read.events.filter { e -> VoiceNames.matches(q, e.title) || !e.busyOnly && VoiceNames.matches(q, e.place) }
+        // "Night shift" is a name: the whole of it is tried before the part that can't be a time.
+        val hits = (if (query.isEmpty()) read.events else named(words).ifEmpty { named(query) })
             // A repeating event once, at its next time.
             .groupBy { it.calendar.key + it.id }.values.map { days -> days.firstOrNull { it.end > now() } ?: days.first() }
             .sortedWith(compareBy({ it.firstDay(zone) }, { !it.allDay }, { it.begin }))
@@ -967,7 +971,9 @@ class VoiceEvents(
         private const val MOST_CHOICES = 4
         private const val FAR = 90L
         /** Says when, not which. */
-        private val WHEN = setOf("morning", "afternoon", "evening", "night", "tonight")
+        private val WHEN = setOf("morning", "afternoon", "evening", "night", "tonight", "noon", "midnight", "tomorrow", "day", "week", "weekend", "next") +
+            DayOfWeek.entries.map { it.name.lowercase() }
+        private val NOT_A_WORD = Regex("[^\\p{L}\\p{M}\\p{N}]+")
         private const val NEAR = 14L
         private const val DAY = 86_400_000L
         private const val OPEN_MS = 120_000L

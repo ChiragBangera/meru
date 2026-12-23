@@ -141,7 +141,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
 
     /** "My week" is what's left of it up to Sunday, whatever days were sent. */
     private fun range(a: JSONObject, said: SaidWords): Range {
-        val from = SentDay.of(a.optString("from")); val to = SentDay.last(a.optString("to"), from)
+        val from = SentDay.of(a.optString("from")); val to = SentDay.last(a.optString("to"), from ?: today)
         if (a.optString("from").isNotBlank() && from == null || a.optString("to").isNotBlank() && to == null) return Range.No("from and to must be YYYY-MM-DD")
         val days = said.whole.let { it.old.days + it.new.days }
         val week = WEEK.containsMatchIn(said.text.lowercase()) && days.isEmpty()
