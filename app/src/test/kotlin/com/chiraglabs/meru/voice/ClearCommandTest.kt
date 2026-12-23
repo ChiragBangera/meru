@@ -683,6 +683,11 @@ class ClearCommandTest {
         says("Move the slides task to between seven and eight tomorrow")
         assertTrue(call("update_task", "task" to "t${task.id}", "due_time" to "20:00", "minutes" to 60).getString("error").contains("starts"))
         assertEquals(at(today.plusDays(1), 17, 0), runBlocking { db.taskDao().getById(task.id) }!!.dueAt)
+        // It stands at five, so "from five to six" moves it to six.
+        says("Move the slides task from five to six")
+        saved("update_task", call("update_task", "task" to "t${task.id}", "due_time" to "18:00", "minutes" to 60))
+        assertEquals(at(today.plusDays(1), 18, 0), runBlocking { db.taskDao().getById(task.id) }!!.dueAt)
+        assertEquals(60, runBlocking { db.taskDao().getById(task.id) }!!.durationMinutes)
     }
 
     @Test fun aLengthThatIsNotSavedIsSaid() {

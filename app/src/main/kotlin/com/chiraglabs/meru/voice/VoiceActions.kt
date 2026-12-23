@@ -947,12 +947,13 @@ class VoiceActions(
     }
 
     /** The length the voice sent: its minutes when their words hold it, else what to say about it. Null, with [miss] set: it sent the end as the time. */
-    private fun taskLength(a: JSONObject, due: Long?, spoken: String, heard: List<String>): Pair<Int?, String?>? {
+    private fun taskLength(a: JSONObject, due: Long?, spoken: String, heard: List<String>, was: Long? = null): Pair<Int?, String?>? {
         val sent = a.optInt("minutes").takeIf { it != 0 } ?: return null to null
         val lines = heard.ifEmpty { listOf(spoken) }
-        val at = due?.let { LocalTime.ofInstant(Instant.ofEpochMilli(it), zone) }
+        fun time(ms: Long?) = ms?.let { LocalTime.ofInstant(Instant.ofEpochMilli(it), zone) }
+        val at = time(due)
         val said = TaskLength.said(sent, lines, at, today)
-        if (!said && at != null && a.optString("due_time").isNotBlank() && TaskLength.isEnd(at, lines, today)) {
+        if (!said && at != null && a.optString("due_time").isNotBlank() && TaskLength.isEnd(at, time(was), lines, today)) {
             miss = err("due_time is when it starts, and $at is when they said it ends. Nothing was saved. Send the start and the minutes")
             return null
         }
@@ -1007,7 +1008,7 @@ class VoiceActions(
             u = u.copy(dueAt = d, allDay = allDay, reminderEnabled = lead != Lead.NONE, remindBefore = lead.takeIf { it != Lead.NONE })
             changed += "due ${whenOf(u)}" + reminderWords(u)
         }
-        val (minutes, noLength) = taskLength(a, u.dueAt?.takeIf { !u.allDay }, spoken, heard) ?: return miss!!
+        val (minutes, noLength) = taskLength(a, u.dueAt?.takeIf { !u.allDay }, spoken, heard, t.dueAt?.takeIf { !t.allDay }) ?: return miss!!
         minutes?.takeIf { it != u.durationMinutes }?.let {
             // A planned task is that long in its plan too.
             u = u.copy(durationMinutes = it, plannedMinutes = if (u.plannedMinutes != null) it else null)
