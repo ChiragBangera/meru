@@ -601,6 +601,22 @@ class ClearCommandTest {
         assertEquals("45 was never said", false, task().durationMinutes == 45)
     }
 
+    @Test fun aLengthThatIsNotSavedIsSaid() {
+        says("Add a task to review slides at 5 today")
+        val r = call("add_task", "title" to "Review slides", "due_date" to today.toString(), "due_time" to "17:00", "minutes" to 45)
+        saved("add_task", r)
+        assertEquals(null, runBlocking { db.taskDao().observeAll().first() }.single().durationMinutes)
+        assertTrue(r.toString(), r.getJSONArray("problems").getString(0).contains("45"))
+        val id = "t" + runBlocking { db.taskDao().observeAll().first() }.single().id
+        says("Make it longer")
+        assertTrue(call("update_task", "task" to id, "minutes" to 45).getString("error").contains("45"))
+        says("Two and a half hours")
+        val ok = call("update_task", "task" to id, "minutes" to 150)
+        saved("update_task", ok)
+        assertFalse(ok.has("problems"))
+        assertEquals(150, runBlocking { db.taskDao().observeAll().first() }.single().durationMinutes)
+    }
+
     @Test fun aTaskWithNoTimeCanHaveALength() {
         says("Add a task to tidy the desk for twenty minutes")
         val r = call("add_task", "title" to "Tidy the desk", "minutes" to 20)

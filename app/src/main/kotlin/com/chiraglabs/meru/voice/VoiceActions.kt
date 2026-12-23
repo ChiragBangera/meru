@@ -913,12 +913,13 @@ class VoiceActions(
         if (stage != null && stage.id == STAGE_DONE) return err("Add the task first, then complete it.")
         val tagIds = resolveTags(strings(a.optJSONArray("tags"))) ?: return miss!!
         val lead = if (dueAt != null && !allDay) before(a, dueAt, null) else Lead.NONE
+        val (minutes, noLength) = taskLength(a, dueAt.takeIf { !allDay }, spoken, heard)
         var t = TaskEntity(
             title = title, dueAt = dueAt, allDay = allDay, priority = priority(a.optString("priority"), 1),
             checklistJson = encodeChecklist(strings(a.optJSONArray("checklist")).map { ChecklistItem(it) }),
             notes = a.optString("notes").trim(), reminderEnabled = lead != Lead.NONE,
             remindBefore = lead.takeIf { it != Lead.NONE },
-            stage = (stage?.id ?: 0L).toInt(), durationMinutes = taskLength(a, dueAt.takeIf { !allDay }, spoken, heard),
+            stage = (stage?.id ?: 0L).toInt(), durationMinutes = minutes,
             createdAt = now(), updatedAt = now(),
         )
         val repeatWords = a.optString("repeat").trim()
@@ -937,12 +938,15 @@ class VoiceActions(
                 (if (saved.priority != 1) ", ${priorityName(saved.priority)} priority" else "") +
                 (if (items > 0) ", with $items checklist items" else "") +
                 (if (tagIds.isNotEmpty()) ", tagged ${strings(a.optJSONArray("tags")).joinToString(", ")}" else "") + ".",
-        ).put("id", "t$id").put(EventCard.KEY, taskCard(saved).json())
+        ).put("id", "t$id").put(EventCard.KEY, taskCard(saved).json()).problem(noLength)
     }
 
-    /** How long they said it takes, or null. */
-    private fun taskLength(a: JSONObject, due: Long?, spoken: String, heard: List<String>) =
-        TaskLength.of(a.optInt("minutes").takeIf { a.has("minutes") }, if (heard.isEmpty()) listOf(spoken) else heard, due?.let { LocalTime.ofInstant(Instant.ofEpochMilli(it), zone) }, today)
+    /** The length the voice sent: its minutes when their words hold it, else what to say about it. */
+    private fun taskLength(a: JSONObject, due: Long?, spoken: String, heard: List<String>): Pair<Int?, String?> {
+        val sent = a.optInt("minutes").takeIf { it != 0 } ?: return null to null
+        val said = TaskLength.said(sent, heard.ifEmpty { listOf(spoken) }, due?.let { LocalTime.ofInstant(Instant.ofEpochMilli(it), zone) }, today)
+        return if (said) sent to null else null to "The length of $sent minutes was not saved: their words don't give it. Ask how long it takes, or send update_task with the minutes they said."
+    }
 
     /** "until 6:00 PM" for a task with a time, "20 minutes long" for one without. */
     private fun lengthWords(t: TaskEntity): String {
@@ -992,7 +996,8 @@ class VoiceActions(
             u = u.copy(dueAt = d, allDay = allDay, reminderEnabled = lead != Lead.NONE, remindBefore = lead.takeIf { it != Lead.NONE })
             changed += "due ${whenOf(u)}" + reminderWords(u)
         }
-        if (a.has("minutes") || a.optString("due_time").isNotBlank()) taskLength(a, u.dueAt?.takeIf { !u.allDay }, spoken, heard)?.takeIf { it != u.durationMinutes }?.let {
+        val (minutes, noLength) = taskLength(a, u.dueAt?.takeIf { !u.allDay }, spoken, heard)
+        minutes?.takeIf { it != u.durationMinutes }?.let {
             // A planned task is that long in its plan too.
             u = u.copy(durationMinutes = it, plannedMinutes = if (u.plannedMinutes != null) it else null)
             changed += lengthWords(u)
@@ -1052,7 +1057,7 @@ class VoiceActions(
             if (addTagNames.isNotEmpty() && addTagIds.any { it !in oldTags }) changed += "tagged ${addTagNames.joinToString(", ")}"
             if (removeTagNames.isNotEmpty() && removeTagIds.any { it in oldTags }) changed += "untagged ${removeTagNames.joinToString(", ")}"
         }
-        if (changed.isEmpty()) return if (kept) planned(t) else err("nothing to change")
+        if (changed.isEmpty()) return if (kept) planned(t) else err(noLength ?: "nothing to change")
         val fresh = db.taskDao().getById(t.id) ?: u
         val autoDone = fresh.done && !t.done
         remember("change ${t.title}") {
@@ -1063,7 +1068,7 @@ class VoiceActions(
         }
         return ok("\"${fresh.title}\": ${changed.joinToString("; ")}." + (if (autoDone) " The task is done." else "") + if (kept) " Its planned time and due date are as they were." else "")
             // Said, not saved in silence: part of what they asked for is still to do.
-            .apply { if (kept) put("problems", JSONArray(listOfNotNull("It wasn't moved. To move it to another day or time, use plan with do change", "No reminder was set".takeIf { asked.has("remind_before") }))) }
+            .problem("It wasn't moved. To move it to another day or time, use plan with do change".takeIf { kept }, "No reminder was set".takeIf { kept && asked.has("remind_before") }, noLength)
     }
 
     private fun planned(t: TaskEntity) = err(
@@ -1470,6 +1475,8 @@ class VoiceActions(
 
     private fun kindWord(k: TrackingMode) = if (k == TrackingMode.MINUTES) "minutes" else "count"
 
+    /** Something they asked for that was not saved with the rest: it has to be said. */
+    private fun JSONObject.problem(vararg what: String?) = apply { what.filterNotNull().ifEmpty { null }?.let { put("problems", JSONArray(it)) } }
     private fun ok(say: String) = JSONObject().put("ok", true).put("say", say)
     private fun err(msg: String) = JSONObject().put("error", msg)
 
