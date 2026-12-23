@@ -49,6 +49,7 @@ class ClearCommandTest {
     private var clock = at(today, 11, 15)
     private lateinit var timer: FakeVoiceTimer
     private lateinit var tools: Tools
+    private lateinit var voice: VoiceActions
     private val heard = mutableListOf<String>()
 
     private fun at(day: LocalDate, h: Int, m: Int) = day.atTime(h, m).atZone(zone).toInstant().toEpochMilli()
@@ -57,7 +58,7 @@ class ClearCommandTest {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).allowMainThreadQueries().build()
         repo = Repository(db)
         timer = FakeVoiceTimer(repo) { clock }
-        val voice = VoiceActions(repo, db, now = { clock }, zone = zone, timer = timer)
+        voice = VoiceActions(repo, db, now = { clock }, zone = zone, timer = timer)
         tools = Tools(object : MeruPort {
             override val label = "Meru"
             override fun brief() = runBlocking { voice.brief() }
@@ -443,26 +444,62 @@ class ClearCommandTest {
         return id
     }
 
-    @Test fun theMinutesSaidWithTheStopAreTheTimers() {
-        for ((words, want) in listOf("Okay, stop. I did 12 minutes" to 12.0, "Stop the timer, I read for twenty five minutes" to 25.0, "Stop, I did half an hour" to 30.0, "I'm done, I did an hour and ten minutes" to 70.0)) {
+    private fun noHabits() = runBlocking { db.habitDao().observeAll().first().forEach { h -> repo.hardDeleteHabit(h.id) } }
+
+    @Test fun theMinutesSentWithTheStopAreTheTimers() {
+        for ((words, want) in listOf("Okay, stop. I did 12 minutes" to 12, "Stop the timer, I read for twenty five minutes" to 25, "Stop, I did half an hour" to 30, "I'm done, I did an hour and ten minutes" to 70,
+            "Stop, I did two and a half hours" to 150, "Stop. I did a quarter of an hour" to 15)) {
             reading(2_000)
             says(words)
-            assertTrue(saved("stop_timer", call("stop_timer")).toString(), minutes() == want)
+            saved("stop_timer", call("stop_timer", "minutes" to want))
+            assertEquals(words, want.toDouble(), minutes(), 0.0)
             assertEquals(null, runBlocking { timer.current() })
             says("Undo that"); saved("undo", call("undo"))
             assertEquals(0.0, minutes(), 0.0)
-            runBlocking { db.habitDao().observeAll().first().forEach { db.habitDao().deleteById(it.id) } }
+            noHabits()
         }
     }
 
-    @Test fun otherMinutesInTheSentenceAreNotTheTimers() {
-        for (words in listOf("Stop the 12 minute timer", "Stop, and remind me in 12 minutes", "Stop, I'll do 12 minutes more later", "Stop. I did 12 minutes of yoga", "Stop, did I do 12 minutes?")) {
-            read("Yoga"); reading(5 * 60_000L)
+    /** What a length in the sentence means is the voice's to understand. Without minutes, the measured time stands, and it hears that. */
+    @Test fun withoutMinutesSentTheMeasuredTimeIsLogged() {
+        for (words in listOf("Stop the 12 minute timer", "Stop, and remind me in 12 minutes", "Stop, I'll do 12 minutes more later", "Stop. I did 12 minutes of yoga", "Stop, did I do 12 minutes?",
+            "Stop. I didn't do the full 25 minutes", "Stop the timer, I couldn't do 25 minutes", "Stop, 25 minutes is too long", "Stop, I was supposed to do 20 minutes")) {
+            read("Yoga"); reading(8 * 60_000L)
             says(words)
-            saved("stop_timer", call("stop_timer"))
-            assertEquals(words, 5.0, minutes(), 0.01)
-            runBlocking { db.habitDao().observeAll().first().forEach { h -> repo.hardDeleteHabit(h.id) } }
+            val r = call("stop_timer")
+            saved("stop_timer", r)
+            assertEquals(words, 8.0, minutes(), 0.01)
+            assertTrue("$words: $r", r.optString("next").contains("8 min"))
+            noHabits()
         }
+        reading(8 * 60_000L)
+        says("Stop")
+        assertFalse(call("stop_timer").has("next"))
+    }
+
+    @Test fun minutesTheyNeverSaidAreNotLogged() {
+        reading(8 * 60_000L)
+        says("Stop, I did 12 minutes")
+        assertTrue(call("stop_timer", "minutes" to 25).getString("error").contains("25"))
+        assertTrue("it still runs", runBlocking { timer.current() } != null)
+        assertEquals(0.0, minutes(), 0.0)
+        saved("stop_timer", call("stop_timer", "minutes" to 12))
+        assertEquals(12.0, minutes(), 0.0)
+    }
+
+    /** "I did 12 minutes" names no habit. It is the timer's only right after it stopped, in the same conversation. */
+    @Test fun minutesWithoutANameAreForTheTimerThatJustStopped() {
+        val read = reading(10 * 60_000L); val yoga = read("Yoga")
+        says("Stop"); saved("stop_timer", call("stop_timer"))
+        says("I did 12 minutes of yoga")
+        assertTrue(call("log_minutes", "habit" to read, "minutes" to 12).has("error"))
+        says("I did 12 minutes")
+        assertTrue(call("log_minutes", "habit" to yoga, "minutes" to 12).has("error"))
+        assertTrue(call("log_minutes", "habit" to read, "minutes" to 15).has("error"))
+        assertEquals(10.0, minutes(), 0.01)
+        runBlocking { voice.newConversation() }
+        assertTrue(call("log_minutes", "habit" to read, "minutes" to 12).has("error"))
+        assertEquals(10.0, minutes(), 0.01)
     }
 
     @Test fun theMinutesSaidRightAfterTheStopReplaceWhatItMeasured() {
@@ -492,10 +529,13 @@ class ClearCommandTest {
             val id = reading(3 * 60_000L)
             says("Okay, stop. I did 12 minutes")
             val both = listOf("stop_timer" to { call("stop_timer") }, "log_minutes" to { call("log_minutes", "habit" to id, "minutes" to 12) }).let { if (stopFirst) it else it.reversed() }
-            saved(both[0].first, both[0].second()); quiet(both[1].first, both[1].second())
+            saved(both[0].first, both[0].second())
+            val second = both[1].second()
+            if (!stopFirst) quiet(both[1].first, second)
+            assertEquals(1, sessions().size)
             assertEquals("stop first: $stopFirst", 12.0, minutes(), 0.0)
             assertEquals(null, runBlocking { timer.current() })
-            runBlocking { db.habitDao().observeAll().first().forEach { h -> repo.hardDeleteHabit(h.id) } }
+            noHabits()
         }
     }
 

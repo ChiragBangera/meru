@@ -16,7 +16,7 @@ internal object TaskLength {
         due?.let { between(own(heard.last()), it, today) }?.let { return it }
         return asked?.takeIf { m -> heard.any { line ->
             val text = own(line)
-            m.toDouble() in SpokenLength.amounts(text) ||
+            SpokenLength.named(text) && SpokenLength.holds(m.toDouble(), text) ||
                 due != null && SaidWords(text, today).whole.let { r -> r.length && !AND_AT.containsMatchIn(text) && r.new.times.any { it.fits(due.plusMinutes(m.toLong())) } }
         } }
     }

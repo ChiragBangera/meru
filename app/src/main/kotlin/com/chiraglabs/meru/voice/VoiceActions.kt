@@ -92,8 +92,8 @@ class VoiceActions(
     private val wording = PhoneWording(now, { zone }, is24)
     private val events: VoiceEvents? = book?.let { VoiceEvents(it, EventTasks(), wording, now, zone, usual, firstRef, desk) }
 
-    /** Meru Live starts anew: a suggestion from before is over. */
-    suspend fun newConversation() = lock.withLock { plan?.end() }
+    /** Meru Live starts anew: a suggestion and a stopped timer from before are over. */
+    suspend fun newConversation() = lock.withLock { plan?.end(); stopped = null }
 
     /** What they said lately, the current sentence last: what a day the voice sends is held against. */
     private var said = emptyList<String>()
@@ -505,13 +505,18 @@ class VoiceActions(
     }
 
     private suspend fun logMinutes(a: JSONObject, minutes: Double, said: String, spoken: String): JSONObject {
-        val h = habit(a.optString("habit"), said) ?: return miss!!
+        // "Okay, stop. I did 12 minutes": the timer's minutes, whichever of the two actions comes first, and no habit is named.
+        val running = timer?.current()?.takeIf { STOPS.containsMatchIn(spoken.lowercase()) }
+        val h = habit(a.optString("habit"), said, timed = (running ?: justStopped()?.timer)?.habitId) ?: return miss!!
         if (minutes <= 0) return err("say how many minutes")
         val on = doneOn(h, a) ?: return miss!!
         if (!on.past && on.at == null && h.trackingMode == TrackingMode.MINUTES.ordinal) {
-            // "Okay, stop. I did 12 minutes": the timer's minutes, whichever of the two actions comes first.
-            timer?.current()?.takeIf { it.habitId == h.id && STOPS.containsMatchIn(spoken.lowercase()) }?.let { return timed(Stopped(it, now()).also { s -> stopped = s; timer.discard() }, minutes) }
-            justStopped()?.takeIf { it.timer.habitId == h.id && words(spoken).none { w -> w in MORE || w in APART } }?.let { return timed(it, minutes) }
+            val s = running?.let { Stopped(it, now()) } ?: justStopped()?.takeIf { words(spoken).none { w -> w in MORE || w in APART } }
+            if (s?.timer?.habitId == h.id) {
+                unsaid(minutes, spoken)?.let { return it }
+                if (running != null) { stopped = s; timer?.discard() }
+                return timed(s, minutes)
+            }
         }
         val d = on.day
         when (h.trackingMode) {
@@ -733,39 +738,35 @@ class VoiceActions(
     private var stopped: Stopped? = null
     private fun justStopped() = stopped?.takeIf { now() - it.at in 0..AFTER_STOP_MS }
 
-    /** "I did 12 minutes", when it is about the timer's habit and not "12 minutes of yoga". */
-    private suspend fun timerMinutes(habitId: Long, spoken: String): Double? {
-        val said = SpokenLength.done(spoken) ?: return null
-        val w = words(said.part).filter { it !in STOP }
-        fun named(h: HabitEntity) = words(h.title).filter { it !in STOP }.any { t -> w.any { same(it, t) } }
-        val all = habits()
-        if (all.firstOrNull { it.id == habitId }?.let(::named) == true) return said.minutes
-        return said.minutes.takeIf { all.none(::named) && !Regex("""\b(minutes?|mins?|hours?) (of|on) """).containsMatchIn(said.part) }
-    }
+    /** Null when the minutes the voice sends are in their words. */
+    private fun unsaid(minutes: Double, spoken: String) = if (spoken.isBlank() || SpokenLength.holds(minutes, spoken)) null
+        else err("they didn't say ${num(minutes)} minutes. Nothing was changed. To log what the timer measured, leave minutes out of stop_timer, or ask")
 
     private suspend fun stopTimer(a: JSONObject, spoken: String): JSONObject {
         val t = timer ?: return err("the focus timer isn't available")
-        val given = a.optInt("minutes", 0).takeIf { it > 0 }?.toDouble()
+        val minutes = a.optDouble("minutes", 0.0).takeIf { it > 0 }
+        minutes?.let { unsaid(it, spoken) }?.let { return it }
         val before = t.current() ?: run {
             // "Stop." "I did 12 minutes": it has stopped, and these are its minutes.
-            val s = justStopped()
-            val minutes = s?.let { timerMinutes(it.timer.habitId, spoken) ?: given?.takeIf { g -> g in numbers(spoken) } }
-            return if (minutes != null) timed(s, minutes) else err("no timer is running")
+            val s = justStopped() ?: return err("no timer is running")
+            return if (minutes != null) timed(s, minutes) else ok("The timer for ${s.timer.title} has stopped already.").put("changed", false)
         }
-        val explicit = given ?: timerMinutes(before.habitId, spoken)
         val mine = Stopped(before, now()).also { stopped = it }
-        if (explicit != null) {
+        if (minutes != null) {
             t.discard()
-            return timed(mine, explicit)
+            return timed(mine, minutes)
         }
         val stop = t.stop()
         if (!stop.stopped) return err("no timer is running")
-        val id = stop.sessionId ?: return ok("Timer stopped; under 5 seconds, nothing logged.").put("changed", false)
+        // A length in their words may be the one they did. Only the voice can tell.
+        fun told(r: JSONObject, logged: String) = if (!SpokenLength.named(spoken)) r else
+            r.put("next", "The timer measured this: $logged. Only if they said they did another length, call stop_timer again with its minutes.")
+        val id = stop.sessionId ?: return told(ok("Timer stopped; under 5 seconds, nothing logged.").put("changed", false), "nothing logged")
         mine.session = id
         val session = db.effortSessionDao().getById(id)
         remember("timer ${before.title}") { mine.session?.let { repo.undoTimerSession(it) }; mine.session = null }
         val mins = session?.let { loggedSpan(it.minutes) }
-        return ok(if (mins != null) "${before.title}: $mins${progressTail(before.habitId, Schedule.startOfDayMillis(before.startedAt))}." else "Timer stopped for ${before.title}.")
+        return told(ok(if (mins != null) "${before.title}: $mins${progressTail(before.habitId, Schedule.startOfDayMillis(before.startedAt))}." else "Timer stopped for ${before.title}."), mins ?: "its time")
     }
 
     /** The minutes they say a stopped timer was for, in place of what it measured. Never on top of it. */
@@ -1200,9 +1201,10 @@ class VoiceActions(
 
     /**
      * The habit the voice picked, checked against the user's own words: "15 squats" must not
-     * quietly land on Pushups. A count's unit counts as a name ("2 glasses" is Drink water).
+     * quietly land on Pushups. A count's unit counts as a name ("2 glasses" is Drink water), and the
+     * habit of the timer that just stopped ([timed]) needs none, as long as they don't name another.
      */
-    private suspend fun habit(ref: String, said: String = "", extra: (HabitEntity) -> List<String> = { emptyList() }): HabitEntity? {
+    private suspend fun habit(ref: String, said: String = "", timed: Long? = null, extra: (HabitEntity) -> List<String> = { emptyList() }): HabitEntity? {
         val all = habits()
         val h = resolve(ref, all, { "h${it.id}" }, { it.title }, "habit")
         if (h == null) {
@@ -1218,7 +1220,7 @@ class VoiceActions(
             return null
         }
         val names = listOf(h.title) + (if (h.trackingMode == TrackingMode.COUNT.ordinal) listOf(unit(h)) else emptyList()) + extra(h)
-        if (saidFits(said, names) || oneMoreOf(h, said) || h.id == (timer?.current() ?: justStopped()?.timer)?.habitId && timerMinutes(h.id, said) != null) return h
+        if (saidFits(said, names) || oneMoreOf(h, said) || h.id == timed && all.none { it.id != h.id && saidFits(said, listOf(it.title)) }) return h
         miss = mismatch(said, h.title, "habit", all.firstOrNull { it.id != h.id && saidFits(said, listOf(it.title, unit(it))) })
         return null
     }
