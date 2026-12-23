@@ -145,3 +145,17 @@ internal fun eventIntent(button: EventCard.Button, meru: String): Intent? {
         else -> null
     }
 }
+
+/** Places in Meru that the separate app can open. They only show something: turning it on stays a tap in Meru. */
+object MeruPlace {
+    const val TAB = "open_tab"
+    const val ITEM = "open_calendar_item"
+    const val CHOOSE = "choose"
+}
+
+/** Meru's own launch intent, on the page [button] is about. */
+internal fun Intent.placed(button: EventCard.Button): Intent = when (button.act) {
+    EventCard.Act.TURN_ON -> putExtra(MeruPlace.TAB, "settings/voice")
+    EventCard.Act.CHOOSE_CALENDARS -> putExtra(MeruPlace.TAB, "calendar").putExtra(MeruPlace.ITEM, MeruPlace.CHOOSE)
+    else -> this
+}

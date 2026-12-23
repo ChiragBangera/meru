@@ -144,6 +144,41 @@ class VoiceEventsFindTest {
         assertTrue(rig.book.looked.isEmpty())
     }
 
+    @Test fun aQuestionAskedBeforeVoiceCouldLookIsAnsweredAfterTheTap() {
+        rig.event("Dentist", 23, 9); rig.event("Client call", 23, 14)
+        rig.book.state = BookState.OFF
+        val first = rig.find("from" to "2026-12-23", heard = "what's on my google calendar tomorrow")
+        // Turned on, with nothing chosen yet: the question waits for that too.
+        rig.book.state = BookState.NO_CALENDARS
+        val none = rig.tap(first.card.button("Turn on").value)
+        assertEquals("No calendars are shown in Meru yet", none.card.line)
+        assertTrue(rig.book.looked.isEmpty())
+        rig.book.state = BookState.READY
+        val r = rig.tap(none.card.button("Choose calendars").value)
+        assertEquals(EventCard.Kind.ANSWER, r.card.kind)
+        assertEquals("2 events", r.card.line)
+        assertEquals(listOf("Dentist · tomorrow 09:00–10:00", "Client call · tomorrow 14:00–15:00"), r.card.texts)
+        // Nothing was saved, and it isn't said as if it was.
+        assertFalse(ActionResults.changed(EventActions.CHANGE, r) || ActionResults.alreadyDone(EventActions.CHANGE, r))
+        assertFalse("names stay on the card", r.say.contains("Dentist"))
+    }
+
+    @Test fun anAnswerAfterATapSaysWhatItDoesntKnow() {
+        fun asked(vararg args: Pair<String, Any>): EventCard {
+            rig.book.state = BookState.ASK_AGAIN
+            val on = rig.find(*args).card.button("Turn on")
+            rig.book.state = BookState.READY
+            return rig.tap(on.value).card
+        }
+        assertEquals("Nothing on your calendar then", asked("from" to "2026-12-23").line)
+        assertEquals("Nothing found", asked("words" to "recital").line)
+        rig.event("Dentist", 23, 9)
+        assertEquals("Dentist, tomorrow 09:00–10:00", asked("from" to "2026-12-23").line)
+        rig.book.unread += "Family"
+        assertEquals(listOf("Family couldn’t be read."), asked("from" to "2026-12-23").texts)
+        assertEquals("I can’t say for sure", asked("from" to "2026-12-24").line)
+    }
+
     @Test fun aCalendarThatIsntSyncingIsNamedAndNothingIsCalledFree() {
         rig.book.calendar("Family")
         rig.book.asleep += "Family"

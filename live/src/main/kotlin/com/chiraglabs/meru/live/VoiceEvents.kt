@@ -105,8 +105,8 @@ class VoiceEvents(
 
     // ---------------------------------------------------------------- may voice look at all
 
-    /** Why not, or null when it may. [held] is carried on with once they turn it on. */
-    private fun shut(heard: List<String>, held: (suspend () -> Outcome)?, toTasks: (suspend () -> Outcome)?, wanted: Boolean = false): Outcome? {
+    /** Why not, or null when it may. [held] is carried on with once they turn it on, or choose a calendar. */
+    private fun shut(heard: List<String>, held: suspend () -> Outcome, toTasks: (suspend () -> Outcome)?, wanted: Boolean = false): Outcome? {
         val state = book.state()
         val google = wanted || GOOGLE.containsMatchIn(heard.joinToString(" ").lowercase())
         return when (state) {
@@ -117,7 +117,7 @@ class VoiceEvents(
                     else JSONObject().put("error", "voice isn't allowed to see their Google Calendar. If they asked when they are free, use plan with do free. Otherwise answer from Meru's own tasks and habits. Only if they asked about their calendar, say it can be turned on in Settings."),
                 )
                 taps = emptyMap()
-                val on = tap(held ?: { Outcome(JSONObject().put("ok", true).put("changed", false).put("say", "Voice can use their calendar now.").put("again", true)) })
+                val on = tap(held)
                 val buttons = listOf(Button("Turn on", Act.TURN_ON, on, main = true)) +
                     if (toTasks != null) Button("Keep it in Meru", Act.ANSWER, tap(toTasks)) else Button("Not now", Act.ANSWER, tap { Outcome(JSONObject().put("ok", true).put("changed", false).put("say", "Okay.")) })
                 val card = EventCard(Kind.ASK, "YOUR TURN", "Voice can’t use Google Calendar yet", if (toTasks != null) listOf(Line("Nothing is saved so far.")) else emptyList(), buttons = buttons)
@@ -126,8 +126,11 @@ class VoiceEvents(
                 }
             }
             BookState.NO_ACCESS -> Outcome(fail("Android has calendar access turned off for Meru, so nothing could be looked at", noAccess()))
-            BookState.NO_CALENDARS -> Outcome(fail("no calendars are shown in Meru yet; they can choose them in Meru's Calendar",
-                EventCard(Kind.FAIL, "CAN’T LOOK", "No calendars are shown in Meru yet", buttons = listOf(Button("Choose calendars", Act.CHOOSE_CALENDARS, main = true)))))
+            BookState.NO_CALENDARS -> {
+                taps = emptyMap()
+                Outcome(fail("no calendars are shown in Meru yet; they can choose them in Meru's Calendar",
+                    EventCard(Kind.FAIL, "CAN’T LOOK", "No calendars are shown in Meru yet", buttons = listOf(Button("Choose calendars", Act.CHOOSE_CALENDARS, tap(held), main = true)))))
+            }
         }
     }
 
@@ -137,7 +140,7 @@ class VoiceEvents(
 
     /** Up to 12 events, by words or by days. The only way an event's text reaches the model. */
     suspend fun find(a: JSONObject, heard: List<String>): JSONObject {
-        shut(heard, held = null, toTasks = null)?.let { return it.json }
+        shut(heard, held = { found(a, heard) }, toTasks = null)?.let { return it.json }
         fun date(key: String) = SentDay.of(a.optString(key))
         // "Thursday morning" says when. With a day to look at, it isn't part of a name.
         val dated = a.optString("from").isNotBlank() || a.optString("to").isNotBlank()
@@ -183,6 +186,26 @@ class VoiceEvents(
                 val doubt = if (query.isEmpty()) read.asleep else if (hits.isEmpty()) old else emptyList()
                 if (doubt.isNotEmpty()) put(EventCard.KEY, asleep(doubt).json())
             }
+    }
+
+    /** The same look after a tap. Gemini isn't waiting for it any more, so the answer is on the card, and only there. */
+    private suspend fun found(a: JSONObject, heard: List<String>): Outcome {
+        val r = find(a, heard).put("changed", false)
+        if (r.has("error") || r.has(EventCard.KEY)) return Outcome(r)
+        val unread = r.optJSONArray("couldnt_read").let { l -> (0 until (l?.length() ?: 0)).map { l!!.getString(it) } }
+        val events = listed.mapNotNull { it.event }
+        val more = r.optInt("more")
+        val single = events.singleOrNull()
+        val head = when {
+            single != null -> "${single.title}, ${line(single.begin, single.end, single.allDay)}"
+            events.isNotEmpty() -> "${events.size + more} events"
+            unread.isNotEmpty() -> "I can’t say for sure"
+            a.optString("words").isBlank() -> "Nothing on your calendar then"
+            else -> "Nothing found"
+        }
+        val rows = if (single != null) emptyList() else events.map { Line("${it.title} · ${line(it.begin, it.end, it.allDay)}", it.calendar.color) }
+        val card = EventCard(Kind.ANSWER, "YOUR CALENDAR", head, rows + listOfNotNull(Line("and $more more").takeIf { more > 0 }, unread.takeIf { it.isNotEmpty() }?.let { Line("${names(it)} couldn’t be read.", strong = true) }))
+        return Outcome(r.put("say", "It is on their screen.").put(EventCard.KEY, card.json()))
     }
 
     private fun asleep(calendars: List<String>) = EventCard(
