@@ -267,12 +267,13 @@ fun SettingsScreen(
         val chosen by google.choices.state.collectAsStateWithLifecycle()
         val connect = com.chiraglabs.meru.ui.calendar.rememberCalendarConnect(google, changed = true)
         // Android's own switch can be off while calendars are still picked here.
-        val access = context.checkSelfPermission(android.Manifest.permission.READ_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        var access by remember { mutableStateOf(google.allowed()) }
+        androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { access = google.allowed() }
         SectionLabel("Calendar")
         AppPanel {
             AppRow(
                 title = "Google Calendar",
-                value = if (chosen.calendars.isEmpty() || !access) "Off" else "${chosen.calendars.size} shown",
+                value = calendarValue(access, chosen.calendars.size),
                 divider = false,
                 chevron = true,
                 onClick = connect,
