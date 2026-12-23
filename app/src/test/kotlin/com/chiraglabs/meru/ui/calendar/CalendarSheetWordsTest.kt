@@ -50,6 +50,21 @@ class CalendarSheetWordsTest {
         assertEquals("Sync is off", sourceWords(work.copy(syncOn = false), null))
     }
 
+    @Test fun oneSwitchForEverythingInAnAccount() {
+        val home = work.copy(id = 2, key = "h", name = "Home", syncOn = false)
+        val other = work.copy(id = 3, key = "o", account = "alex@example.com", name = "Alex")
+        val mine = listOf(work, home)
+        val before = mapOf("w" to Choice("w", "Work", busyOnly = true, takesTime = false), "o" to Choice("o", "Alex", false))
+        assertEquals(false, allShown(mine, before))
+        val on = showAll(mine, before, true)
+        assertEquals("what was set for one stays", before["w"], on["w"])
+        assertEquals("one that isn't syncing is shown too", Choice("h", "Home", false), on["h"])
+        assertTrue(allShown(mine, on))
+        val off = showAll(mine, on, false)
+        assertEquals("the other account is left alone", setOf("o"), off.keys)
+        assertEquals("one calendar has its own switch already", listOf(true, false), listOf(mine, listOf(other)).map(::hasAllSwitch))
+    }
+
     @Test fun theButtonCountsTheCalendars() {
         assertEquals("Show 4 calendars", showWords(4, before = 0))
         assertEquals("Show 1 calendar", showWords(1, before = 3))

@@ -1,5 +1,6 @@
 package com.chiraglabs.meru.live
 
+import android.content.Intent
 import androidx.core.graphics.ColorUtils
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -45,6 +46,15 @@ class EventCardTest {
             // Meru has to know first that a calendar may arrive.
             button(EventCard.Act.OPEN_SITE, "https://council.example/x"), button(EventCard.Act.LOOK_INSIDE, "https://council.example/x.ics"), button(EventCard.Act.SEE_DATES)))
             assertNull(b.toString(), eventIntent(b, "meru"))
+    }
+
+    @Test fun theSeparateAppOpensTheRightPlaceInMeru() {
+        val open = Intent(Intent.ACTION_MAIN).setPackage("com.example.meru")
+        fun extras(act: EventCard.Act) = Intent(open).placed(button(act, "a1")).let { i -> i.extras?.keySet().orEmpty().associateWith { i.getStringExtra(it) } }
+        assertEquals("the switch for voice, for the person to tap", mapOf(MeruPlace.TAB to "settings/voice"), extras(EventCard.Act.TURN_ON))
+        assertEquals(mapOf(MeruPlace.TAB to "calendar", MeruPlace.ITEM to MeruPlace.CHOOSE), extras(EventCard.Act.CHOOSE_CALENDARS))
+        assertTrue(extras(EventCard.Act.SEE_DATES).isEmpty())
+        assertEquals("the same app, opened the same way", open.action to open.`package`, open.placed(button(EventCard.Act.TURN_ON)).let { it.action to it.`package` })
     }
 
     @Test fun everyCalendarColourCanBeSeenOnTheCard() {

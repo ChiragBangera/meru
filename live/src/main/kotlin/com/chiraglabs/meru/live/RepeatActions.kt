@@ -11,6 +11,8 @@ internal class RepeatActions(
     /** What this sentence has changed so far, and what Meru said to each. */
     private var doneIn = -1
     private val done = mutableMapOf<String, String>()
+    /** An undo that couldn't be done in this sentence. A second try would reach the change before it. */
+    private var noUndo: JSONObject? = null
     /** What was just added, word for word: an action that comes again within seconds is the same one. */
     private val justAdded = mutableMapOf<String, Pair<String, Long>>()
 
@@ -31,9 +33,10 @@ internal class RepeatActions(
 
     fun run(name: String, args: JSONObject, route: () -> JSONObject, after: (JSONObject) -> Unit): JSONObject {
         val now = turn()
-        if (now != doneIn) { doneIn = now; done.clear() }
+        if (now != doneIn) { doneIn = now; done.clear(); noUndo = null }
         val key = if (now < 0) null else signature(name, args)
         done[key]?.let { return JSONObject().put("ok", true).put("changed", false).put("say", "Already done. $it") }
+        if (name == "undo" && key != null) noUndo?.let { return JSONObject(it.toString()) }
         // "Okay, thanks" can come back from Google as the sentence before it, and be acted on again.
         val echo = key?.takeIf { name in ADDS && !Tools.MORE.containsMatchIn((args.optString("said") + " " + heard().lastOrNull().orEmpty()).lowercase()) }?.let { it + "|" + args.optString("said").lowercase().replace(Tools.SPOKEN_PAUSE, " ").trim { c -> !c.isLetterOrDigit() } }
         justAdded[echo]?.takeIf { clock() - it.second < Tools.ECHO_MS }?.let { return JSONObject().put("ok", true).put("changed", false).put("say", "Already done. ${it.first}") }
@@ -42,6 +45,7 @@ internal class RepeatActions(
             if (key != null) done[key] = result.optString("say")
             if (echo != null) justAdded[echo] = result.optString("say") to clock()
         }
+        if (name == "undo" && result.has("error") && !result.optBoolean("again")) noUndo = result
         after(result)
         return result
     }

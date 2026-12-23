@@ -55,16 +55,19 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
             val open = w.on.mapNotNull(::day).filter { d -> d.placed.none { it.key == w.thing.key } && w.thing.key !in d.out }
             val on = open.ifEmpty { w.on.mapNotNull(::day) }
             val longest = on.maxOfOrNull { d -> d.open.maxOfOrNull { it.to - it.from } ?: 0 } ?: 0
-            val left = on.maxOfOrNull { d -> LENGTHS.firstOrNull { d.room(w.thing.key, it) != null } ?: 0 } ?: 0
-            val why = if (open.isEmpty()) NoRoom.DAYS else if (w.minutes > longest) NoRoom.LONG else if (on.any { it.room(w.thing.key, w.minutes) != null }) NoRoom.OPEN else NoRoom.LEFT
+            val left = on.maxOfOrNull { d -> LENGTHS.firstOrNull { d.roomInPart(w.thing.key, it) != null } ?: 0 } ?: 0
+            val why = if (open.isEmpty()) NoRoom.DAYS else if (w.minutes > longest) NoRoom.LONG else if (on.any { it.roomInPart(w.thing.key, w.minutes) != null }) NoRoom.OPEN else NoRoom.LEFT
             Unfit(w.thing, w.minutes, why, if (why == NoRoom.LONG) longest else left, w.day, all.size)
         }
     }
 
     // ── Changes ──────────────────────────────────────────────────────────
 
-    /** All of [puts] together, against the days as they will be then. What Meru chose itself makes room. */
-    fun put(puts: List<Put>): Pair<WeekDraft, List<Miss>> {
+    /**
+     * All of [puts] together, against the days as they will be then. What Meru chose itself makes room, and the ones
+     * in [anyway] stay where something is in the way of them.
+     */
+    fun put(puts: List<Put>, anyway: Set<String> = emptySet()): Pair<WeekDraft, List<Miss>> {
         val lengths = puts.map { p -> p.minutes ?: days.firstNotNullOfOrNull { d -> d.placed.firstOrNull { it.key == p.key }?.minutes } ?: at(p.key, p.from)?.let { d -> d.thing(p.key)?.takeIf { it.at != null }?.minutes } ?: day(p.to)?.thing(p.key)?.let { minutes(it) } ?: thing(p.key)?.let(::minutes) ?: DEFAULT }
         var w = this
         // All of them out first, so one can take the place another leaves, in whatever order they were said.
@@ -75,27 +78,36 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
         val waiting = puts.mapTo(HashSet()) { it.key }
         /** Room on that day, with what Meru put there itself and what is moving as well out of the way. */
         fun room(p: Put, minutes: Int, after: Int, before: Int): Int? = w.day(p.to)?.let { d ->
-            d.copy(day = d.day.copy(taken = d.day.taken.filter { it.key !in waiting }), placed = d.placed.filter { it.hand && it.key != p.key }).room(p.key, minutes, after, before, usual = p.near == null)
+            d.copy(day = d.day.copy(taken = d.day.taken.filter { it.key !in waiting }), placed = d.placed.filter { it.hand && it.key != p.key && it.key !in waiting }).let {
+                // Nothing said about when: the part that is planned first.
+                (if (after == 0 && before == DAY && p.at == null && p.near == null) it.roomInPart(p.key, minutes) else null) ?: it.room(p.key, minutes, after, before, usual = p.near == null)
+            }
         }
         val lost = ArrayList<Pair<Put, Int>>()
+        // Only when all of them have their place, so two things can swap.
+        val blocked = ArrayList<Triple<Put, Int, Clash>>()
         for ((p, minutes) in all) {
             val d = w.day(p.to) ?: continue
             val spot = p.at ?: p.near?.let { nearest(it) { a, b -> room(p, minutes, maxOf(a, p.after), minOf(b, p.before)) } } ?: room(p, minutes, p.after, p.before)
             if (spot == null) lost += p to minutes else w = w.replace(d.hand(p.key, spot, minutes))
             waiting -= p.key
         }
-        for ((p, minutes) in lost) misses += Miss(p, thing(p.key)?.title.orEmpty(), null, passed = w.day(p.to)!!.day.now >= p.before - QUARTER, next = nearest(p.after) { a, b -> room(p, minutes, a, b) })
-        // Only now, so two things can swap.
+        waiting += puts.map { it.key }
         for ((p, minutes) in all) {
-            val d = w.day(p.to) ?: continue
+            waiting -= p.key
+            // Of two that were put at the same time, the first one has it.
+            val d = w.day(p.to)?.let { d -> d.copy(day = d.day.copy(taken = d.day.taken.filter { it.key !in waiting }), placed = d.placed.filter { it.key !in waiting }) } ?: continue
+            if (d.placed.none { it.key == p.key }) { waiting += p.key; continue }
             val c = d.clashes.firstOrNull { c -> c.key == p.key && (c.with == null || d.placed.none { it.key == c.with.key && !it.hand }) } ?: continue
-            misses += Miss(p, d.thing(p.key)?.title.orEmpty(), c.with, c.with == null, nearest(d.placed.first { it.key == p.key }.from) { a, b -> room(p, minutes, a, b) })
+            if (p.key in anyway && c.with != null) w = w.replace(w.day(p.to)!!.anyway(p.key)) else { blocked += Triple(p, minutes, c); waiting += p.key }
         }
-        return w.settle() to misses
+        val put = w
+        /** Its next time, and there it is in the way of the next one's. */
+        fun next(p: Put, minutes: Int, at: Int): Int? = nearest(at) { a, b -> room(p, minutes, a, b) }.also { to -> if (to != null) w = w.replace(w.day(p.to)!!.hand(p.key, to, minutes)); waiting -= p.key }
+        for ((p, minutes) in lost) misses += Miss(p, thing(p.key)?.title.orEmpty(), null, passed = w.day(p.to)!!.day.now >= p.before - QUARTER, next = next(p, minutes, p.after))
+        for ((p, minutes, c) in blocked) misses += Miss(p, put.day(p.to)?.thing(p.key)?.title.orEmpty(), c.with, c.with == null, next(p, minutes, put.start(p.key, p.to)!!))
+        return put.settle() to misses
     }
-
-    /** What's in the way of these stays, and they go there all the same. */
-    fun anyway(keys: List<Pair<String, LocalDate>>): WeekDraft = keys.fold(this) { w, (k, on) -> w.day(on)?.let { w.replace(it.anyway(k)) } ?: w }
 
     /** Left out, on [on] or everywhere, and planning again doesn't bring it back. */
     fun leave(key: String, on: LocalDate?): WeekDraft = copy(days = days.map { if (on == null || key.startsWith("t:") || it.day.date == on) it.leave(key) else it })

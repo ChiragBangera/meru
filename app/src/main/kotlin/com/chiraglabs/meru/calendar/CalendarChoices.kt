@@ -39,8 +39,9 @@ data class Chosen(
 /**
  * Which calendars to show, in a small file that Android's backup and Meru's own leave out:
  * another phone may have other accounts, so there the person picks again.
+ * [onNone]: they chose to show none.
  */
-class CalendarChoices(private val file: File) {
+class CalendarChoices(private val file: File, private val onNone: () -> Unit = {}) {
     private val now = MutableStateFlow(load())
     val state: StateFlow<Chosen> = now.asStateFlow()
 
@@ -52,7 +53,7 @@ class CalendarChoices(private val file: File) {
             // A new one that is shown now is the one they were waiting for.
             expected = old.expected?.takeIf { e -> keys.all { k -> k in e.before || old.calendars.any { it.key == k } } },
         )
-    }
+    }.also { if (calendars.isEmpty()) onNone() }
     /** New events go to [key] from now on. */
     fun aim(key: String) = put { it.copy(target = key) }
     fun closeOffer() = put { it.copy(offerClosed = true) }

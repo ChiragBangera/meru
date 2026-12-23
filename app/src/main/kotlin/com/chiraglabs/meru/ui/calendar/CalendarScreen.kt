@@ -37,6 +37,7 @@ import com.chiraglabs.meru.data.Schedule
 import com.chiraglabs.meru.data.TaskEntity
 import com.chiraglabs.meru.data.clockWords
 import com.chiraglabs.meru.data.plannedFor
+import com.chiraglabs.meru.live.MeruPlace
 import com.chiraglabs.meru.plan.PlanClash
 import com.chiraglabs.meru.plan.What
 import com.chiraglabs.meru.ui.components.MeruFab
@@ -336,6 +337,8 @@ fun CalendarScreen(
         when {
             key == CalendarWidget.ADD -> adding = AddAt(selected, defaultMinute(selected))
             key == CalendarWidget.ACCESS -> if (events.access == Access.OFF) connect()
+            // From the separate voice app. It only opens the list: access is asked for with a tap here.
+            key == MeruPlace.CHOOSE -> if (google.allowed()) connect()
             key.startsWith("g:") -> {
                 val found = events.events.firstOrNull { it.key == key }
                 if (found == null && events.loading) return@LaunchedEffect
@@ -467,6 +470,8 @@ fun CalendarScreen(
                     top = top,
                     bar = bar,
                     layers = layers,
+                    // Only whether there is one: which words it has is CalendarNotice's.
+                    notice = if (events.loading) null else noticeOf(events, chosen, "", freeTime = true, refused = emptyList(), news = news) != null,
                     scroll = scroll,
                     is24 = is24,
                     adding = adding,

@@ -106,7 +106,8 @@ internal class FakeState(
 
     // ---------------------------------------------------------------- tools
 
-    fun call(name: String, a: JSONObject, heard: List<String>): JSONObject = when (name) {
+    fun call(name: String, a: JSONObject, heard: List<String>): JSONObject = if (name in DONE && a.optString("date").isNotBlank() && SentDay.of(a.optString("date")) != now().toLocalDate())
+        err("this pretend Meru only keeps today. Nothing was saved") else when (name) {
         "get_today" -> today()
         "get_stats" -> stats(a.optString("span"), a.optString("habit"))
         "report" -> report(a)
@@ -278,4 +279,8 @@ internal class FakeState(
     fun ok(say: String) = JSONObject().put("ok", true).put("say", say)
     fun err(msg: String) = JSONObject().put("error", msg)
 
+    private companion object {
+        /** Actions that can be for another day than today. */
+        val DONE = setOf("check_habit", "add_count", "log_minutes", "tick_step", "log_day")
+    }
 }

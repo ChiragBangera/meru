@@ -3,11 +3,7 @@ package com.chiraglabs.meru.ui.calendar
 import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.os.SystemClock
 import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -37,7 +34,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -109,29 +105,29 @@ fun rememberEvents(google: GoogleCalendar, from: Long, until: Long, retry: Int =
     return read
 }
 
+/** Whether Meru shows a calendar now that the way to one is over. If not, voice's yes had nothing to be for. */
+internal fun connectClosed(context: Context, shown: List<Choice>): Boolean {
+    if (shown.isEmpty()) VoiceCalendar.noneShown(context)
+    return shown.isNotEmpty()
+}
+
 /**
  * Turning calendars on, from the offer, a notice or Settings: Android's permission, then the
  * chooser, or what to do when there's no Google account. Returns the call that starts it.
  * Calendars already chosen come straight back, unless this is where they're [changed].
+ * [onClosed]: it's over, and whether Meru shows a calendar now.
  */
 @Composable
-fun rememberCalendarConnect(google: GoogleCalendar, changed: Boolean = false): () -> Unit {
+fun rememberCalendarConnect(google: GoogleCalendar, changed: Boolean = false, onClosed: (Boolean) -> Unit = {}): () -> Unit {
     val context = LocalContext.current
     val app = context.applicationContext as MeruApp
     val chosen by google.choices.state.collectAsStateWithLifecycle()
     var open by rememberSaveable { mutableStateOf(false) }
     var visit by remember { mutableIntStateOf(0) }
-    var askedAt by remember { mutableLongStateOf(0L) }
+    val closed by rememberUpdatedState(onClosed)
+    fun close(shown: List<Choice> = chosen.calendars) { open = false; closed(connectClosed(context, shown)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { visit++ }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
-        when {
-            yes -> open = changed || chosen.calendars.isEmpty()
-            // Refused before, Android answers at once without asking: only its own page for Meru can turn it on.
-            SystemClock.elapsedRealtime() - askedAt < 400 -> context.startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
-            )
-        }
-    }
+    val ask = rememberCalendarAccess(arrayOf(Manifest.permission.READ_CALENDAR)) { if (changed || chosen.calendars.isEmpty()) open = true else close() }
     if (open) {
         val sources by produceState<List<CalendarSource>?>(null, visit) { value = withContext(Dispatchers.IO) { google.sources() } }
         val found = sources
@@ -140,21 +136,20 @@ fun rememberCalendarConnect(google: GoogleCalendar, changed: Boolean = false): (
             found.isEmpty() -> NoAccountSheet(
                 onSettings = context::openSyncSettings,
                 // Calendars chosen before are gone with their account: stop asking after them too.
-                onNotNow = { google.choices.save(emptyList()); open = false },
-                onDismiss = { open = false },
+                onNotNow = { if (chosen.calendars.isNotEmpty()) google.choices.save(emptyList()); close(emptyList()) },
+                onDismiss = { close() },
             )
             else -> ChooseSheet(
-                app, found, chosen.calendars, onSynced = { visit++ }, onSave = { google.choices.save(it); open = false },
+                app, found, chosen.calendars, onSynced = { visit++ }, onSave = { google.choices.save(it); close(it) },
                 // What was already switched here isn't lost on the way to a new one.
-                onFollow = { if (it != chosen.calendars) google.choices.save(it); open = false; app.follow.open() }, onDismiss = { open = false },
+                onFollow = { if (it != chosen.calendars) google.choices.save(it); close(it); app.follow.open() }, onDismiss = { close() },
             )
         }
     }
     return {
         if (google.allowed()) open = true else {
             VoiceCalendar.settle(context)
-            askedAt = SystemClock.elapsedRealtime()
-            ask.launch(Manifest.permission.READ_CALENDAR)
+            ask()
         }
     }
 }
@@ -208,6 +203,15 @@ private fun NoAccountSheet(onSettings: () -> Unit, onNotNow: () -> Unit, onDismi
         }
     }
 }
+
+/** An account with one calendar needs no switch for all of them. */
+internal fun hasAllSwitch(account: List<CalendarSource>) = account.size > 1
+
+internal fun allShown(account: List<CalendarSource>, picked: Map<String, Choice>) = account.all { it.key in picked }
+
+/** Everything in an account on or off at once. What was set for one of them stays, and so do the other accounts. */
+internal fun showAll(account: List<CalendarSource>, picked: Map<String, Choice>, on: Boolean): Map<String, Choice> =
+    if (on) picked + account.filter { it.key !in picked }.associate { it.key to Choice(it.key, it.name, false) } else picked - account.map { it.key }.toSet()
 
 /** A calendar's row in the chooser, with what it opens to under it. */
 @Composable
@@ -299,10 +303,15 @@ private fun ColumnScope.ChooseSheetBody(
         SheetTitle("Calendars to show", Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 2.dp))
         SheetWords("Tap a name for more choices.", Modifier.padding(horizontal = 20.dp))
         sources.groupBy { it.account }.forEach { (account, list) ->
-            Text(
-                account, style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp),
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp).semantics { heading() },
-            )
+            val style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp)
+            if (!hasAllSwitch(list)) Text(account, style = style, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp).semantics { heading() })
+            else Row(Modifier.padding(start = 20.dp, end = 34.dp, top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(account, style = style, modifier = Modifier.weight(1f).semantics { heading() })
+                Spacer(Modifier.width(12.dp))
+                Text("All", style = style, color = scheme.onSurfaceVariant)
+                Spacer(Modifier.width(8.dp))
+                MeruSwitch(allShown(list, picked), { onChange(showAll(list, picked, it)) }, Modifier.semantics { contentDescription = "Show all calendars in $account" })
+            }
             AppPanel(Modifier.padding(horizontal = 4.dp)) {
                 list.forEachIndexed { i, source ->
                     val key = source.key

@@ -6,6 +6,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -30,8 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,6 +86,8 @@ fun DayView(
     bar: @Composable () -> Unit,
     /** The three buttons and any notice about calendars. */
     layers: @Composable () -> Unit,
+    /** Whether [layers] has a notice. Null while the calendars are still being read. */
+    notice: Boolean? = false,
 ) {
     val density = LocalDensity.current
     val view = LocalView.current
@@ -99,11 +102,19 @@ fun DayView(
 
     // Opening today scrolls the now line into view, once per day shown (after the plan has loaded).
     // Another day opens a little above its first planned thing (8 am on an empty one).
-    LaunchedEffect(ui.day, timelineTop > 0f, ui.blocks.any { it.habit != null }) {
+    // With a notice it opens at the top, where that can be seen.
+    val opened = remember(ui.day) { Opened() }
+    LaunchedEffect(opened) { scroll.interactionSource.interactions.first { it is DragInteraction.Start }; opened.moved = true }
+    LaunchedEffect(ui.day, timelineTop > 0f, ui.blocks.any { it.habit != null }, notice) {
         if (timelineTop <= 0f) return@LaunchedEffect
+        // A phone's calendar that doesn't answer isn't waited for.
+        if (notice == null) kotlinx.coroutines.delay(1_000)
         val now = ui.nowMinute ?: ui.blocks.minOfOrNull { it.from } ?: (8 * 60)
         val y = with(density) { timeline.y(now).dp.toPx() } + timelineTop
-        val target = (y - with(density) { 220.dp.toPx() }).roundToInt().coerceAtLeast(0)
+        val moved = opened.moved || adding != null || asking != null || dragKey != null
+        val target = dayOpensAt(notice ?: false, opened.notice, moved, (y - with(density) { 220.dp.toPx() }).roundToInt().coerceAtLeast(0))
+        if (notice != null) opened.notice = notice
+        if (target == null) return@LaunchedEffect
         // The column's height arrives a frame or two after the plan: wait for room to scroll.
         kotlinx.coroutines.withTimeoutOrNull(1_000) {
             // maxValue reads Int.MAX_VALUE until the column is first measured.
@@ -329,3 +340,12 @@ fun DayView(
 /** While a habit planned this day is being placed from the Add sheet, its block shows where it was. */
 private fun isSameHabitPicked(a: AddAt, b: DayBlock): Boolean =
     a.habitId != null && b.habit?.id == a.habitId && (b.look == BlockLook.PLANNED || b.look == BlockLook.NOW)
+
+/** What happened since a day was opened: whether it had a [notice], and whether the person [moved] the page. */
+private class Opened { var notice: Boolean? = null; var moved = false }
+
+/**
+ * Where an opened day goes: the top when there is a [notice], or else [now]. Null: it stays where it is, since
+ * they moved the page, or the notice it [was] opened for has gone.
+ */
+internal fun dayOpensAt(notice: Boolean, was: Boolean?, moved: Boolean, now: Int): Int? = if (moved) null else if (notice) 0 else now.takeIf { was != true }

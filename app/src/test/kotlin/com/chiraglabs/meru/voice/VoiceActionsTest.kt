@@ -480,4 +480,13 @@ class VoiceActionsTest {
     fun `without a calendar the event actions say so`() {
         for (name in listOf("find_events", "add_events", "update_event", "answer_event", "follow_calendar")) assertTrue(call(name).getString("error").contains("no calendar"))
     }
+
+    @Test fun aHabitDeletedForeverDoesNotBlockWhatCameBeforeIt() {
+        say(call("add_task", "title" to "Buy milk"))
+        say(call("delete_habit", "habit" to "h$pushups", "forever" to true, heard = listOf("delete pushups forever")))
+        val no = call("undo").getString("error")
+        assertTrue(no, no.contains("Pushups") && no.contains("can't be undone"))
+        assertEquals("Undone (add task Buy milk).", say(call("undo")))
+        assertTrue(runBlocking { db.taskDao().observeAll().first() }.none { it.title == "Buy milk" })
+    }
 }

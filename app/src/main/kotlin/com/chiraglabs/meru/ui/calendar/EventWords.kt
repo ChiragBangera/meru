@@ -221,7 +221,7 @@ fun noticeOf(read: CalendarRead, chosen: Chosen, stretch: String, freeTime: Bool
             else (if (coming.size == 1) "Its" else "Their") + " events will show here once they arrive.",
         )
         chosen.calendars.isEmpty() && !chosen.offerClosed -> NoticeWords(
-            "See Google Calendar here", "Your meetings beside your habits and tasks. Meru only reads them and keeps no copy.",
+            "See Google Calendar here", "Your meetings beside your habits and tasks. Meru keeps no copy, and changes one only when you ask.",
             NoticeAct.CONNECT to "Choose calendars", close = NoticeAct.CLOSE_OFFER,
         )
         else -> null

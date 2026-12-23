@@ -284,6 +284,29 @@ class BrainTest {
         assertTrue("instructions ${instructions.length} + tools ${tools.length} chars", instructions.length + tools.length < 15_000)
     }
 
+    @Test fun whatWasDoneCanBeGivenItsDay() {
+        val tools = Brain.tools()
+        for (name in listOf("check_habit", "add_count", "log_minutes", "tick", "log")) {
+            val tool = (0 until tools.length()).map { tools.getJSONObject(it) }.single { it.getString("name") == name }
+            val date = tool.getJSONObject("parameters").getJSONObject("properties").optJSONObject("date")
+            assertEquals(name, "STRING", date?.optString("type"))
+        }
+        assertTrue(Brain.instructions("English", Evals.NOW, Evals.ZONE, meru()).contains("date only if it wasn't done today"))
+    }
+
+    @Test fun aTaskCanBeGivenALength() {
+        val tools = Brain.tools()
+        for (name in listOf("add_task", "update_task")) {
+            val tool = (0 until tools.length()).map { tools.getJSONObject(it) }.single { it.getString("name") == name }
+            assertTrue(name, tool.getJSONObject("parameters").getJSONObject("properties").has("minutes"))
+        }
+        val m = meru()
+        assertTrue(m.call("add_task", JSONObject().put("title", "Review slides").put("due_time", "18:00").put("minutes", 60)).getString("say").contains("for 60 minutes"))
+        assertEquals(60, m.snapshot().tasks.last().minutes)
+        m.call("update_task", JSONObject().put("task", m.snapshot().tasks.last().id).put("minutes", 90))
+        assertEquals(90, m.snapshot().tasks.last().minutes)
+    }
+
     @Test fun newToolsAreOfferedOnlyWhenTheConnectedMeruAnswersThem() {
         val old = Brain.tools(report = true, actions = setOf("report", "add_task", "update_task", "find")).toString()
         assertFalse("older Meru has no timer tools", old.contains("\"timer\""))
