@@ -153,6 +153,65 @@ class YesterdayTest {
         assertEquals(listOf("yesterday 1.0"), days())
     }
 
+    /** "What time yesterday?" "No, I had it today": the answer changes the day. */
+    @Test fun anAnswerThatSaysTodayIsNotPutOnYesterday() {
+        add("Lunch")
+        clock = at(today, 14, 0)
+        says("I had lunch yesterday")
+        assertTrue(call("log", "kind" to "meal", "label" to "lunch", onYesterday).optBoolean("needs_answer"))
+        says("No, I had it today at one")
+        needsADay(call("log", "kind" to "reply", "at" to "13:00"))
+        assertTrue(days().isEmpty() && entries().isEmpty())
+        saved("log", call("log", "kind" to "reply", "at" to "13:00", onToday))
+        assertEquals(at(today, 13), entries().single().at)
+        assertEquals(listOf("today 1.0"), days())
+    }
+
+    @Test fun theDaySentWithAnAnswerIsKeptWithoutANewTime() {
+        add("Dinner"); add("Lunch")
+        clock = at(today, 14, 0)
+        says("I had dinner last night")
+        assertTrue(call("log", "kind" to "meal", "label" to "dinner", onYesterday).optBoolean("needs_answer"))
+        says("Sorry, I meant today")
+        assertTrue(!saved("log", call("log", "kind" to "reply", onToday)).contains("yesterday"))
+        assertEquals(clock, entries().single().at)
+
+        says("I had a pizza at one")
+        assertTrue(call("log", "kind" to "meal", "what" to "pizza", "at" to "13:00").optBoolean("needs_answer"))
+        says("Lunch, yesterday")
+        assertTrue(saved("log", call("log", "kind" to "reply", "label" to "lunch", onYesterday)).contains("yesterday"))
+        assertEquals(at(yesterday, 13), entries().single { it.label == "lunch" }.at)
+    }
+
+    @Test fun lastNightAnswersATimeThatIsLaterThanNow() {
+        add("Dinner")
+        clock = at(today, 10, 0)
+        says("I had dinner at nine")
+        assertTrue(call("log", "kind" to "meal", "label" to "dinner", "at" to "21:00").optBoolean("needs_answer"))
+        says("Last night")
+        saved("log", call("log", "kind" to "reply", onYesterday))
+        assertEquals(at(yesterday, 21), entries().single().at)
+    }
+
+    /** Something else was done by voice in between, so only the saved entry knows about the dinner. */
+    @Test fun yesterdaysEntryIsPutRightNotRepeated() {
+        for (habit in listOf(false, true)) {
+            if (habit) add("Dinner")
+            says("I had dinner at nine last night")
+            saved("log", call("log", "kind" to "meal", "label" to "dinner", "at" to "21:00", onYesterday))
+            val task = if (habit) "Call the bank" else "Buy milk"
+            says("Add a task: $task"); saved("add_task", call("add_task", "title" to task))
+            says("Change the time of yesterday's dinner to eight")
+            saved("log", call("log", "kind" to "meal", "label" to "dinner", "choice" to "correct", "at" to "20:00", onYesterday))
+            assertEquals(at(yesterday, 20), entries().single().at)
+            says("Actually yesterday's dinner was pasta")
+            saved("log", call("log", "kind" to "meal", "label" to "dinner", "choice" to "correct", "what" to "pasta", onYesterday))
+            assertEquals("pasta", entries().single().what)
+            assertEquals(at(yesterday, 20), entries().single().at)
+            runBlocking { db.dayLogDao().getAll().forEach { db.dayLogDao().delete(it.id) } }
+        }
+    }
+
     @Test fun theTimeCanComeBackAsAMealWithItsDay() {
         val id = add("Dinner")
         says("I had dal for dinner yesterday")
@@ -456,5 +515,21 @@ class YesterdayTest {
         says("I did the stretch I skipped yesterday")
         saved("tick_step", call("tick_step", "habit" to routine, "step" to "Stretch", onToday))
         assertEquals(1, runBlocking { voiceSteps(routine) }.count { it })
+    }
+
+    /** One "undo that" takes back one thing, also when that one can't be undone any more. */
+    @Test fun anUndoThatFailsDoesNotReachWhatCameBefore() {
+        clock = at(today, 14, 0)
+        says("Add a task to call the bank"); saved("add_task", call("add_task", "title" to "Call the bank"))
+        says("I had lunch at 1"); saved("log", call("log", "kind" to "meal", "label" to "lunch", "at" to "13:00"))
+        runBlocking { db.dayLogDao().update(entries().single().copy(what = "soup")) }
+        fun tasks() = runBlocking { db.taskDao().observeAll().first() }.count { it.title == "Call the bank" }
+        says("Undo that")
+        val no = call("undo").getString("error")
+        assertTrue(no, no.contains("only if they ask"))
+        assertTrue(call("undo").has("error"))
+        assertEquals(1, tasks())
+        says("Undo again"); saved("undo", call("undo"))
+        assertEquals(0, tasks())
     }
 }

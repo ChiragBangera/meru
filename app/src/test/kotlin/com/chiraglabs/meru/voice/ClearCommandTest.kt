@@ -219,6 +219,22 @@ class ClearCommandTest {
         }
     }
 
+    /** The voice says it is about the meal just saved, in whatever words they put it. */
+    @Test fun justLogItInFullerWordsTakesTheTickBack() {
+        clock = at(today, 14, 0)
+        add("Lunch"); add("Walk")
+        for (words in listOf("No, just log it, don't tick the habit", "Don't tick the habit", "Just log it, don't count it")) {
+            says("I had lunch at 1"); saved("log", call("log", "kind" to "meal", "label" to "lunch", "at" to "13:00"))
+            says(words); saved("log", call("log", "kind" to "reply", "choice" to "log"))
+            assertTrue(words, ticks().isEmpty()); assertEquals(1, entries().size)
+            says("Undo that"); saved("undo", call("undo"))
+            says("Undo that as well"); saved("undo", call("undo"))
+        }
+        says("I had lunch at 1"); saved("log", call("log", "kind" to "meal", "label" to "lunch", "at" to "13:00"))
+        says("Just log my walk, don't tick it"); call("log", "kind" to "reply", "choice" to "log")
+        assertEquals("another habit is named", 1, ticks().size)
+    }
+
     /** The wrong tool for the same words: an undo would take the meal away as well. */
     @Test fun justLogItIsNeverAnUndo() {
         add("Lunch")
@@ -524,6 +540,19 @@ class ClearCommandTest {
         assertEquals(0.0, minutes(), 0.0)
         saved("stop_timer", call("stop_timer", "minutes" to 12))
         assertEquals(12.0, minutes(), 0.0)
+    }
+
+    @Test fun minutesSaidJustBeforeTheStopAreTheTimers() {
+        reading(8 * 60_000L)
+        says("I did 12 minutes"); says("Stop the timer")
+        saved("stop_timer", call("stop_timer", "minutes" to 12))
+        assertEquals(12.0, minutes(), 0.0)
+        noHabits()
+        // The length the timer was started for isn't one they did.
+        val read = read("Read")
+        says("Start a 25 minute timer for reading"); saved("start_timer", call("start_timer", "for" to read, "minutes" to 25))
+        says("Stop the timer")
+        assertTrue(call("stop_timer", "minutes" to 25).has("error"))
     }
 
     /** "I did 12 minutes" names no habit. It is the timer's only right after it stopped, in the same conversation. */

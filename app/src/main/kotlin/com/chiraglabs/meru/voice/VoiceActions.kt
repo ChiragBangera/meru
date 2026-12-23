@@ -727,6 +727,7 @@ class VoiceActions(
         val minutes = a.optInt("minutes", 0).takeIf { it > 0 } ?: Math.ceil(remaining).toInt().coerceAtLeast(1)
         if (!t.start(h, minutes * 60)) return err("Meru couldn't start the timer. Ask the user to open Meru and try again.")
         stopped = null
+        startedWith = spoken
         remember("start timer ${h.title}") { t.discard() }
         // One timer at a time: starting another logs the first, as it does in the app.
         val switched = running?.let { "${it.title}'s timer stopped" + (if (it.elapsedMs >= 5_000L) " and logged" else "") + ". " }.orEmpty()
@@ -738,8 +739,12 @@ class VoiceActions(
     private var stopped: Stopped? = null
     private fun justStopped() = stopped?.takeIf { now() - it.at in 0..AFTER_STOP_MS }
 
-    /** Null when the minutes the voice sends are in their words. */
-    private fun unsaid(minutes: Double, spoken: String) = if (spoken.isBlank() || SpokenLength.holds(minutes, spoken)) null
+    /** The sentence the timer was started with. Its length is the one they meant to do. */
+    private var startedWith = ""
+
+    /** Null when the minutes the voice sends are in their words, in this sentence or the one before: "I did 12 minutes." "Stop the timer." */
+    private fun unsaid(minutes: Double, spoken: String) = if (spoken.isBlank() || SpokenLength.holds(minutes, spoken) ||
+        said.drop(said.indexOfLast { it == startedWith } + 1).takeLast(2).any { SpokenLength.holds(minutes, it) }) null
         else err("they didn't say ${num(minutes)} minutes. Nothing was changed. To log what the timer measured, leave minutes out of stop_timer, or ask")
 
     private suspend fun stopTimer(a: JSONObject, spoken: String): JSONObject {
@@ -1137,7 +1142,7 @@ class VoiceActions(
     private suspend fun undoLast(): JSONObject {
         val (label, back) = undo.lastOrNull() ?: return err("nothing to undo")
         // What can't be undone any more goes too: kept, it would block everything before it.
-        val said = runCatching { back() }.getOrElse { err("Meru couldn't undo that ($label): ${(it.message ?: it.javaClass.simpleName).take(200)}") }
+        val said = runCatching { back() }.getOrElse { err("Meru couldn't undo that ($label): ${(it.message ?: it.javaClass.simpleName).take(200)}. Tell them. Undo again only if they ask, for the change before it.") }
         // The phone didn't answer: it stays the next thing to undo.
         if (said?.optBoolean("again") != true) undo.removeLast()
         events?.close()

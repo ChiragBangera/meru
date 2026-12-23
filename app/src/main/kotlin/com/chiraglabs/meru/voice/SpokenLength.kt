@@ -19,5 +19,5 @@ internal object SpokenLength {
     private fun apart(text: String) = text.lowercase().replace(Regex("""(?<=\d)(?=[a-z])|(?<=[a-z])(?=\d)"""), " ")
     private val HOUR = Regex("""\b(hours?|hrs?|h)\b""")
     private val UNIT = Regex("""\b(hours?|hrs?|h|minutes?|mins?)\b""")
-    private val ONE_HOUR = Regex("""(?<!\bhalf )(?<!\bof )\ban? (hour|hr)\b""")
+    private val ONE_HOUR = Regex("""(?<!\bhalf )(?<!\bof )\b(an?|(an?|the) (full|whole|entire|solid)) (hour|hr)\b""")
 }

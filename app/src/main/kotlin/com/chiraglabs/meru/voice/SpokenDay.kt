@@ -40,10 +40,14 @@ internal object SpokenDay {
         if (day == today || at.hour >= 12 || !NIGHT.containsMatchIn(said) || ANOTHER.findAll(said).any { !NIGHT.matches(it.value) }) null
         else "$at on $day is the morning before last night. Nothing was saved. After midnight is $today; for the evening send at in 24 hours"
 
+    /** "No, I had it today": an answer that names today itself. */
+    fun saysToday(said: String) = TODAY.containsMatchIn(said)
+
     /** The words without the day, which name nothing. */
     fun without(text: String) = text.replace(ANOTHER, " ")
 
     private val NIGHT = Regex("""\b(last|yesterday) (night|evening)\b""", RegexOption.IGNORE_CASE)
+    private val TODAY = Regex("""\b(today|this (morning|afternoon|evening)|tonight|just now)\b""", RegexOption.IGNORE_CASE)
     private const val WEEKDAY = "(mon|tues|wednes|thurs|fri|satur|sun)day"
     private val ANOTHER = Regex("""\b(day|night|evening) before (yesterday|last)\b|\byesterday( (morning|afternoon|evening|night))?\b|\blast (night|evening|week|weekend|month|$WEEKDAY)\b|\b(days?|nights?|weeks?|months?) ago\b|\b$WEEKDAY\b""", RegexOption.IGNORE_CASE)
 }

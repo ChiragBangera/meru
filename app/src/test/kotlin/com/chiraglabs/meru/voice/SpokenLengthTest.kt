@@ -9,6 +9,7 @@ class SpokenLengthTest {
         for ((text, minutes) in listOf("I did 12 minutes" to 12, "Okay, stop. I did twelve minutes" to 12, "stop I did 12min" to 12, "I read for twenty five minutes" to 25, "ninety minutes" to 90,
             "I did an hour" to 60, "I did half an hour" to 30, "about an hour and a half" to 90, "two hours and ten minutes" to 130, "I did 1.5 hours" to 90, "an hour twenty" to 80, "a couple of hours" to 120,
             "one and a half hours" to 90, "two and a half hours" to 150, "a quarter of an hour" to 15, "three quarters of an hour" to 45, "an hour and a quarter" to 75, "1h30" to 90,
+            "Stop, I did a full hour" to 60, "I read the whole hour" to 60,
         )) assertEquals(text, true, SpokenLength.holds(minutes.toDouble(), text))
     }
 
