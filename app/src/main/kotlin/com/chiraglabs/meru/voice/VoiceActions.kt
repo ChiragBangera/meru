@@ -117,7 +117,7 @@ class VoiceActions(
                 VoiceContract.CHECK_HABIT -> checkHabit(args, spoken, current.isNotBlank(), heard)
                 VoiceContract.ADD_COUNT -> sameDrink(args.optString("habit"), args.optDouble("amount", 1.0), args.optString("said"), spoken, heard, filed = true)
                     ?: addCount(args.optString("habit"), args.optDouble("amount", 1.0), args.optString("said"), heard, args.optString("at"), spoken)
-                VoiceContract.LOG_MINUTES -> logMinutes(args.optString("habit"), args.optDouble("minutes", 0.0), args.optString("said"), heard, args.optString("at"))
+                VoiceContract.LOG_MINUTES -> logMinutes(args.optString("habit"), args.optDouble("minutes", 0.0), args.optString("said"), heard, args.optString("at"), spoken)
                 VoiceContract.TICK_STEP -> tickStep(args.optString("habit"), args.optString("step"), args.optBoolean("done", true), args.optString("said"), heard)
                 VoiceContract.ADD_HABIT -> liveLog.answerCreate(args, current) ?: run {
                     liveLog.clear()
@@ -125,7 +125,7 @@ class VoiceActions(
                 }
                 VoiceContract.UPDATE_HABIT -> updateHabit(args, current)
                 VoiceContract.START_TIMER -> startTimer(args, spoken)
-                VoiceContract.STOP_TIMER -> stopTimer(args)
+                VoiceContract.STOP_TIMER -> stopTimer(args, spoken)
                 VoiceContract.PAUSE_TIMER -> pauseTimer()
                 VoiceContract.RESUME_TIMER -> resumeTimer()
                 VoiceContract.PAUSE_HABIT -> pauseHabit(args)
@@ -520,10 +520,15 @@ class VoiceActions(
         return if (near.takeLast(2).any { it in setOf("a", "an", "another") }) 1.0 else null
     }
 
-    private suspend fun logMinutes(ref: String, minutes: Double, said: String, heard: List<String>, atRaw: String): JSONObject {
+    private suspend fun logMinutes(ref: String, minutes: Double, said: String, heard: List<String>, atRaw: String, spoken: String): JSONObject {
         val h = habit(ref, said) ?: return miss!!
         if (minutes <= 0) return err("say how many minutes")
         val on = doneOn(h, said, heard, atRaw) ?: return miss!!
+        if (!on.past && on.at == null && h.trackingMode == TrackingMode.MINUTES.ordinal) {
+            // "Okay, stop. I did 12 minutes": the timer's minutes, whichever of the two actions comes first.
+            timer?.current()?.takeIf { it.habitId == h.id && STOPS.containsMatchIn(spoken.lowercase()) }?.let { return timed(Stopped(it, now()).also { s -> stopped = s; timer.discard() }, minutes) }
+            justStopped()?.takeIf { it.timer.habitId == h.id && words(spoken).none { w -> w in MORE || w in APART } }?.let { return timed(it, minutes) }
+        }
         val d = on.day
         when (h.trackingMode) {
             TrackingMode.MINUTES.ordinal -> {
@@ -730,33 +735,68 @@ class VoiceActions(
         val remaining = ((row?.effectiveTarget ?: h.target) - (row?.todayEffort ?: 0.0)).coerceAtLeast(1.0)
         val minutes = a.optInt("minutes", 0).takeIf { it > 0 } ?: Math.ceil(remaining).toInt().coerceAtLeast(1)
         if (!t.start(h, minutes * 60)) return err("Meru couldn't start the timer. Ask the user to open Meru and try again.")
+        stopped = null
         remember("start timer ${h.title}") { t.discard() }
         // One timer at a time: starting another logs the first, as it does in the app.
         val switched = running?.let { "${it.title}'s timer stopped" + (if (it.elapsedMs >= 5_000L) " and logged" else "") + ". " }.orEmpty()
         return ok(switched + "Timer started for ${h.title}, $minutes ${if (minutes == 1) "minute" else "minutes"}; Meru tells you when it's up.")
     }
 
-    private suspend fun stopTimer(a: JSONObject): JSONObject {
+    /** The timer that was stopped last. [session] is what it logged, or null while it logged nothing. */
+    private class Stopped(val timer: VoiceTimerSnapshot, val at: Long, var session: Long? = null)
+    private var stopped: Stopped? = null
+    private fun justStopped() = stopped?.takeIf { now() - it.at in 0..AFTER_STOP_MS }
+
+    /** "I did 12 minutes", when it is about the timer's habit and not "12 minutes of yoga". */
+    private suspend fun timerMinutes(habitId: Long, spoken: String): Double? {
+        val said = SpokenLength.done(spoken) ?: return null
+        val w = words(said.part).filter { it !in STOP }
+        fun named(h: HabitEntity) = words(h.title).filter { it !in STOP }.any { t -> w.any { same(it, t) } }
+        val all = habits()
+        if (all.firstOrNull { it.id == habitId }?.let(::named) == true) return said.minutes
+        return said.minutes.takeIf { all.none(::named) && !Regex("""\b(minutes?|mins?|hours?) (of|on) """).containsMatchIn(said.part) }
+    }
+
+    private suspend fun stopTimer(a: JSONObject, spoken: String): JSONObject {
         val t = timer ?: return err("the focus timer isn't available")
-        val before = t.current() ?: return err("no timer is running")
-        val explicit = a.optInt("minutes", 0).takeIf { it > 0 }
+        val given = a.optInt("minutes", 0).takeIf { it > 0 }?.toDouble()
+        val before = t.current() ?: run {
+            // "Stop." "I did 12 minutes": it has stopped, and these are its minutes.
+            val s = justStopped()
+            val minutes = s?.let { timerMinutes(it.timer.habitId, spoken) ?: given?.takeIf { g -> g in numbers(spoken) } }
+            return if (minutes != null) timed(s, minutes) else err("no timer is running")
+        }
+        val explicit = given ?: timerMinutes(before.habitId, spoken)
+        val mine = Stopped(before, now()).also { stopped = it }
         if (explicit != null) {
             t.discard()
-            val session = repo.completeTimerSession(
-                habitId = before.habitId, title = before.title, icon = before.icon,
-                day = Schedule.startOfDayMillis(before.startedAt), startedAt = before.startedAt, endedAt = now(),
-                elapsedMs = explicit * 60_000L,
-            ) ?: return ok("Timer stopped; nothing was logged.").put("changed", false)
-            remember("timer ${before.title}") { repo.undoTimerSession(session.id) }
-            return ok("${before.title}: ${loggedSpan(session.minutes)}${progressTail(before.habitId, Schedule.startOfDayMillis(before.startedAt))}.")
+            return timed(mine, explicit)
         }
         val stop = t.stop()
         if (!stop.stopped) return err("no timer is running")
         val id = stop.sessionId ?: return ok("Timer stopped; under 5 seconds, nothing logged.").put("changed", false)
+        mine.session = id
         val session = db.effortSessionDao().getById(id)
-        remember("timer ${before.title}") { repo.undoTimerSession(id) }
+        remember("timer ${before.title}") { mine.session?.let { repo.undoTimerSession(it) }; mine.session = null }
         val mins = session?.let { loggedSpan(it.minutes) }
         return ok(if (mins != null) "${before.title}: $mins${progressTail(before.habitId, Schedule.startOfDayMillis(before.startedAt))}." else "Timer stopped for ${before.title}.")
+    }
+
+    /** The minutes they say a stopped timer was for, in place of what it measured. Never on top of it. */
+    private suspend fun timed(s: Stopped, minutes: Double): JSONObject {
+        val t = s.timer
+        val d = Schedule.startOfDayMillis(t.startedAt)
+        val before = s.session?.let { db.effortSessionDao().getById(it) }
+        if (before?.minutes == minutes) return ok("Already saved. ${t.title}: ${loggedSpan(minutes)}${progressTail(t.habitId, d)}.").put("changed", false)
+        suspend fun log(m: Double) = repo.completeTimerSession(habitId = t.habitId, title = t.title, icon = t.icon, day = d, startedAt = t.startedAt, endedAt = s.at, elapsedMs = Math.round(m * 60_000))?.id
+        suspend fun put(m: Double?) = db.withTransaction {
+            s.session?.let { repo.undoTimerSession(it) }
+            s.session = m?.let { log(it) }
+        }
+        put(minutes)
+        if (s.session == null) return ok("Timer stopped; nothing was logged.").put("changed", false)
+        remember("timer ${t.title}") { put(before?.minutes) }
+        return ok("${t.title}: ${loggedSpan(minutes)}" + (before?.let { " instead of ${loggedSpan(it.minutes).removeSuffix(" logged")}" } ?: "") + "${progressTail(t.habitId, d)}.")
     }
 
     /** Sub-minute timers are said in seconds (as the app's timer does), never rounded up to a minute. */
@@ -1170,7 +1210,7 @@ class VoiceActions(
             return null
         }
         val names = listOf(h.title) + (if (h.trackingMode == TrackingMode.COUNT.ordinal) listOf(unit(h)) else emptyList()) + extra(h)
-        if (saidFits(said, names) || oneMoreOf(h, said)) return h
+        if (saidFits(said, names) || oneMoreOf(h, said) || h.id == (timer?.current() ?: justStopped()?.timer)?.habitId && timerMinutes(h.id, said) != null) return h
         miss = mismatch(said, h.title, "habit", all.firstOrNull { it.id != h.id && saidFits(said, listOf(it.title, unit(it))) })
         return null
     }
@@ -1443,6 +1483,11 @@ class VoiceActions(
         /** Words about drinking that don't say which drink. */
         private val DRINKING = setOf("drink", "drinks", "drank", "drinking", "daily", "more", "another")
         private val DRINK_UNITS = setOf("glass", "cup", "mug", "bottle", "can", "pint", "litre", "liter", "ml", "l", "oz", "ounce", "shot", "sip")
+        /** How long "I did 12 minutes" is still about the timer that was just stopped. */
+        private const val AFTER_STOP_MS = 3 * 60_000L
+        private val STOPS = Regex("""\b(stop|stopped|finish|finished|end)\b|\bi('m| am) done\b""")
+        /** Another time than the one the timer measured. */
+        private val APART = setOf("also", "too", "earlier", "before", "morning", "afternoon", "evening", "else")
         private val MORE = setOf("more", "another", "again", "extra")
         /** More than none, but not how many. */
         private val VAGUE = setOf("half", "quarter", "few", "couple", "several", "some")

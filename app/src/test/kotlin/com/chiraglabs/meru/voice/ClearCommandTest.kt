@@ -433,6 +433,82 @@ class ClearCommandTest {
         assertEquals(5.0, ticks().single().value, 0.01)
     }
 
+    private fun read(name: String = "Read") = add(name, HabitEntity(title = name, trackingMode = TrackingMode.MINUTES.ordinal, target = 20.0))
+    private fun minutes() = ticks().sumOf { it.value }
+    /** A timer for reading that has run for [ms]. */
+    private fun reading(ms: Long): String {
+        val id = read()
+        says("Start reading"); saved("start_timer", call("start_timer", "for" to id))
+        clock += ms
+        return id
+    }
+
+    @Test fun theMinutesSaidWithTheStopAreTheTimers() {
+        for ((words, want) in listOf("Okay, stop. I did 12 minutes" to 12.0, "Stop the timer, I read for twenty five minutes" to 25.0, "Stop, I did half an hour" to 30.0, "I'm done, I did an hour and ten minutes" to 70.0)) {
+            reading(2_000)
+            says(words)
+            assertTrue(saved("stop_timer", call("stop_timer")).toString(), minutes() == want)
+            assertEquals(null, runBlocking { timer.current() })
+            says("Undo that"); saved("undo", call("undo"))
+            assertEquals(0.0, minutes(), 0.0)
+            runBlocking { db.habitDao().observeAll().first().forEach { db.habitDao().deleteById(it.id) } }
+        }
+    }
+
+    @Test fun otherMinutesInTheSentenceAreNotTheTimers() {
+        for (words in listOf("Stop the 12 minute timer", "Stop, and remind me in 12 minutes", "Stop, I'll do 12 minutes more later", "Stop. I did 12 minutes of yoga", "Stop, did I do 12 minutes?")) {
+            read("Yoga"); reading(5 * 60_000L)
+            says(words)
+            saved("stop_timer", call("stop_timer"))
+            assertEquals(words, 5.0, minutes(), 0.01)
+            runBlocking { db.habitDao().observeAll().first().forEach { h -> repo.hardDeleteHabit(h.id) } }
+        }
+    }
+
+    @Test fun theMinutesSaidRightAfterTheStopReplaceWhatItMeasured() {
+        val id = reading(10 * 60_000L)
+        says("Stop"); saved("stop_timer", call("stop_timer"))
+        assertEquals(10.0, minutes(), 0.01)
+        says("I did 12 minutes")
+        assertTrue(saved("log_minutes", call("log_minutes", "habit" to id, "minutes" to 12)).toString(), minutes() == 12.0)
+        quiet("log_minutes", call("log_minutes", "habit" to id, "minutes" to 12))
+        assertEquals(1, sessions().size)
+        says("Undo that"); saved("undo", call("undo")); assertEquals(10.0, minutes(), 0.01)
+        says("Undo that too"); saved("undo", call("undo")); assertEquals(0.0, minutes(), 0.0)
+        assertTrue(sessions().isEmpty())
+    }
+
+    @Test fun theMinutesCanComeThroughTheStoppedTimerToo() {
+        reading(2_000)
+        says("Stop"); call("stop_timer")
+        assertEquals(0.0, minutes(), 0.0)
+        says("I did 12 minutes")
+        saved("stop_timer", call("stop_timer", "minutes" to 12))
+        assertEquals(12.0, minutes(), 0.0)
+    }
+
+    @Test fun stoppingAndLoggingForOneSentenceIsOneReading() {
+        for (stopFirst in listOf(true, false)) {
+            val id = reading(3 * 60_000L)
+            says("Okay, stop. I did 12 minutes")
+            val both = listOf("stop_timer" to { call("stop_timer") }, "log_minutes" to { call("log_minutes", "habit" to id, "minutes" to 12) }).let { if (stopFirst) it else it.reversed() }
+            saved(both[0].first, both[0].second()); quiet(both[1].first, both[1].second())
+            assertEquals("stop first: $stopFirst", 12.0, minutes(), 0.0)
+            assertEquals(null, runBlocking { timer.current() })
+            runBlocking { db.habitDao().observeAll().first().forEach { h -> repo.hardDeleteHabit(h.id) } }
+        }
+    }
+
+    @Test fun moreMinutesAfterTheTimerAreAdded() {
+        val id = reading(10 * 60_000L)
+        says("Stop"); saved("stop_timer", call("stop_timer"))
+        says("I read 5 more minutes"); saved("log_minutes", call("log_minutes", "habit" to id, "minutes" to 5))
+        assertEquals(15.0, minutes(), 0.01)
+        clock += 10 * 60_000L
+        says("I read for 5 minutes"); saved("log_minutes", call("log_minutes", "habit" to id, "minutes" to 5))
+        assertEquals(20.0, minutes(), 0.01)
+    }
+
     // ------------------------------------------------------------ tasks
 
     @Test fun aTimeThatHasPassedWithNoDaySaidMeansTomorrow() {
