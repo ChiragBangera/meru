@@ -39,4 +39,7 @@ object VoiceCalendar {
     fun on(context: Context) = state(context) == BookState.READY
 
     fun set(context: Context, on: Boolean) { prefs(context).edit().putBoolean(YES, on).apply() }
+
+    /** Meru shows no calendar any more: the yes was for those, and one shown later needs a new one. */
+    fun noneShown(context: Context) { if (on(context)) set(context, false) }
 }

@@ -38,7 +38,7 @@ class MeruApp : Application(), Configuration.Provider {
     val dailyGoalStore: DailyGoalStore by lazy { DailyGoalStore(this) }
     val notifications: NotificationScheduler by lazy { NotificationScheduler(this) }
     val googleCalendar: com.chiraglabs.meru.calendar.GoogleCalendar by lazy {
-        com.chiraglabs.meru.calendar.GoogleCalendar(this, com.chiraglabs.meru.calendar.CalendarChoices(noBackupFilesDir.resolve("google_calendars.json")))
+        com.chiraglabs.meru.calendar.GoogleCalendar(this, com.chiraglabs.meru.calendar.CalendarChoices(noBackupFilesDir.resolve("google_calendars.json")) { com.chiraglabs.meru.voice.VoiceCalendar.noneShown(this) })
     }
     val planHours: com.chiraglabs.meru.plan.PlanHours by lazy { com.chiraglabs.meru.plan.PlanHours(noBackupFilesDir.resolve("plan.json")) }
     val planDesk: com.chiraglabs.meru.plan.PlanDesk by lazy {
@@ -100,7 +100,11 @@ class MeruApp : Application(), Configuration.Provider {
         val scope = appScope
 
         // Before Meru's own calendar can ask for the same permission, note whether Live already had it.
-        scope.launch { com.chiraglabs.meru.voice.VoiceCalendar.settle(this@MeruApp) }
+        scope.launch {
+            com.chiraglabs.meru.voice.VoiceCalendar.settle(this@MeruApp)
+            // Closed with the chooser still open, before anything was picked.
+            if (googleCalendar.choices.state.value.calendars.isEmpty()) com.chiraglabs.meru.voice.VoiceCalendar.noneShown(this@MeruApp)
+        }
 
         // A process kill mid-session can orphan Do-Not-Disturb; restore the
         // saved filter before anything else touches notification policy.

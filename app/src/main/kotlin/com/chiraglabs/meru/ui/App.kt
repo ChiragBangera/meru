@@ -767,10 +767,8 @@ fun MeruApp(
             var waiting by remember { mutableStateOf<com.chiraglabs.meru.live.EventCard.Button?>(null) }
             /** What was asked before the button goes on now, or not at all. */
             fun carryOn(yes: Boolean) { waiting?.let { if (yes) voice.carryOn(it) }; waiting = null }
-            val chooseCalendars = com.chiraglabs.meru.ui.calendar.rememberCalendarConnect(app.googleCalendar, changed = true) { shown ->
-                // Turned on but nothing picked: the card then says that, and no longer that voice may not look.
-                carryOn(shown || waiting?.act == com.chiraglabs.meru.live.EventCard.Act.TURN_ON)
-            }
+            // Nothing picked: voice still can't look, so the card stays as it is.
+            val chooseCalendars = com.chiraglabs.meru.ui.calendar.rememberCalendarConnect(app.googleCalendar, changed = true) { shown -> carryOn(shown) }
             val letVoice = com.chiraglabs.meru.ui.voice.rememberVoiceCalendar { on ->
                 if (on && app.googleCalendar.choices.state.value.calendars.isEmpty()) chooseCalendars() else carryOn(on)
             }

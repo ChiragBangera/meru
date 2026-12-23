@@ -43,12 +43,11 @@ class CalendarConnectTest {
     @Test fun voicesRowIsOnOnlyWhenItWorks() {
         fun row(yes: Boolean = true, permitted: Boolean = true, shown: Int = 1) = VoiceCalendarRow.of(yes, permitted, shown)
         assertEquals(VoiceCalendarRow.ON, row())
-        assertEquals(VoiceCalendarRow.CHOOSE, row(shown = 0))
+        assertEquals("nothing to look in: turning it on asks again", VoiceCalendarRow.OFF, row(shown = 0))
         assertEquals(VoiceCalendarRow.OFF, row(yes = false))
         assertEquals(VoiceCalendarRow.OFF, row(yes = false, shown = 0))
         assertEquals(VoiceCalendarRow.OFF, row(permitted = false, shown = 0))
         assertTrue(VoiceCalendarRow.ON.line.startsWith("Finds, adds"))
-        assertFalse(VoiceCalendarRow.CHOOSE.on || VoiceCalendarRow.CHOOSE.line.contains("Finds"))
     }
 
     @Test fun onlyARefusalWithoutAnyQuestionIsForGood() {

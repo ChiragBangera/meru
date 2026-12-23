@@ -105,6 +105,12 @@ fun rememberEvents(google: GoogleCalendar, from: Long, until: Long, retry: Int =
     return read
 }
 
+/** Whether Meru shows a calendar now that the way to one is over. If not, voice's yes had nothing to be for. */
+internal fun connectClosed(context: Context, shown: List<Choice>): Boolean {
+    if (shown.isEmpty()) VoiceCalendar.noneShown(context)
+    return shown.isNotEmpty()
+}
+
 /**
  * Turning calendars on, from the offer, a notice or Settings: Android's permission, then the
  * chooser, or what to do when there's no Google account. Returns the call that starts it.
@@ -119,7 +125,7 @@ fun rememberCalendarConnect(google: GoogleCalendar, changed: Boolean = false, on
     var open by rememberSaveable { mutableStateOf(false) }
     var visit by remember { mutableIntStateOf(0) }
     val closed by rememberUpdatedState(onClosed)
-    fun close(shown: List<Choice> = chosen.calendars) { open = false; closed(shown.isNotEmpty()) }
+    fun close(shown: List<Choice> = chosen.calendars) { open = false; closed(connectClosed(context, shown)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { visit++ }
     val ask = rememberCalendarAccess(arrayOf(Manifest.permission.READ_CALENDAR)) { if (changed || chosen.calendars.isEmpty()) open = true else close() }
     if (open) {

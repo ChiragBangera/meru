@@ -74,10 +74,9 @@ internal fun talkBackLine(on: Boolean) = if (on) "Also says what it saved" else 
 /** Voice's Google Calendar row. On means it works: allowed here and by Android, with a calendar to look in. */
 internal enum class VoiceCalendarRow(val on: Boolean, val line: String) {
     OFF(false, "Events you mention go into Meru as tasks"),
-    CHOOSE(false, "Choose a calendar first"),
     ON(true, "Finds, adds and changes events when you ask");
 
-    companion object { fun of(yes: Boolean, permitted: Boolean, shown: Int) = if (!yes || !permitted) OFF else if (shown == 0) CHOOSE else ON }
+    companion object { fun of(yes: Boolean, permitted: Boolean, shown: Int) = if (yes && permitted && shown > 0) ON else OFF }
 }
 
 /** Settings › Calendar. Android said yes and nothing is picked yet: that's a step to take, not off. */
@@ -133,7 +132,7 @@ internal fun VoicePage(onBack: () -> Unit, startAfter: Boolean = false, onReady:
     var may by remember { mutableStateOf(allowed()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { may = allowed() }
     val calendar = VoiceCalendarRow.of(may.first, may.second, chosen.calendars.size)
-    val chooseCalendars = rememberCalendarConnect(google, changed = true)
+    val chooseCalendars = rememberCalendarConnect(google, changed = true) { may = allowed() }
     val letVoice = rememberVoiceCalendar { on ->
         may = allowed()
         // Voice sees only what Meru shows, so with nothing shown there's one more thing to pick.
@@ -177,7 +176,7 @@ internal fun VoicePage(onBack: () -> Unit, startAfter: Boolean = false, onReady:
             AppRow("Voice", value = voice.voice, onClick = { sheet = VoiceSheet.Voice })
             AppRow("Sound", value = Voice.sounds.firstOrNull { it.first == voice.sound }?.second ?: "Auto", onClick = { sheet = VoiceSheet.Sound })
             SwitchRow("Google Calendar", calendar.line, calendar.on) { on ->
-                if (!on) { VoiceCalendar.set(context, false); may = allowed() } else if (calendar == VoiceCalendarRow.CHOOSE) chooseCalendars() else letVoice()
+                if (on) letVoice() else { VoiceCalendar.set(context, false); may = allowed() }
             }
         }
 
