@@ -104,6 +104,16 @@ class GoogleEventBookTest {
         assertTrue(found.contains("Busy")); assertFalse(found.contains("Salary"))
     }
 
+    /** Meru Live reads out what the calendar shows: an identical event isn't said twice, and isn't asked about. */
+    @Test fun anIdenticalEventIsSaidAndMovedAsOne() {
+        clientCall()
+        phone.event(11, 1, "Client call", at("14:00"), at("14:45"))
+        val r = call("find_events", "", "from" to "2026-12-22")
+        assertEquals(1, r.getJSONArray("events").length())
+        assertEquals("Client call, today 3:30–4:15 pm", move(r.getJSONArray("events").getJSONObject(0).getString("event")).card.line)
+        assertEquals(listOf("14:00", "15:30"), listOf(start(10), start(11)))
+    }
+
     /** 22 Dec 2026, on screen: sync was on and nothing had come, but the answer said it wasn't syncing, every time. */
     @Test fun anEmptyCalendarThatLeavesTimeFreeIsntCalledOutOfSync() {
         phone.calendar(4, "Football", owner = "abc@import.calendar.google.com")
