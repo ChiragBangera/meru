@@ -149,14 +149,14 @@ data class PlanDraft(
         return d.arrange(firm, things.filter { x -> loose.any { it.key == x.key } } + t)?.let { d.copy(placed = it.sorted()) }
     }
 
-    /** The first start for [key] between [after] and [before], or the one nearest its usual time. */
-    fun room(key: String, minutes: Int, after: Int = 0, before: Int = DAY): Int? {
+    /** The first start for [key] between [after] and [before], or the one nearest its usual time when that counts. */
+    fun room(key: String, minutes: Int, after: Int = 0, before: Int = DAY, usual: Boolean = true): Int? {
         val t = byKey[key] ?: return null
         val starts = gaps(key, placed).mapNotNull { g ->
             val from = maxOf(g.from, after); val to = minOf(g.to, before)
             nextQuarter(from).takeIf { it + minutes <= to }?.let { it..(to - minutes) } ?: from.takeIf { it + minutes <= to }?.let { it..it }
         }
-        return t.usual?.takeIf { it in after until before }?.let { u -> starts.map { ((u + QUARTER / 2) / QUARTER * QUARTER).coerceIn(it.first, it.last) }.minByOrNull { abs(it - u) } } ?: starts.firstOrNull()?.first
+        return t.usual?.takeIf { usual && it in after until before }?.let { u -> starts.map { ((u + QUARTER / 2) / QUARTER * QUARTER).coerceIn(it.first, it.last) }.minByOrNull { abs(it - u) } } ?: starts.firstOrNull()?.first
     }
 
     /** At [at] for [minutes], chosen by the person. */

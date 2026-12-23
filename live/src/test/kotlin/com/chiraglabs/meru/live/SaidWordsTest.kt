@@ -154,4 +154,12 @@ class SaidWordsTest {
         val apart = said("Add a call at 9 in the morning and lunch at 5 in the evening")
         assertEquals(listOf(false, true), apart.new.times.map { it.pm })
     }
+
+    @Test fun theDaysOwnPartCountsForATimeALittleFurtherOn() {
+        assertFalse(said("Add dinner with Priya tomorrow evening at Toit at 8").allows(at(8)))
+        assertFalse(said("Add dinner at 8 at Toit tomorrow evening").allows(at(8)))
+        assertTrue("another thing", said("Add a call at 9 and dinner tomorrow evening").allows(at(9)))
+        assertTrue("where it was", said("Move tomorrow morning's standup to 2").allows(at(14)))
+        assertTrue("another day", said("Add dinner tomorrow evening at Toit, breakfast Friday at 9").allows(at(9)))
+    }
 }

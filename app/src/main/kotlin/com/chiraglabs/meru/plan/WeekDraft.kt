@@ -37,6 +37,9 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
     /** The day [key] has a time on: in this draft, or set before. */
     fun where(key: String): LocalDate? = placed.firstOrNull { it.second.key == key }?.first ?: days.firstOrNull { d -> d.there.any { it.key == key } }?.day?.date
 
+    /** Days [key] has a time on in this draft, each with the day it was set for before when it came from another one. */
+    fun sits(key: String): Map<LocalDate, LocalDate?> = placed.filter { it.second.key == key }.associate { (on, _) -> on to went.firstOrNull { it.key == key && it.to == on && it.from != on }?.from }
+
     /** When [key] starts on [on]: in this draft, or as it was set. */
     fun start(key: String, on: LocalDate): Int? = day(on)?.let { d -> d.placed.firstOrNull { it.key == key }?.from ?: d.thing(key)?.at }
 
@@ -64,13 +67,15 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
     fun put(puts: List<Put>): Pair<WeekDraft, List<Miss>> {
         val lengths = puts.map { p -> p.minutes ?: days.firstNotNullOfOrNull { d -> d.placed.firstOrNull { it.key == p.key }?.minutes } ?: at(p.key, p.from)?.let { d -> d.thing(p.key)?.takeIf { it.at != null }?.minutes } ?: day(p.to)?.thing(p.key)?.let { minutes(it) } ?: thing(p.key)?.let(::minutes) ?: DEFAULT }
         var w = this
-        for (p in puts) w = w.lift(p)
+        // All of them out first, so one can take the place another leaves, in whatever order they were said.
+        for (p in puts) w = w.lift(p, went)
+        for (p in puts) w = w.known(p, thing(p.key))
         val misses = ArrayList<Miss>()
         val all = puts.zip(lengths).sortedBy { it.first.at == null }
         val waiting = puts.mapTo(HashSet()) { it.key }
         /** Room on that day, with what Meru put there itself and what is moving as well out of the way. */
         fun room(p: Put, minutes: Int, after: Int, before: Int): Int? = w.day(p.to)?.let { d ->
-            d.copy(day = d.day.copy(taken = d.day.taken.filter { it.key !in waiting }), placed = d.placed.filter { it.hand && it.key != p.key }).room(p.key, minutes, after, before)
+            d.copy(day = d.day.copy(taken = d.day.taken.filter { it.key !in waiting }), placed = d.placed.filter { it.hand && it.key != p.key }).room(p.key, minutes, after, before, usual = p.near == null)
         }
         val lost = ArrayList<Pair<Put, Int>>()
         for ((p, minutes) in all) {
@@ -129,24 +134,22 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
     private fun nearest(at: Int, room: (Int, Int) -> Int?): Int? = listOfNotNull(room(at, DAY), room(0, DAY)).minByOrNull { kotlin.math.abs(it - at) }
 
     /** Out of where it is, so it can go to another place: the draft, or a day it was set for. */
-    private fun lift(p: Put): WeekDraft {
+    private fun lift(p: Put, before: List<Went>): WeekDraft {
         val drafted = days.firstOrNull { d -> (p.from == null || d.day.date == p.from) && d.placed.any { it.key == p.key } }
         if (drafted != null) {
             // A task has one time. A habit's other days stay.
             val w = replace(drafted.without(p.key))
-            val old = went.firstOrNull { it.key == p.key && it.to == drafted.day.date } ?: return w.known(p, drafted)
-            return w.copy(went = went - old + old.copy(to = p.to)).known(p, drafted)
+            val old = before.firstOrNull { it.key == p.key && it.to == drafted.day.date } ?: return w
+            return w.copy(went = went - old + old.copy(to = p.to))
         }
-        val set = at(p.key, p.from)?.takeIf { it.thing(p.key)?.at != null && it.day.date != p.to } ?: return known(p, null)
-        val w = known(p, set).copy(went = went + Went(p.key, set.day.date, p.to))
-        return w.replace(set.copy(day = set.day.copy(taken = set.day.taken.filter { it.key != p.key }), things = set.things.filter { it.key != p.key }))
+        val set = at(p.key, p.from)?.takeIf { it.thing(p.key)?.at != null && it.day.date != p.to } ?: return this
+        return copy(went = went + Went(p.key, set.day.date, p.to)).replace(set.copy(day = set.day.copy(taken = set.day.taken.filter { it.key != p.key }), things = set.things.filter { it.key != p.key }))
     }
 
     /** The day it goes to knows of it, also when it isn't one of its days. */
-    private fun known(p: Put, from: PlanDraft?): WeekDraft {
-        val to = day(p.to)?.takeIf { it.thing(p.key) == null } ?: return this
-        val t = from?.thing(p.key) ?: thing(p.key) ?: return this
-        return replace(to.copy(things = to.things + t.copy(at = null, rank = Rank.LATER)))
+    private fun known(p: Put, t: Thing?): WeekDraft {
+        val to = day(p.to)?.takeIf { it.thing(p.key) == null && t != null } ?: return this
+        return replace(to.copy(things = to.things + t!!.copy(at = null, rank = Rank.LATER, goal = null)))
     }
 
     /** [facts] with what this draft moved between days moved there too. */
@@ -226,7 +229,7 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
         private val LENGTHS = listOf(480, 360, 300, 240, 180, 150, 120, 90, 60, 45, 30, 15)
 
         /** The days as they are. Only what is put in goes in: nothing is planned beside it. */
-        fun of(facts: List<Facts>) = WeekDraft(facts.map { f -> PlanDraft(f.day, f.things, out = f.things.filter { it.rank <= Rank.HIGH }.mapTo(HashSet()) { it.key }) })
+        fun of(facts: List<Facts>) = WeekDraft(facts.map { f -> PlanDraft(f.day, f.things, out = f.things.filter { it.rank <= Rank.HIGH || it.goal != null }.mapTo(HashSet()) { it.key }) })
 
         /** Another time that day for what something landed on, and nothing else. */
         fun mending(facts: List<Facts>) = of(facts).let { w -> w.copy(days = w.days.map { d -> d.copy(out = d.out - d.things.filter { it.rank == Rank.SET }.map { it.key }.toSet()).mend() }) }

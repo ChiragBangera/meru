@@ -45,13 +45,13 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val first get() = days.first()
     }
 
-    /** What waits for a yes. [said]: the sentence it was made or last changed in. [fix]: only another time for what they moved. [told]: lengths they gave. */
-    private inner class Open(val draft: WeekDraft, val said: String, val sure: Boolean, val fix: Boolean = false, val told: Set<String> = emptySet(), var under: Open? = null) {
+    /** What waits for a yes. [said]: the sentence it was made or last changed in. [fix]: only another time for what they moved. [told]: lengths they gave. [moves]: what a yes to this takes out of the suggestion [under] it. */
+    private inner class Open(val draft: WeekDraft, val said: String, val sure: Boolean, val fix: Boolean = false, val told: Set<String> = emptySet(), var under: Open? = null, val moves: List<Change> = emptyList()) {
         val at: LocalDateTime = desk.now()
         val yes = "p${tap++}"
         val no = "p${tap++}"
 
-        fun with(draft: WeekDraft = this.draft, said: String = this.said, told: Set<String> = this.told) = Open(draft, said, sure, fix, told, under)
+        fun with(draft: WeekDraft = this.draft, said: String = this.said, told: Set<String> = this.told, sure: Boolean = this.sure) = Open(draft, said, sure, fix, told, under, moves)
         /** Whether [key] is part of what was suggested. */
         fun has(key: String) = draft.placed.any { it.second.key == key } ||
             !fix && (draft.unsized.any { it.key == key } || draft.unfit.any { it.thing.key == key } || draft.days.any { key in it.out })
@@ -181,21 +181,23 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val w = o.draft.with(seen.facts)
         val hit = w.days.flatMap { d -> d.clashes.filter { it.with?.what == What.EVENT }.map { c -> Change(c.key, w.thing(c.key)?.title.orEmpty(), Put(c.key, d.day.date, at = w.start(c.key, d.day.date), from = d.day.date), null) } }
         val (next, first, problems) = place(w, hit)
-        return offered(Open(next, o.said, seen.sure, o.fix, o.told, o.under), seen, first.joinToString(" ").ifEmpty { null }, problems, again = true)
+        return offered(o.with(next, sure = seen.sure), seen, first.joinToString(" ").ifEmpty { null }, problems, again = true)
     }
 
     // ── Changing ─────────────────────────────────────────────────────────
 
-    /** One thing to change, once it's clear which and where. [on]: the day it's on now, which they [named] or not. [has]: every day it has a time on. */
+    /** One thing to change, once it's clear which and where. [on]: the day it's on now, which they [named] or not. [has]: every day it has a time on. [sits]: its day in the open suggestion, and [origin] the day it was set for before that. */
     private class Change(
         val key: String, val title: String, val put: Put?, val minutes: Int?, val out: Boolean = false, val on: LocalDate? = null, val anyway: Boolean = false, val note: String? = null,
-        val named: Boolean = false, val has: List<LocalDate> = emptyList(),
+        val named: Boolean = false, val has: List<LocalDate> = emptyList(), val sits: LocalDate? = null, val origin: LocalDate? = null,
     ) {
         /** Only its length changes, so it keeps the time it has that day. */
         val stays get() = minutes != null && put != null && put.at == null && put.after == 0 && put.before == DAY && (put.from == null || put.from == put.to)
         /** It leaves a day of its own for another. */
         val leaves get() = put?.from?.takeIf { it != put.to }
-        fun with(put: Put) = Change(key, title, put, minutes, out, on, anyway, note, named, has)
+        fun with(put: Put?, on: LocalDate? = this.on) = Change(key, title, put, minutes, out, on, anyway, note, named, has, sits, origin)
+        /** Outside the suggestion only what is really set counts: it leaves the day it was set for, not the one it was suggested on. */
+        fun stored() = if (origin == null) this else with(put?.let { if (it.from == sits) it.copy(from = origin) else it }, if (on == sits) origin else on)
     }
 
     /** What came of a change that isn't part of the suggestion. */
@@ -216,7 +218,15 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         // A second session on a day would take the place of the one that is there.
         all.firstOrNull { c -> c.leaves != null && c.put!!.to in c.has && all.none { o -> o !== c && o.key == c.key && (o.leaves == c.put.to || o.out && o.on == c.put.to) } }
             ?.let { c -> busy = had; return fail("${c.title} has a time ${words.onDay(c.put!!.to, today)} already. Nothing was changed. Ask whether to change that one, or which other day") }
-        val (inside, other) = all.partition { c -> own != null && own.has(c.key) && (c.put == null || c.put.to in own.draft.dates) }
+        val (inside, beside) = all.partition { c ->
+            own != null && own.has(c.key) && when {
+                c.put != null -> c.put.to in own.draft.dates
+                // Only suggested: it leaves the suggestion. Really set: that day's time goes.
+                c.out && c.sits == null -> c.on == null || c.on !in c.has
+                else -> c.on == null || c.on in own.draft.dates
+            }
+        }
+        val other = beside.map { it.stored() }
         if (other.isEmpty()) return revise(own!!, inside, text)
         if (inside.isEmpty() || own == null) return directly(other, text).outcome
         // Both in one sentence: the one is saved and the other changes the suggestion, or neither.
@@ -224,7 +234,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val first = directly(other, text, alone = false)
         return when (first.how) {
             How.NOTHING -> first.outcome.also { o -> if (o.json.has("error")) o.json.put("error", o.json.getString("error") + ". Nothing was changed, also not the suggestion") else o.json.put("say", o.json.optString("say") + " Nothing else was changed either.") }
-            How.SAVED -> revise(own, inside, text).let { next -> Outcome(next.json.put("say", (first.outcome.json.optString("say") + " " + next.json.optString("say")).trim()).put("changed", true), first.outcome.undo) }
+            How.SAVED -> revise(own.with(without(own.draft, other)), inside, text).let { next -> Outcome(next.json.put("say", (first.outcome.json.optString("say") + " " + next.json.optString("say")).trim()).put("changed", true), first.outcome.undo) }
             // One question at a time. What they changed is heard once this one is answered.
             How.OFFERED -> {
                 val (fix, button) = open!! to turnOn
@@ -237,14 +247,14 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
 
     /** Why one of [changes] can't go into the suggestion at all, or null. */
     private suspend fun astray(o: Open, changes: List<Change>): String? {
-        val facts = look(o.draft.dates).facts
-        return changes.firstNotNullOfOrNull { c -> c.put?.let { misplaced(c, it, facts) } }
+        val w = o.draft.with(look(o.draft.dates).facts)
+        return changes.firstNotNullOfOrNull { c -> c.put?.let { misplaced(c, it, w) } }
     }
 
     /** A habit has its own days, unless it moves from one of them. */
-    private fun misplaced(c: Change, put: Put, facts: List<Facts>): String? =
+    private fun misplaced(c: Change, put: Put, w: WeekDraft): String? =
         "${c.title} doesn't belong to ${words.day(put.to, today)}: it is done, resting or not one of its days. Say so"
-            .takeIf { c.key.startsWith("h:") && c.leaves == null && facts.first { it.day.date == put.to }.things.none { it.key == c.key } }
+            .takeIf { c.key.startsWith("h:") && c.leaves == null && w.day(put.to)?.thing(c.key) == null }
 
     /** What [i] asks for, or why it can't be. */
     private suspend fun read(i: JSONObject, seen: DaySeen, text: String, said: SaidWords, many: Int, own: Open?): Any {
@@ -268,48 +278,54 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val anyway = i.optBoolean("anyway") && ANYWAY.containsMatchIn(low)
 
         val drafted = own?.takeIf { it.has(key) }?.draft
-        val on = (drafted?.placed?.filter { it.second.key == key }?.map { it.first }.orEmpty()).ifEmpty { desk.days(key) }
+        // Where it stands in the suggestion, and what is really set besides that.
+        val sits = drafted?.sits(key).orEmpty()
+        val on = if (key.startsWith("t:")) sits.keys.toList().ifEmpty { desk.days(key) } else (sits.keys + (desk.days(key) - sits.values.filterNotNull().toSet())).sorted()
         val habit = seen.habits[key.substringAfter(':').toLong()]?.takeIf { key.startsWith("h:") }
         val period = habit != null && (habit.frequencyMode == FrequencyMode.WEEKLY.ordinal || habit.frequencyMode == FrequencyMode.MONTHLY.ordinal)
         val wanted = day ?: said.whole.new.days.singleOrNull()?.takeIf { many == 1 }
         val base = drafted?.dates?.singleOrNull() ?: today
         fun several() = "$title has a time on ${on.joinToString { words.day(it, today) }}. Ask which one, and pass it as on"
         val now: LocalDate? = when {
-            from != null -> from
+            // The day it was set for, also when the suggestion has moved it since.
+            from != null -> sits.entries.firstOrNull { it.value == from && from !in sits }?.key ?: from
             habit != null && !period -> wanted ?: on.firstOrNull { it == base } ?: on.singleOrNull() ?: if (on.size > 1) return several() else null
             // "Push Thursday's run an hour later" is about that one. "Move it to Thursday" says where it goes.
             habit != null && wanted != null && wanted in on && !INTO_DAY.containsMatchIn(low) -> wanted
             habit != null && (MOVES.containsMatchIn(low) || wanted == null) -> (on - setOfNotNull(wanted)).let { left ->
-                left.singleOrNull() ?: left.singleOrNull { it in said.whole.old.days } ?: if (left.isEmpty()) null else return several()
+                left.singleOrNull { it in said.whole.old.days } ?: left.singleOrNull() ?: left.singleOrNull { it in sits } ?: if (left.isEmpty()) null else return several()
             }
             // "Put a run on Thursday" adds one; only a move takes the other away.
             habit != null -> null
             else -> on.singleOrNull()
         }
-        if (out) return Change(key, title, null, null, out = true, on = wanted ?: now, has = on)
+        if (out) return (wanted ?: now).let { d -> Change(key, title, null, null, out = true, on = d, has = on, sits = d?.takeIf { it in sits }, origin = sits[d]) }
         val to = wanted ?: now ?: base
         if (to < today) return "that day has passed. Ask for another day"
         val open = time == null && after == null && before == null
-        val part = if (open) part(title, low, many) else null
-        if (minutes != null && open && (wanted == null || wanted in on && (part == null || !MOVES.containsMatchIn(low)))) return Change(key, title, null, minutes, on = wanted ?: now, anyway = anyway, named = wanted != null || from != null, has = on)
+        val part = if (open) part(title, low) else null
+        if (minutes != null && open && part == null && (wanted == null || wanted in on)) return (wanted ?: now).let { d -> Change(key, title, null, minutes, on = d, anyway = anyway, named = wanted != null || from != null, has = on, sits = d?.takeIf { it in sits }, origin = sits[d]) }
         val own1 = habit != null && !period
         val stays = if (own1 && MOVES.containsMatchIn(low)) on.firstOrNull { it != to && (from == null || it == from) } else null
         return Change(
             key, title, Put(key, to, time, after ?: part?.first ?: 0, before ?: part?.second ?: DAY, minutes, if (own1) to else if (habit != null) now ?: to else null),
-            minutes, false, now, anyway, stays?.let { "$title belongs to each of its days, so ${words.day(it, today)}'s stays." }, has = on,
+            minutes, false, now, anyway, stays?.let { "$title belongs to each of its days, so ${words.day(it, today)}'s stays." }, has = on, sits = now?.takeIf { it in sits }, origin = sits[now],
         )
     }
 
-    /** Morning, afternoon or evening, when that is where [title] should go. One in its name isn't, and "to the morning" wins over where it is now. */
-    private fun part(title: String, low: String, many: Int): Pair<Int, Int>? {
-        fun parts(s: String) = PART.findAll(s).map { it.value }.toList()
-        val clause = if (many > 1) low.split(Regex("""[,;]\s*|\s+and\s+(?:then\s+)?|\s+then\s+""")).firstOrNull { names(title, it) } else null
+    /** Morning, afternoon or evening, when that is where [title] should go. One in its name isn't, nor is where it is now or shouldn't be. */
+    private fun part(title: String, low: String): Pair<Int, Int>? {
         // Only beside the word it stands with in the name: "the walk this evening" says when, also for an evening walk.
         val name = title.lowercase().split(Regex("""\s+"""))
         val pairs = name.zipWithNext().filter { (a, b) -> PART.matches(a) || PART.matches(b) }
-        val bare = { s: String -> pairs.fold(s) { all, (a, b) -> all.replaceFirst(Regex("(?<!\\w)${Regex.escape(a)}\\s+${Regex.escape(b)}(?!\\w)"), " ") } }
-        val said = clause?.let(bare)?.takeIf { parts(it).isNotEmpty() } ?: bare(low)
-        return when (parts(said.substringAfterLast(" to ", "")).firstOrNull() ?: parts(said).lastOrNull()) {
+        fun bare(s: String) = pairs.fold(s) { all, (a, b) -> all.replaceFirst(Regex("(?<!\\w)${Regex.escape(a)}\\s+${Regex.escape(b)}(?!\\w)"), " ") }.replace(NOT_THEN, " ")
+        val clauses = low.replace('’', '\'').replace(REMIND, " ").split(CLAUSE)
+        val at = clauses.indexOfFirst { names(title, it) }
+        // "Packing tomorrow, in the evening": what only says when belongs to what came before it.
+        val own = if (at < 0) null else (listOf(clauses[at]) + clauses.drop(at + 1).takeWhile { ONLY_WHEN.matches(it.trim()) }).joinToString(" ").let(::bare)
+        // "Move guitar and packing to the evening" says it for both. A day or time of its own means it was left out here.
+        val said = own?.takeIf { o -> PART.containsMatchIn(o) || SaidWords(o, today).whole.let { it.new.days + it.old.days }.isNotEmpty() || SaidWords(o, today).whole.let { it.new.times + it.old.times }.isNotEmpty() } ?: bare(clauses.joinToString(", "))
+        return when (TO_PART.find(said)?.groupValues?.get(1) ?: PART.findAll(said).lastOrNull()?.value) {
             null -> null
             "morning" -> 0 to 12 * 60
             "afternoon" -> 12 * 60 to 18 * 60
@@ -323,8 +339,8 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
     /** Something in the open suggestion. It changes, and needs a new yes. */
     private suspend fun revise(o: Open, changes: List<Change>, text: String): Outcome {
         val seen = look(o.draft.dates)
-        changes.firstNotNullOfOrNull { c -> c.put?.let { misplaced(c, it, seen.facts) } }?.let { return fail(it) }
         var w = o.draft.with(seen.facts)
+        changes.firstNotNullOfOrNull { c -> c.put?.let { misplaced(c, it, w) } }?.let { return fail(it) }
         val puts = changes.map { c ->
             if (c.out) w = w.leave(c.key, c.on?.takeIf { it in w.dates })
             // The one on the day they named, or the thing wherever it is.
@@ -334,13 +350,13 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
             timed(c, w)
         }
         val (next, first, problems) = place(w, puts)
-        return offered(Open(next, text, seen.sure, o.fix, o.told + changes.filter { it.minutes != null }.map { it.key }, o.under), seen, (first + changes.mapNotNull { it.note }).joinToString(" ").ifEmpty { null }, problems, again = true)
+        return offered(o.with(next, text, o.told + changes.filter { it.minutes != null }.map { it.key }, seen.sure), seen, (first + changes.mapNotNull { it.note }).joinToString(" ").ifEmpty { null }, problems, again = true)
     }
 
     /** [c] with the time it has now: kept when only its length changes, and stayed near when it goes to another day. */
     private fun timed(c: Change, w: WeekDraft): Change {
         val p = c.put?.takeIf { it.at == null } ?: return c
-        if (c.stays) w.start(c.key, p.to)?.let { return c.with(p.copy(at = it)) }
+        if (c.stays || c.minutes != null && c.leaves == null) w.start(c.key, p.to)?.takeIf { it in p.after until p.before }?.let { return c.with(p.copy(at = it)) }
         val was = c.on?.takeIf { it != p.to }?.let { w.start(c.key, it) } ?: return c
         return if (was in p.after until p.before) c.with(p.copy(near = was)) else c
     }
@@ -382,13 +398,15 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         if (puts.any { c -> c.key.startsWith("t:") && c.put != null && seen.facts.first { it.day.date == c.put.to }.things.none { it.key == c.key } }) seen = look(dates + today)
         val base = WeekDraft.of(seen.facts)
         val all = puts.map { c -> if (c.put != null) timed(c, base) else c.with(Put(c.key, c.on!!, base.start(c.key, c.on), minutes = c.minutes, from = c.on)) }
-        all.firstNotNullOfOrNull { misplaced(it, it.put!!, seen.facts) }?.let { return nothing(it) }
+        all.firstNotNullOfOrNull { misplaced(it, it.put!!, base) }?.let { return nothing(it) }
         val told = all.filter { it.minutes != null }.map { it.key }.toSet()
         val (draft, instead, problems) = place(base, all)
         if (instead.isNotEmpty() || problems.isNotEmpty()) {
             if (instead.isEmpty()) return Direct(How.NOTHING, Outcome(JSONObject().put("ok", true).put("changed", false).put("say", problems.joinToString(" "))))
             // The other times wait for a yes. A suggestion that was open waits behind it.
-            return Direct(How.OFFERED, offered(Open(draft, text, seen.sure, fix = true, told = told, under = open?.let { if (it.fix) it.under else it }?.let { it.with(draft = without(it.draft, all)) }), seen, instead.joinToString(" "), problems))
+            val was = open?.takeIf { it.fix }
+            val moves = changes.filter { it.sits != null } + was?.moves.orEmpty().filter { m -> all.any { it.key == m.key } }
+            return Direct(How.OFFERED, offered(Open(draft, text, seen.sure, fix = true, told = told, under = if (was != null) was.under else open, moves = moves), seen, instead.joinToString(" "), problems))
         }
         val check = draft.check(seen.facts)
         // All of it or nothing: what can't be stored is said, never passed over.
@@ -397,18 +415,28 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val left = check.left + away.filter { it.key.startsWith("h:") }.map { it.key.substringAfter(':').toLong() to it.on!! }
         val sets = desk.save(check.fits, left, check.lengths.filterKeys { "t:$it" in told }, away.filter { it.key.startsWith("t:") }.map { it.key.substringAfter(':').toLong() })
         keepOver(draft, check.fits, seen)
-        val also = if (alone) behind(text, all) else null
+        val also = if (alone) behind(text, changes) else null
         return Direct(How.SAVED, Outcome(words.moved(check.fits, away.map { it.title to it.on!! }, { k -> all.first { it.key == k }.title }, today, all.mapNotNull { it.note } + listOfNotNull(also)), back(sets)))
     }
 
-    /** [draft] without what [changes] took from its days to another one: planned there, it isn't suggested here as well. */
-    private fun without(draft: WeekDraft, changes: List<Change>) = changes.fold(draft) { w, c -> c.leaves?.takeIf { on -> w.day(on)?.placed?.any { it.key == c.key } == true }?.let { w.leave(c.key, it) } ?: w }
+    /** [draft] without what [changes] took from its days: planned elsewhere or taken off, it isn't suggested here as well. */
+    private fun without(draft: WeekDraft, changes: List<Change>) = changes.fold(draft) { w, c -> (c.sits ?: c.on?.takeIf { c.out })?.takeIf { it in w.dates }?.let { w.leave(c.key, it) } ?: w }
+
+    /** What waits under this one, now that [keys] are really set. */
+    private suspend fun Open.next(keys: Set<String>, text: String): Open? =
+        under?.let { u -> u.with(without(u.draft, moves.filter { it.key in keys }).with(look(u.draft.dates).facts), text) }?.takeIf { it.draft.placed.isNotEmpty() }
 
     /** The open suggestion on the days as they are now. When that changed it, it needs a new yes. Says so, or null. */
     private suspend fun behind(text: String, moved: List<Change> = emptyList()): String? {
         val o = open ?: return null
         val seen = look(o.draft.dates)
-        val next = without(o.draft, moved).with(seen.facts)
+        val left = without(o.draft, moved)
+        // They answered the question about another time with something else, and that is done.
+        if (o.fix && left.placed.isEmpty()) {
+            open = o.next(moved.map { it.key }.toSet(), text)
+            return if (open == null) null else "The suggestion from before is still open."
+        }
+        val next = left.with(seen.facts)
         if (next.placed == o.draft.placed) { open = o.with(draft = next); return "The suggestion from before is still open." }
         open = o.with(draft = next, said = text).takeIf { next.placed.isNotEmpty() }
         return if (open == null) null else "That changed the suggestion from before. Ask again before setting it."
@@ -422,7 +450,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
             // Also what they put there themselves: they said it doesn't suit any more.
             val hit = w.days.flatMap { d -> d.clashes.filter { it.with?.key?.startsWith("busy:") == true }.map { Put(it.key, d.day.date, from = d.day.date) } }
             if (hit.isNotEmpty()) w = w.put(hit).first
-            return offered(Open(w, text, seen.sure, o.fix, o.told, o.under), seen, again = true)
+            return offered(o.with(w, text, sure = seen.sure), seen, again = true)
         }
         val seen = look(more.map { it.day })
         val w = WeekDraft.mending(seen.facts)
@@ -467,7 +495,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
     private suspend fun store(o: Open, text: String): Outcome {
         val seen = look(o.draft.dates)
         if (o.sure && !seen.sure) {
-            open = Open(o.draft, text.ifEmpty { o.said }, false, o.fix, o.told, o.under)
+            open = o.with(said = text.ifEmpty { o.said }, sure = false)
             return Outcome(words.unsure(seen, open!!.yes, open!!.no))
         }
         val check = o.draft.check(seen.facts)
@@ -476,7 +504,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val lost = check.fits.flatMap { (day, all) -> all.filter { (day to it.key) !in stored }.map { day to HeldBack(it, o.draft.thing(it.key)?.title.orEmpty(), Held.GONE, null) } }
         val fits = check.fits.map { (day, all) -> day to all.filter { (day to it.key) in stored } }.filter { it.second.isNotEmpty() }
         keepOver(o.draft, fits, seen)
-        open = o.under?.let { u -> u.with(draft = u.draft.with(look(u.draft.dates).facts), said = text) }?.takeIf { it.draft.placed.isNotEmpty() }
+        open = o.next(stored.map { it.second }.toSet(), text)
         done = Done(desk.now(), o.yes)
         val behind = open?.let { "The suggestion from before is still open: ${words.brief(it.draft, today)}. Ask whether to set that too." }
         return Outcome(words.set(fits, check.held + lost, { o.draft.thing(it)?.title.orEmpty() }, today, behind), if (fits.isEmpty()) null else back(sets))
@@ -621,6 +649,13 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val ANYWAY = Regex("""\b(anyway|anyways|still|regardless|even so|even though|doesn't matter|don't care|on top|overlap|that's fine|same time)\b""")
         val THIS_DAY = Regex("""\bthis (morning|afternoon|evening)\b""")
         val PART = Regex("""\b(morning|afternoon|evening|tonight|night)\b""")
+        /** "To tomorrow evening" is where it goes. */
+        val TO_PART = Regex("""\b(?:in)?to\s+(?:(?:the|this|next|today|tomorrow|\w+day)\s+){0,3}(morning|afternoon|evening|tonight|night)\b(?!'s)""")
+        /** "Not in the morning", "instead of the morning", and "this morning's", which is where it is now. */
+        val NOT_THEN = Regex("""(?:\b(?:instead of|rather than|(?<!why )not)|n't(?!\s+(?:we|you|i)\b))\s+(?:\w+\s+){0,4}?(?:morning|afternoon|evening|tonight|night)\b|\b(?:morning|afternoon|evening|tonight|night)'s\b""")
+        val REMIND = Regex("""\bremind(er)?\b.*$""")
+        val CLAUSE = Regex("""[,;]\s*|\s+and\s+(?:then\s+)?|\s+then\s+""")
+        val ONLY_WHEN = Regex("""(?:(?:in|on|at|the|this|next|sometime|maybe|please|instead|today|tomorrow|\w+day|morning|afternoon|evening|tonight|night)[\s.!?]*)+""")
         /** "To Thursday" is where something goes. */
         val INTO_DAY = Regex("""\bto (the |next |this )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tonight|tomorrow|day after|\d+(st|nd|rd|th))\b""")
         val NONE = Regex("""(none|no|never|no days|i don't work)""")

@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -42,7 +43,6 @@ import com.chiraglabs.meru.ui.components.TimeOfDayDialog
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.TextStyle
-import java.util.Locale
 
 /** "Nothing" · "30 min" */
 private fun freeWords(minutes: Int) = if (minutes == 0) "Nothing" else lengthWords(minutes)
@@ -123,14 +123,15 @@ internal fun HoursSheet(planning: Planning, moments: List<MomentEntity>, today: 
 private fun DayChip(day: DayOfWeek, on: Boolean, modifier: Modifier, onChange: (Boolean) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(14.dp)
-    val name = day.getDisplayName(TextStyle.FULL, Locale.getDefault())
+    val locale = LocalConfiguration.current.locales[0]
+    val name = day.getDisplayName(TextStyle.FULL, locale)
     Box(
         modifier.height(44.dp).clip(shape).then(if (on) Modifier.background(scheme.primary) else Modifier.border(1.dp, scheme.outline, shape))
             .toggleable(on, role = Role.Checkbox, onValueChange = onChange).semantics { contentDescription = name },
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            day.getDisplayName(TextStyle.NARROW, Locale.getDefault()), style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold), textAlign = TextAlign.Center,
+            day.getDisplayName(TextStyle.NARROW, locale), style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold), textAlign = TextAlign.Center,
             color = if (on) scheme.onPrimary else scheme.onSurface, maxLines = 1, modifier = Modifier.clearAndSetSemantics {},
         )
     }

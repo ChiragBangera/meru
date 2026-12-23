@@ -936,7 +936,8 @@ class VoiceActions(
             if (tagsChanged) repo.setTagsForTask(t.id, oldTags)
         }
         return ok("\"${fresh.title}\": ${changed.joinToString("; ")}." + (if (autoDone) " The task is done." else "") + if (kept) " Its planned time and due date are as they were." else "")
-            .apply { if (kept) put("next", "To move it to another day or time, use plan with do change") }
+            // Said, not saved in silence: part of what they asked for is still to do.
+            .apply { if (kept) put("problems", JSONArray(listOfNotNull("It wasn't moved. To move it to another day or time, use plan with do change", "No reminder was set".takeIf { asked.has("remind_before") }))) }
     }
 
     private fun planned(t: TaskEntity) = err("${t.title} has a planned time, and moving that doesn't change its due date. Use plan with do change")
@@ -1347,7 +1348,7 @@ class VoiceActions(
             "just", "finished", "made", "make", "got", "had", "have", "it", "this", "that", "with", "on", "in", "at",
         )
         private val ONE_DAY = Regex("""\b(today|tonight|tomorrow|this (morning|afternoon|evening)|just (this )?once|(on |this |next )(mon|tues|wednes|thurs|fri|satur|sun)day)\b""")
-        private val FOR_GOOD = Regex("""\b(always|from now on|every|usual|usually|normally|for good|permanently|daily|weekly|each|schedule|weekdays|weekends|starting|starts|(mon|tues|wednes|thurs|fri|satur|sun)days)\b""")
+        private val FOR_GOOD = Regex("""\b(always|from now on|every|usual|usually|normally|for good|permanently|daily|weekly|each|schedule|weekdays|weekends|starting (from |on )?(today|tonight|tomorrow|this|next|now|\w+day)|(mon|tues|wednes|thurs|fri|satur|sun)days)\b""")
         private val DUE = listOf("due_date", "due_time", "remind_before")
         private val DEADLINE = Regex("""\b(due|deadline|overdue|by|until|hand(ed)? in|submit(ted)?)\b""")
         /** Words about drinking that don't say which drink. */
