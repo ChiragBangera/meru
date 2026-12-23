@@ -48,7 +48,11 @@ internal class LiveLog(
         val conversion: LogTopic? = null,
     )
     private var selection: Selection? = null
-    private var partial: DayLogEntity? = null
+    /** An entry that waits for its meal or time. With [day], Meru asked when on that day it was, or which day. */
+    private data class Missing(val entry: DayLogEntity, val clock: LocalTime? = null, val day: SpokenDay.Day? = null)
+    private var partial: Missing? = null
+    /** The sentence before this one: "dinner last night" may have got its question from the voice, not from here. */
+    var earlier = ""
 
     fun clear() {
         pending = null
@@ -236,7 +240,7 @@ internal class LiveLog(
             if (!hasTranscript) return error("Confirm the habit name first.")
             if (HabitCreation.refused(text)) return cancel()
         }
-        val missing = partial?.takeIf(::recent)
+        val missing = partial?.takeIf { recent(it.entry) }
         val correcting = choice == "correct" || CORRECT.containsMatchIn(text)
         if (q == null && selecting == null && missing == null && !correcting && !reset) {
             repeated(a, kind, clock, text)?.let { return it }
@@ -273,11 +277,19 @@ internal class LiveLog(
         }
         selection = null
         partial = null
-        if (missing != null && (kind == "reply" || kind == "meal" && named != null && missing.label.isEmpty())) {
-            val label = named ?: missing.label
-            val day = date(missing.createdAt)
-            val at = clock?.let { millis(day, spokenTime(label, it, text, day)) } ?: missing.at
-            val filled = missing.copy(label = label, what = food.ifBlank { missing.what }, at = at, timeGiven = missing.timeGiven || clock != null)
+        // "At nine", for the dinner of last night, may come as a reply or as that meal once more.
+        val sameReport = missing != null && missing.day != null && kind == DayLogKind.entries[missing.entry.kind].name.lowercase() &&
+            (named == null || missing.entry.label in setOf("", named)) && !REPORTS.containsMatchIn(text)
+        if (missing != null && (kind == "reply" || sameReport || kind == "meal" && named != null && missing.entry.label.isEmpty())) {
+            val was = missing.entry
+            val label = named ?: was.label
+            if (missing.day != null) {
+                return dated(was.copy(label = label, what = food.ifBlank { was.what }), clock ?: missing.clock,
+                    SpokenDay.of(text) ?: missing.day, text, direct, logOnly, repeats, correcting = false, reset = false)
+            }
+            val day = date(was.at)
+            val at = clock?.let { millis(day, spokenTime(label, it, text, day)) } ?: was.at
+            val filled = was.copy(label = label, what = food.ifBlank { was.what }, at = at, timeGiven = was.timeGiven || clock != null)
             if (at > now() || label.isEmpty()) return clarify(filled)
             return resolve(filled, direct, logOnly, repeats, correcting = false, reset = false)
         }
@@ -319,7 +331,7 @@ internal class LiveLog(
         // ---- a new report
 
         if (INCOMPLETE.matches(text)) {
-            if (kind == "meal") partial = DayLogEntity(kind = DayLogKind.MEAL.ordinal, at = now(), createdAt = now())
+            if (kind == "meal") partial = Missing(DayLogEntity(kind = DayLogKind.MEAL.ordinal, at = now(), createdAt = now()))
             return ask("What did you have?")
         }
         val type = when (kind) {
@@ -347,17 +359,50 @@ internal class LiveLog(
         if (type == DayLogKind.MEAL && label.isNotEmpty()) repo.habits.first().firstOrNull {
             activity(it) == null && it.title.contains(label, true) && text.contains(it.title, true)
         }?.let { return error("They mean h${it.id} ${it.title}, not the meal. Use check_habit for it.") }
-        val yesterday = Regex("\\byesterday\\b").containsMatchIn(text)
-        val day = if (yesterday) today.minusDays(1) else today
-        if (yesterday && clock == null) return ask("What time yesterday?")
-        var at = clock?.let { millis(day, spokenTime(label, it, text, day)) } ?: now()
+        // The part of the sentence this is about, and the day that part says.
+        val foods = food.lowercase().split(Regex("[^\\p{L}]+")).filter { it.length > 3 }
+        val here = { part: String -> if (named != null) named in part else ABOUT.getValue(type).containsMatchIn(part) || foods.any { it in part } }
+        val piece = text.split(CLAUSE).firstOrNull(here) ?: a.optString("said")
+        val said = SpokenDay.of(text, piece, here)
+            ?: tidy(earlier).takeIf { clock != null && !REPORTS.containsMatchIn(text) && ABOUT.getValue(type).containsMatchIn(it) }?.let { SpokenDay.of(it) }
+        val entry = DayLogEntity(kind = type.ordinal, label = label, at = now(), what = food, createdAt = now())
+        // "Actually" about an entry that is gone again is a new report.
+        val fixing = correcting && !(last == null && (said == SpokenDay.Day.YESTERDAY || said == SpokenDay.Day.LAST_NIGHT))
+        return dated(entry, clock, said, text, direct, logOnly, repeats, fixing, reset)
+    }
+
+    /** The entry on the day they said. Without a time that day, or without a clear day, Meru asks: never now instead. */
+    private suspend fun dated(
+        e: DayLogEntity, clock: LocalTime?, said: SpokenDay.Day?, text: String,
+        direct: Boolean, logOnly: Boolean, repeats: Boolean, correcting: Boolean, reset: Boolean,
+    ): JSONObject {
+        val type = DayLogKind.entries[e.kind]
+        val today = date(now())
+        val past = said == SpokenDay.Day.YESTERDAY || said == SpokenDay.Day.LAST_NIGHT
+        if (said == SpokenDay.Day.OLDER) return error("Only today and yesterday can be logged by voice. Nothing was saved; tell them.")
+        if (correcting && past && last?.entry?.let { it.kind == e.kind && it.label in setOf(e.label, "") && date(it.at) == today } == true) {
+            return error("An entry can't move to another day. Undo it, then log it again for yesterday with its time; ask for the time if they didn't say.")
+        }
+        if (said == SpokenDay.Day.UNCLEAR || past && clock == null) {
+            partial = Missing(e, clock, said)
+            return ask(when (said) {
+                SpokenDay.Day.UNCLEAR -> "Was that today or yesterday?"
+                SpokenDay.Day.LAST_NIGHT -> "What time last night?"
+                else -> "What time yesterday?"
+            })
+        }
+        var at = when {
+            clock == null -> now()
+            said == SpokenDay.Day.LAST_NIGHT -> SpokenDay.lastNight(clock, text).let { (back, t) -> millis(today.minusDays(back), t) }
+            else -> (if (past) today.minusDays(1) else today).let { millis(it, spokenTime(e.label, clock, text, it)) }
+        }
+        if (at > now() && clock != null && said == SpokenDay.Day.LAST_NIGHT) at = millis(date(at).minusDays(1), LocalTime.ofInstant(Instant.ofEpochMilli(at), zone))
         if (at > now() && type != DayLogKind.MEAL) {
             if (type != DayLogKind.SLEEP || "today" in text) return ask("That's later than now. Which day and time did you mean?")
             at = millis(today.minusDays(1), clock!!)
         }
-        val entry = DayLogEntity(kind = type.ordinal, label = label, at = at, what = food,
-            timeGiven = clock != null, createdAt = now())
-        if (type == DayLogKind.MEAL && (label.isEmpty() || at > now())) return clarify(entry)
+        val entry = e.copy(at = at, timeGiven = clock != null, createdAt = now())
+        if (type == DayLogKind.MEAL && (e.label.isEmpty() || at > now())) return clarify(entry)
         return resolve(entry, direct, logOnly, repeats, correcting, reset)
     }
 
@@ -373,7 +418,7 @@ internal class LiveLog(
     }
 
     private fun clarify(entry: DayLogEntity): JSONObject {
-        partial = entry
+        partial = Missing(entry)
         return ask(if (entry.at > now()) "That's later than now. What time was it?"
             else "Was that breakfast, lunch or dinner?")
     }
@@ -415,7 +460,8 @@ internal class LiveLog(
         Schedule.startOfDayMillis(h.createdAt) <= day
 
     private suspend fun completed(h: HabitEntity, day: Long) = db.habitDao().completionForDay(h.id, day) != null
-    private fun already(h: HabitEntity) = unchanged("${h.title} is already checked off today. Nothing changed.")
+    private fun already(h: HabitEntity, day: Long) = unchanged(if (date(day) == date(now())) "${h.title} is already checked off today. Nothing changed."
+        else "${h.title} was already checked off yesterday. Nothing changed.")
 
     private suspend fun preference(id: Long, action: String?): JSONObject {
         val h = db.habitDao().getById(id) ?: return error("That habit is gone.")
@@ -461,7 +507,7 @@ internal class LiveLog(
                 if (candidates.size > 1 && habit != null && !completed(habit, day)) return@withTransaction choose(Selection(e, candidates, habit, always))
                 candidates.singleOrNull()
             } else candidates.lastOrNull { kotlin.math.abs(it.at - e.at) < 600_000L && sameThing(it, e) }
-            if (tick && habit != null && completed(habit, day)) return@withTransaction already(habit)
+            if (tick && habit != null && completed(habit, day)) return@withTransaction already(habit, day)
             if (!tick && same != null) return@withTransaction unchanged(
                 "Already logged ${title.lowercase()} at ${time(same.at)}; nothing changed.")
             val h = habit
@@ -599,6 +645,13 @@ internal class LiveLog(
         private fun mealName(text: String) = meals(text).firstOrNull()
         /** How long "yes", "just log it" or a second call still belongs to what was just saved. */
         private const val WINDOW = 180_000L
+        /** The words of a report of its own, not the time that was asked for. */
+        private val REPORTS = Regex("""\b(i|i'm|we|had|have|having|ate|eat|drank|just|now)\b""")
+        private val ABOUT = mapOf(
+            DayLogKind.MEAL to Regex("""\b(breakfast|lunch|dinner|meal|ate|eat|had)\b"""), DayLogKind.SNACK to Regex("""\b(snacks?|snacked)\b"""),
+            DayLogKind.DRINK to Regex("""\b(drank|drink|had)\b"""), DayLogKind.SLEEP to Regex("""\b(slept|sleep|asleep|bed|nap|night)\b"""),
+            DayLogKind.WAKE to Regex("""\b(woke|wake|awake|up|morning)\b"""),
+        )
         private val CLAUSE = Regex("""\s*(?:,|;|\.|\bbut\b|\band\b|\bthough\b)\s*""")
         /** They said which half of the day, so the hour is kept as it is. */
         private val HALF_OF_DAY = Regex("""\b(?:[ap]\.?\s?m\b|morning|afternoon|evening|night|midnight|noon|(?:1[3-9]|2[0-3])[: .]?[0-5]\d\b)|\d[ap]m\b""")
