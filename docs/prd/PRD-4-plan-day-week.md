@@ -171,3 +171,4 @@ All six were approved as picked on 22 Dec 2026.
   - A week was read aloud for 34 seconds. Now only the first day is, and the rest is on the screen.
   - “When am I free tonight?” went to the wrong tool.
   - Giving a task a time added a second task with the same name, or moved its due date.
+- 23 Dec 2026 — Those fixes were reviewed twice, and the reviews found nine mistakes and then nine more in the fixes for them. All were fixed, each with a test that failed first. Among them: a yes to “do you mean tonight?” could set the whole plan, “Not today, thanks” could be refused, and one reminder at two times was added once. The last fixes were checked by tests, not by another review and not on the phone. A time that is only still to come tonight is now simply read as tonight and said back. All tests then ran: 1,249 in the app and 446 in Live, none failed, 1 skipped.
