@@ -219,8 +219,16 @@ class VoicePlanTest {
         assertTrue(told.toString(), told.optBoolean("ok"))
         // But what "add" already gave them isn't added again.
         assertTrue(add("Call mum", "2026-12-24", "21:00", "Add a task to call mum", "Tomorrow at nine in the evening", "Thursday at nine in the evening").has("error"))
+        // On two days, in one sentence.
+        val days = "I need to take out the bins on Thursday and on Monday"
+        for (day in listOf("2026-12-24", "2026-12-28")) { val r = add("Take out the bins", day, "", days); assertTrue(r.toString(), r.optBoolean("ok")) }
+        // A closer look at the one just added isn't another one.
+        assertTrue(add("Take out the bins", "2026-12-28", "09:00", days).has("error"))
+        // "Add" was about something else.
+        task("Pack for the trip", 30, date.plusDays(1))
+        assertTrue(add("Pack for the trip", "2026-12-22", "21:00", "Add socks to my packing list", "And put it at nine tonight").has("error"))
         assertTrue(add("Buy milk", "2026-12-24", "09:00", "Remind me to buy milk on Thursday at nine in the morning").optBoolean("ok"))
-        for ((title, n) in listOf("Take my pills" to 2, "Buy milk" to 3, "Call mum" to 2)) assertEquals(title, n, count(title))
+        for ((title, n) in listOf("Take my pills" to 2, "Buy milk" to 3, "Call mum" to 2, "Take out the bins" to 2, "Pack for the trip" to 1)) assertEquals(title, n, count(title))
     }
 
     @Test fun `a due time moves when they correct it, also to an earlier day`() = runBlocking<Unit> {
@@ -254,29 +262,44 @@ class VoicePlanTest {
         assertTrue(plan(args("set"), "Put packing at nine tonight", "No, leave packing where it was", "Yes").has("error"))
     }
 
-    @Test fun `a yes to tonight is not a yes to the plan`() = runBlocking<Unit> {
+    @Test fun `a time that is past this morning and still to come tonight is tonight`() = runBlocking<Unit> {
         evening()
-        val first = "Plan the rest of my day"; val then = "Put packing at a quarter to ten instead"
+        val first = "Plan the rest of my day"
+        for (then in listOf("Put packing at a quarter to ten instead", "Yes, but put packing at a quarter to ten")) {
+            plan(args("suggest"), first)
+            val r = plan(args("change") { items(item("t$pack") { put("time", "09:45") }) }, first, then)
+            assertTrue("$then: $r", r.optBoolean("needs_answer") && r.getString("say").contains("Pack at 9:45 pm"))
+            assertNull(row(pack).plannedDay)
+            assertTrue("the same sentence sets nothing", plan(args("set"), first, then).has("error"))
+            assertTrue(plan(args("set"), first, then, "Yes").optBoolean("changed"))
+            assertEquals(1305, row(pack).plannedMinute)
+            voice.call("undo", JSONObject(), listOf("Undo that"))
+        }
+        // Said as the morning, it is the morning: the nearest time that is left is offered.
         plan(args("suggest"), first)
-        assertTrue(plan(args("change") { items(item("t$pack") { put("time", "09:45") }) }, first, then).has("error"))
-        // "Do you mean 9:45 tonight?" "Yes."
-        assertTrue(plan(args("set"), first, then, "Yes").has("error"))
-        assertNull(row(pack).plannedDay)
-        val r = plan(args("change") { items(item("t$pack") { put("time", "21:45") }) }, first, then, "Yes")
-        assertTrue(r.toString(), r.optBoolean("needs_answer") && r.getJSONArray("days").toString().contains("21:45-22:15 Pack"))
-        assertTrue("the same yes sets nothing", plan(args("set"), first, then, "Yes").has("error"))
-        assertNull(row(pack).plannedDay)
-        assertTrue(plan(args("set"), first, then, "Yes", "Yes, set it").optBoolean("changed"))
+        val am = plan(args("change") { items(item("t$pack") { put("time", "09:45") }) }, first, "No, put packing at 9:45 am")
+        assertTrue(am.toString(), am.getString("say").contains("9:45 am has passed"))
+        // Without a suggestion it is saved, and said.
+        assertTrue(plan(args("drop"), "No, put packing at 9:45 am", "No").optBoolean("ok"))
+        val now = plan(args("change") { items(item("t$pack") { put("time", "09:45") }) }, "Put packing at a quarter to ten")
+        assertTrue(now.toString(), now.getBoolean("changed") && now.getString("say").contains("9:45 pm"))
         assertEquals(1305, row(pack).plannedMinute)
     }
 
-    @Test fun `a yes to tonight also moves what is in no suggestion`() = runBlocking<Unit> {
+    @Test fun `a no to one of several things keeps the rest open`() = runBlocking<Unit> {
         evening()
-        val then = "Put packing at a quarter to ten"
-        assertTrue(plan(args("change") { items(item("t$pack") { put("time", "09:45") }) }, then).has("error"))
-        val r = plan(args("change") { items(item("t$pack") { put("time", "21:45") }) }, then, "Yes")
-        assertTrue(r.toString(), r.optBoolean("changed"))
-        assertEquals(1305, row(pack).plannedMinute)
+        val run = habit("Running", 20.0)
+        plan(args("suggest"), "Plan the rest of my day")
+        val r = plan(args("drop"), "Plan the rest of my day", "Leave the run out")
+        assertTrue("$run: $r", r.optString("error").contains("change"))
+        assertTrue(plan(args("drop"), "Plan the rest of my day", "I don't want any of that").optBoolean("ok"))
+        // New times for two things they had set: a no to one of them.
+        val desk = listOf(task("Fold laundry", 30), task("Sweep the hall", 30))
+        desk.forEachIndexed { i, id -> repo.saveTask(row(id).copy(plannedDay = date.plusDays(1).toEpochDay(), plannedMinute = 1200 + i * 30, plannedMinutes = 30)) }
+        val busy = "I'm busy tomorrow from eight to nine in the evening"
+        val q = plan(args("change") { put("busy", JSONArray().put(JSONObject().put("day", "2026-12-23").put("from", "20:00").put("to", "21:00"))) }, busy)
+        assertTrue(q.toString(), q.optBoolean("needs_answer"))
+        assertTrue(plan(args("drop"), busy, "Leave the laundry where it is").optString("error").contains("change"))
     }
 
     @Test fun `what was saved on the way is in the short version too`() = runBlocking<Unit> {
@@ -349,18 +372,6 @@ class VoicePlanTest {
             assertTrue(no, plan(args("set"), "Plan the rest of my day", no).has("error"))
             assertNull(no, put(guitar))
         }
-    }
-
-    @Test fun `a time that has passed this morning asks about tonight`() = runBlocking<Unit> {
-        evening()
-        plan(args("suggest"), "Plan the rest of my day")
-        val r = plan(args("change") { items(item("t$pack") { put("time", "09:45") }) }, "Plan the rest of my day", "Put packing at a quarter to ten instead")
-        assertTrue(r.toString(), r.optString("error").contains("21:45"))
-        val next = plan(args("change") { items(item("t$pack") { put("time", "21:45") }) }, "Plan the rest of my day", "Put packing at a quarter to ten instead")
-        assertTrue(next.toString(), next.getJSONArray("days").toString().contains("21:45-22:15 Pack"))
-        // Said as the morning, it is the morning: the nearest time that is left is offered.
-        val am = plan(args("change") { items(item("t$pack") { put("time", "09:45") }) }, "Plan the rest of my day", "No, put packing at 9:45 am")
-        assertFalse(am.toString(), am.has("error"))
     }
 
     @Test fun `a week has a short version for when the times are on the screen`() = runBlocking<Unit> {

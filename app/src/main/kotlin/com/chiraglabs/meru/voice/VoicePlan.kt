@@ -48,7 +48,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
     }
 
     /** What waits for a yes. [said]: the sentence it was made or last changed in. [fix]: only another time for what they moved. [told]: lengths they gave. [moves]: what a yes to this takes out of the suggestion [under] it. */
-    private inner class Open(val draft: WeekDraft, var said: String, val sure: Boolean, val fix: Boolean = false, val told: Set<String> = emptySet(), var under: Open? = null, val moves: List<Change> = emptyList()) {
+    private inner class Open(val draft: WeekDraft, val said: String, val sure: Boolean, val fix: Boolean = false, val told: Set<String> = emptySet(), var under: Open? = null, val moves: List<Change> = emptyList()) {
         val at: LocalDateTime = desk.now()
         val yes = "p${tap++}"
         val no = "p${tap++}"
@@ -69,8 +69,6 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
     private var done: Done? = null
     /** The days they asked to plan before Meru knew their hours. */
     private var asked: Pair<LocalDateTime, List<LocalDate>>? = null
-    /** A sentence Meru asked back about, because the time in it can be read two ways. A yes after that is about the time. */
-    private var asking: Pair<LocalDateTime, String>? = null
     /** Told in this conversation. */
     private var busy: List<Busy> = emptyList()
     /** The buttons that carry on once voice may see the calendar. */
@@ -79,7 +77,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
     private val today: LocalDate get() = desk.now().toLocalDate()
 
     /** A new conversation: nothing from the last one counts. */
-    fun end() { open = null; done = null; asked = null; asking = null; busy = emptyList(); turnOn = null }
+    fun end() { open = null; done = null; asked = null; busy = emptyList(); turnOn = null }
 
     suspend fun run(a: JSONObject, heard: List<String>): Outcome {
         val now = desk.now()
@@ -89,11 +87,6 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val text = heard.lastOrNull().orEmpty().trim()
         val said = SaidWords(text, today)
         val what = a.optString("do").trim().lowercase()
-        asking?.let { (at, about) ->
-            if (same(text, about)) return@let
-            if (old(at, now) || !plainYes(text, said)) asking = null
-            else if (what in ANSWERS) return meant(a, what, text, about)
-        }
         open?.let { o ->
             // A no they said meanwhile counts, also when Live didn't pass it on.
             if (heard.drop(place(o, heard) + 1).dropLast(1).any { SaidWords(it, today).refuses }) open = null
@@ -112,24 +105,12 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         }
     }
 
-    /** "Do you mean 9:45 tonight?" "Yes." That is about the time, and says nothing about the suggestion. */
-    private suspend fun meant(a: JSONObject, what: String, text: String, about: String): Outcome {
-        if (what != "change" || (a.optJSONArray("items")?.length() ?: 0) == 0) return fail("their yes was about the time, so nothing is set. Use change with the time they said yes to")
-        val was = open
-        asking = null
-        // What they asked for is in the sentence before. The yes only says how to read it.
-        val r = change(a, about, SaidWords(about, today))
-        // The same yes can't also set what comes of it.
-        open?.takeIf { it !== was }?.said = text
-        return r
-    }
-
     /** Whether [text] names one of several things in [o], and so isn't a no to all of it. */
     private fun oneOf(o: Open, text: String): Boolean {
         val keys = o.draft.placed.map { it.second.key } + o.draft.unsized.map { it.key }
-        if (o.fix || keys.size < 2) return false
-        val w = wordsOf(text) - NO_TO_ALL
-        return keys.any { k -> telling(o.draft.thing(k)?.title.orEmpty()).any { t -> w.any { it == t || it.length > 3 && close(it, t) } } }
+        if (keys.size < 2) return false
+        val w = wordsOf(text) - NO_TO_ALL - PLAIN
+        return keys.any { k -> telling(o.draft.thing(k)?.title.orEmpty()).any { t -> w.any { close(it, t) } } }
     }
 
     fun owns(id: String) = TAP.matches(id)
@@ -296,7 +277,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val (key, title) = when (val r = which(i.optString("item"), seen)) { is Pair<*, *> -> r.first as String to r.second as String; else -> return r }
         otherNamed(key, title, seen, text)?.let { return "they said \"$it\", not \"$title\". Use that one's id, or ask which they mean" }
         val low = text.lowercase()
-        val time = clock(i, "time"); val after = clock(i, "after"); val before = clock(i, "before")
+        var time = clock(i, "time"); val after = clock(i, "after"); val before = clock(i, "before")
         if (listOf("time", "after", "before").any { i.optString(it).isNotBlank() && clock(i, it) == null }) return "time, after and before must be HH:MM"
         var day = date(i, "day"); val from = date(i, "on")
         if (i.optString("day").isNotBlank() && day == null || i.optString("on").isNotBlank() && from == null) return "day and on must be YYYY-MM-DD"
@@ -346,12 +327,9 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         if (out) return (wanted ?: now).let { d -> Change(key, title, null, null, out = true, on = d, has = on, sits = d?.takeIf { it in sits }, origin = sits[d]) }
         val to = wanted ?: now ?: base
         if (to < today) return "that day has passed. Ask for another day"
-        // "A quarter to ten", said at noon: the morning's has passed, and tonight's hasn't.
+        // "A quarter to ten", said at noon: the morning's has passed, so it's tonight's. They hear which one it became.
         val minute = desk.now().let { it.hour * 60 + it.minute }
-        if (time != null && to == today && time < minute && time + SaidTime.HALF in minute until DAY && times.any { it.pm == null && it.minute == time }) {
-            asking = desk.now() to text
-            return "${"%02d:%02d".format(Locale.US, time / 60, time % 60)} has passed today. If they meant ${"%02d:%02d".format(Locale.US, time / 60 + 12, time % 60)}, pass that. If not, ask when"
-        }
+        if (time != null && to == today && time < minute && time + SaidTime.HALF in minute until DAY && times.any { it.pm == null && it.minute == time }) time += SaidTime.HALF
         val open = time == null && after == null && before == null
         val part = if (!open) null else when (val p = part(key, title, low, seen)) { is String -> return p; is Pair<*, *> -> p.first as Int to p.second as Int; else -> null }
         // Already then, or on several days: only its length is new, and nothing is set before they have heard it.
@@ -705,7 +683,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         /** What a yes or a no can come in as. */
         val ANSWERS = setOf("set", "suggest", "change", "drop")
         /** Words of a no to the whole suggestion. They don't point at a thing in it that has one in its name. */
-        val NO_TO_ALL = setOf("no", "not", "now", "never", "mind", "leave", "cancel", "forget", "drop", "skip", "stop", "thanks", "thank", "that", "this", "plan", "whole", "all", "everything", "suggestion")
+        val NO_TO_ALL = setOf("no", "not", "now", "never", "mind", "leave", "cancel", "forget", "drop", "skip", "stop", "thanks", "thank", "that", "this", "plan", "whole", "all", "everything", "any", "suggestion", "don", "want", "out", "but", "you", "can", "them")
         val WEEK = Regex("""\bweek\b""")
         val NEXT_WEEK = Regex("""\bnext week\b""")
         val YES = Regex("""((yes|yeah|yep|sure|ok|okay|right|great|perfect|good|nice|cool|lovely|fine) )*((that |this |it )?(sounds|looks|works|is|'s)( (good|great|fine|right|perfect|ok|okay|for me))*|that's (good|great|fine|right|perfect|okay|ok)|great|perfect|good|fine|i like it|let's do (it|that|this))( (yes|please|thanks|thank you|meru))*""")

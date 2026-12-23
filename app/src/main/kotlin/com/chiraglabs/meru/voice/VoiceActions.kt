@@ -800,14 +800,13 @@ class VoiceActions(
     // ---------------------------------------------------------------- tasks
 
     /** A task added by voice: its id, the sentence, and when that was for. */
-    private class Made(val id: Long, val said: String, val due: String)
+    private class Made(val id: Long, val said: String, val day: String, val time: String)
     private val made = ArrayDeque<Made>()
     /** The name [twin] last refused, and the sentence. */
     private var refusedTwin: Pair<String, String>? = null
 
-    private fun dueOf(a: JSONObject) = a.optString("due_date").trim() + " " + a.optString("due_time").trim()
     private fun made(r: JSONObject, a: JSONObject, spoken: String) {
-        r.optString("id").removePrefix("t").toLongOrNull()?.let { made += Made(it, spoken, dueOf(a)) }
+        r.optString("id").removePrefix("t").toLongOrNull()?.let { made += Made(it, spoken.trim(), a.optString("due_date").trim(), a.optString("due_time").trim()) }
         while (made.size > 20) made.removeFirst()
     }
 
@@ -817,15 +816,17 @@ class VoiceActions(
         val before = refusedTwin; refusedTwin = null
         if (spoken.isBlank() || ANOTHER_TASK.containsMatchIn(spoken.lowercase())) return null
         val all = db.taskDao().observeAll().first().filter { !it.done && it.title.trim().equals(title, true) }
-        // "At eight and at ten": the first of the two isn't one they had.
-        val had = all.filter { t -> made.none { it.id == t.id && it.said == spoken && a.optString("due_time").isNotBlank() && it.due != dueOf(a) } }
+        // "At eight and at ten", "on Monday and on Thursday": the first of the two isn't one they had.
+        fun other(was: String, now: String) = was.isNotEmpty() && now.isNotEmpty() && was != now
+        val had = all.filter { t -> made.none { it.id == t.id && it.said == spoken && (other(it.day, a.optString("due_date").trim()) || other(it.time, a.optString("due_time").trim())) } }
         val t = had.firstOrNull() ?: return null
         val last = heard.dropLast(1).lastOrNull().orEmpty().trim()
         // "Do you want another one?" "Yes."
         if (before == title.lowercase() to last && SaidWords(spoken, today).agrees) return null
         // "Add a task to call mum." "For when?" "Tomorrow at nine." Unless that sentence has added it already.
-        val named = Regex("""\w{3,}""").findAll(title.lowercase()).any { Regex("\\b${Regex.escape(it.value)}").containsMatchIn(spoken.lowercase()) }
-        if (!named && ANOTHER_TASK.containsMatchIn(last.lowercase()) && all.none { x -> made.any { it.id == x.id && it.said in heard } }) return null
+        val words = Regex("""[\p{L}\p{N}]+""").findAll(title.lowercase()).map { it.value }.toList().let { w -> w.filter { it.length > 2 && it !in setOf("the", "for", "and", "with") }.ifEmpty { w } }
+        fun has(s: String, word: String) = Regex("(?<![\\p{L}\\p{N}])${Regex.escape(word.take(5))}").containsMatchIn(s.lowercase())
+        if (words.none { has(spoken, it) } && ANOTHER_TASK.containsMatchIn(last.lowercase()) && words.all { has(last, it) } && all.none { x -> made.any { it.id == x.id && it.said in heard.map(String::trim) } }) return null
         refusedTwin = title.lowercase() to spoken
         return err("they have \"${t.title}\" (t${t.id}) already, ${whenOf(t)}. Nothing was added. Use plan to give it a time, or update_task to change it")
     }
