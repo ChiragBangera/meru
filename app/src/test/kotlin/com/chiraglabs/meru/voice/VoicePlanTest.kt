@@ -184,6 +184,19 @@ class VoicePlanTest {
         assertTrue(wrong.toString(), wrong.getString("error").contains("Guitar") && wrong.getString("error").contains("2026-12-25"))
     }
 
+    @Test fun `a time for a task they have already doesn't make a second one`() = runBlocking<Unit> {
+        val trip = task("Pack for the trip", 30, date.plusDays(1))
+        suspend fun add(words: String, title: String = "pack for the trip") = voice.call("add_task", JSONObject().put("title", title).put("due_date", "2026-12-22").put("due_time", "21:00"), listOf(words))
+        suspend fun count() = db.taskDao().observeAll().first().size
+        val r = add("Put pack for the trip at nine tonight")
+        assertTrue(r.toString(), r.optString("error").contains("t$trip") && r.getString("error").contains("plan"))
+        assertEquals(1, count())
+        // Asked for in so many words, or another thing: it is added.
+        assertTrue(add("Add another task, pack for the trip, at nine tonight").optBoolean("ok"))
+        assertTrue(add("Put pack for the gym at nine tonight", "Pack for the gym").optBoolean("ok"))
+        assertEquals(3, count())
+    }
+
     @Test fun `an approval with set it or go ahead behind it is a yes`() = runBlocking<Unit> {
         evening()
         for (yes in listOf("Looks good, set it.", "Sounds good, go ahead", "Perfect, lock it in", "That's fine, do it please")) {

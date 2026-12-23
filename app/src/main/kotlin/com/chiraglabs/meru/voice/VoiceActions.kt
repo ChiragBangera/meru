@@ -129,7 +129,7 @@ class VoiceActions(
                 VoiceContract.PAUSE_HABIT -> pauseHabit(args)
                 VoiceContract.RESUME_HABIT -> resumeHabit(args.optString("habit"))
                 VoiceContract.DELETE_HABIT -> deleteHabit(args, heard)
-                VoiceContract.ADD_TASK -> addTask(args, spoken)
+                VoiceContract.ADD_TASK -> twin(args.optString("title"), spoken) ?: addTask(args, spoken)
                 VoiceContract.UPDATE_TASK -> updateTask(args, spoken)
                 VoiceContract.COMPLETE_TASK -> completeTask(args.optString("task"), args.optString("said"))
                 VoiceContract.TICK_CHECKLIST_ITEM -> tickItem(args.optString("task"), args.optString("item"), args.optBoolean("done", true), args.optString("said"))
@@ -798,6 +798,13 @@ class VoiceActions(
 
     // ---------------------------------------------------------------- tasks
 
+    /** "Put packing at nine" is about the task they have. A second one with its name only when they ask for it. */
+    private suspend fun twin(title: String, spoken: String): JSONObject? {
+        if (spoken.isBlank() || ANOTHER_TASK.containsMatchIn(spoken.lowercase())) return null
+        val t = db.taskDao().observeAll().first().firstOrNull { !it.done && it.title.trim().equals(title.trim(), true) } ?: return null
+        return err("they have \"${t.title}\" (t${t.id}) already, ${whenOf(t)}. Nothing was added. Use plan to give it a time, or update_task to change it")
+    }
+
     private suspend fun addTask(a: JSONObject, spoken: String): JSONObject {
         val title = a.optString("title").trim()
         if (title.isEmpty()) return err("no title")
@@ -1348,6 +1355,8 @@ class VoiceActions(
             "just", "finished", "made", "make", "got", "had", "have", "it", "this", "that", "with", "on", "in", "at",
         )
         private val ONE_DAY = Regex("""\b(today|tonight|tomorrow|this (morning|afternoon|evening)|just (this )?once|(on |this |next )(mon|tues|wednes|thurs|fri|satur|sun)day)\b""")
+        /** They want a new task, whatever they have. */
+        private val ANOTHER_TASK = Regex("""\b(add|new|another|create|make|second|again|too)\b""")
         private val FOR_GOOD = Regex("""\b(always|from now on|every|usual|usually|normally|for good|permanently|daily|weekly|each|schedule|weekdays|weekends|(starting|from) (from |on )?(today|tonight|tomorrow|this|next|now|\w+day)|(mon|tues|wednes|thurs|fri|satur|sun)days)\b""")
         private val DUE = listOf("due_date", "due_time", "remind_before")
         private val DEADLINE = Regex("""\b(due|deadline|overdue|by|until|hand(ed)? in|submit(ted)?)\b""")
