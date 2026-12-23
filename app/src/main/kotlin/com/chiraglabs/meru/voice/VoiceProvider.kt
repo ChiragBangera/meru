@@ -17,9 +17,8 @@ import org.json.JSONObject
  */
 class VoiceProvider : ContentProvider() {
 
-    private val actions: VoiceActions by lazy {
-        voiceActions(context!!.applicationContext as MeruApp)
-    }
+    private val made = lazy { voiceActions(context!!.applicationContext as MeruApp) }
+    private val actions: VoiceActions by made
 
     override fun onCreate(): Boolean = true
 
@@ -31,7 +30,11 @@ class VoiceProvider : ContentProvider() {
         // Only Meru Live gets here, but the door still bounds what it accepts.
         if ((arg?.length ?: 0) > MAX_ARGS) return answer(JSONObject().put("error", "arguments too long"))
         val args = runCatching { JSONObject(arg ?: "{}") }.getOrElse { return answer(JSONObject().put("error", "arguments must be JSON")) }
-        if (method == VoiceContract.VERSION_CALL) return answer(VoiceContract.versionReply(args))
+        if (method == VoiceContract.VERSION_CALL) {
+            // Asked once, when a conversation starts.
+            if (made.isInitialized()) runBlocking { actions.newConversation() }
+            return answer(VoiceContract.versionReply(args))
+        }
         val heard = extras?.getStringArrayList(VoiceContract.HEARD).orEmpty().takeLast(10).map { it.take(2_000) }
         return answer(runBlocking { actions.call(method, args, heard) })
     }

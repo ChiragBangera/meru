@@ -31,6 +31,9 @@ class Voice private constructor(context: Context) {
             Phase.Done -> if (active) State.Listening else State.Ended
         }
 
+        /** Set up, so it can be asked something. Read from its settings alone, for a reminder with no screen. */
+        fun isSetUp(context: Context): Boolean = context.getSharedPreferences("meru_live", 0).let { LiveSettings.load(it).accepted && it.contains("sealed.key") }
+
         val voices = listOf("Kore", "Zephyr", "Puck", "Charon", "Aoede")
         val pauses = listOf(800, 1200, 1800, 2500)
         /** Where Meru's voice comes out, and what to call it. */
@@ -66,6 +69,8 @@ class Voice private constructor(context: Context) {
 
     /** Start talking. The mic permission and a key must be there already. */
     fun start() { if (call.demo) call.reset(); call.showVoice(); call.start() }
+    /** Asked with a tap: in the session that's on, or a new one that listens after it. */
+    fun ask(words: String) { if (call.demo) call.reset(); if (!call.active) call.showVoice(); call.sendText(words) }
     /** The same session without the mic, for when it isn't allowed or you can't talk. */
     fun startTyping() { if (call.demo) call.reset(); call.showTranscript(); call.start() }
     fun end() = call.end()

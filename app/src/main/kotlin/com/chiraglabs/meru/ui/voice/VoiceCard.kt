@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -103,6 +104,9 @@ import com.chiraglabs.meru.ui.theme.elevation
 import com.chiraglabs.meru.ui.theme.rememberReduceMotion
 import kotlinx.coroutines.delay
 
+/** Asks Meru something with a tap, in words of Meru's own. Null until voice is set up. */
+val LocalAskMeru = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
 /** The mic in a header: where it sits, so the card can grow out of it and go back into it. */
 val LocalVoiceTap = staticCompositionLocalOf<(Offset?) -> Unit> { {} }
 
@@ -123,23 +127,26 @@ private val InkCard = InkSaffron.Ink
  * Without the microphone you can still type.
  */
 @Composable
-fun rememberVoiceStart(voice: Voice, onSetUp: () -> Unit): () -> Unit {
+fun rememberVoiceStart(voice: Voice, onSetUp: () -> Unit): (String?) -> Unit {
     val context = LocalContext.current
     fun allowed(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    var asked by rememberSaveable { mutableStateOf<String?>(null) }
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         voice.permissionChanged()
         if (ok) voice.start() else voice.startTyping()
+        asked?.let(voice::ask)
+        asked = null
     }
-    return {
+    return { words ->
         when {
-            voice.on -> voice.end()
+            voice.on -> if (words == null) voice.end() else voice.ask(words)
             !voice.ready -> onSetUp()
-            !allowed(Manifest.permission.RECORD_AUDIO) -> mic.launch(Manifest.permission.RECORD_AUDIO)
+            !allowed(Manifest.permission.RECORD_AUDIO) -> { asked = words; mic.launch(Manifest.permission.RECORD_AUDIO) }
             else -> {
                 // The session's notification has its End button; Android 13 asks once, by itself.
                 if (Build.VERSION.SDK_INT >= 33 && !allowed(Manifest.permission.POST_NOTIFICATIONS)) notify.launch(Manifest.permission.POST_NOTIFICATIONS)
-                voice.start()
+                if (words == null) voice.start() else voice.ask(words)
             }
         }
     }

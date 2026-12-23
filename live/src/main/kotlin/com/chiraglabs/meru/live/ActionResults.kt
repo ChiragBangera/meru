@@ -8,7 +8,7 @@ internal object ActionResults {
         "check_habit", "add_count", "log_minutes", "tick_step", "add_habit", "update_habit",
         "start_timer", "stop_timer", "pause_timer", "resume_timer", "pause_habit", "resume_habit", "delete_habit",
         "add_task", "update_task", "complete_task", "tick_checklist_item", "delete_task",
-        "add_events", "update_event", "undo", "log",
+        "add_events", "update_event", "plan", "undo", "log",
     )
 
     fun changed(name: String, result: JSONObject) = name in WRITES && result.optBoolean("ok") &&

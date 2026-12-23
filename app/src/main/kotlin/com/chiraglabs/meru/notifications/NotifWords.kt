@@ -120,8 +120,9 @@ object NotifWords {
 
     // ── Evening plan ─────────────────────────────────────────────────────
 
-    /** "Plan Wednesday" · "One minute: check tomorrow’s moments". */
-    fun eveningPlan(weekday: String): CardWords = CardWords("Plan $weekday", "One minute: check tomorrow’s moments")
+    /** "Plan Wednesday". [voice]: it opens Meru listening; without it, Calendar. */
+    fun eveningPlan(weekday: String, voice: Boolean): CardWords =
+        CardWords("Plan $weekday", if (voice) "One minute: tell Meru what matters, and it finds the time" else "One minute: check tomorrow’s moments")
 
     /**
      * Sunday look-back (NotifCatalog): the week's on-plan share, then the one

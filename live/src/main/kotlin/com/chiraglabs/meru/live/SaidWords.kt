@@ -6,7 +6,7 @@ import java.time.LocalTime
 import java.time.temporal.TemporalAdjusters
 
 /** A time as it was said: minutes into twelve hours, and which half of the day when that was said too (true: after noon). */
-internal data class SaidTime(val minute: Int, val pm: Boolean? = null) {
+data class SaidTime(val minute: Int, val pm: Boolean? = null) {
     fun fits(time: LocalTime): Boolean {
         val at = time.hour * 60 + time.minute
         return at % HALF == minute && (pm == null || pm == (at >= HALF))
@@ -24,11 +24,12 @@ internal data class SaidTime(val minute: Int, val pm: Boolean? = null) {
  * is now, and the new ones. A request from the model is held against this. English, like the
  * other checks on words; what it can't read it doesn't hold against anyone.
  */
-internal class SaidWords(val text: String, private val today: LocalDate) {
+class SaidWords(val text: String, private val today: LocalDate) {
     /** One side of "to": what it is now, or what it becomes. */
     class Part(val times: List<SaidTime>, val days: Set<LocalDate>)
 
-    class Reading(val old: Part, val new: Part, val names: Set<String>, val ordinal: Int?, val relative: Boolean, val length: Boolean) {
+    /** [loose]: numbers that may be a time, in places where they needn't be. Never held against anyone. */
+    class Reading(val old: Part, val new: Part, val names: Set<String>, val ordinal: Int?, val relative: Boolean, val length: Boolean, val loose: List<SaidTime> = emptyList()) {
         /** Nothing in it says which event, so it is the one just spoken about. */
         val pointsBack get() = ordinal == null && old.times.isEmpty() && old.days.isEmpty() && names.all { it in GENERIC }
 
@@ -108,22 +109,47 @@ internal class SaidWords(val text: String, private val today: LocalDate) {
             Part(old.mapNotNull { it.time }, old.flatMap { it.days.orEmpty() }.toSet()),
             Part(fresh, new.flatMap { it.days.orEmpty() }.toSet()), names, ordinal,
             relative = RELATIVE.containsMatchIn(about.replace("day after tomorrow", "")), length = range || LENGTH.containsMatchIn(about),
+            loose = words.indices.filter { !used(it) && maybe(words, it) }.mapNotNull { hour(words[it])?.let { h -> SaidTime.of(h, 0) } },
         )
+    }
+
+    /** "Guitar at 7, packing at 9", "I work 9 to 5": the first number isn't sure to be a time, but it can be. */
+    private fun maybe(w: List<String>, i: Int): Boolean {
+        val next = w.getOrNull(i + 1)
+        return hour(w[i]) != null && next !in UNITS && !MONTHS.containsKey(next) && !MONTHS.containsKey(w.getOrNull(i - 1)) && (w[i] != "one" || w.getOrNull(i - 1) in LEADS)
     }
 
     private fun spans(w: List<String>): List<Span> {
         val out = mutableListOf<Span>()
-        val pm = when {
-            w.any { it == "morning" } -> false
-            w.any { it in setOf("afternoon", "evening") } -> true
-            else -> null
-        }
         var i = 0
         while (i < w.size) {
-            val s = day(w, i) ?: time(w, i, pm)
+            val s = day(w, i) ?: time(w, i)
             if (s == null) i++ else { out += s; i = s.until }
         }
+        for (n in out.indices) out[n] = out[n].halved(partOf(w, out, out[n]))
+        // "From 9 to 10 in the morning" says it for both ends. "From 11 to 1 in the afternoon" doesn't.
+        for (n in 1 until out.size) {
+            val (a, b) = out[n - 1] to out[n]
+            if (a.time == null || b.time == null || b.from != a.until + 1 || w[a.until] !in RANGE || a.time.minute >= b.time.minute) continue
+            if (a.time.pm == null && partOf(w, out, b) != null) out[n - 1] = a.halved(b.time.pm)
+            else if (b.time.pm == null && partOf(w, out, a) != null) out[n] = b.halved(a.time.pm)
+        }
         return out
+    }
+
+    private fun Span.halved(pm: Boolean?) = if (time == null || time.pm != null || pm == null) this else Span(from, until, time.copy(pm = pm))
+
+    /** The part of the day beside [s]: "7 in the evening", "tomorrow morning at 9". One further off, or in a name, says nothing about it. */
+    private fun partOf(w: List<String>, spans: List<Span>, s: Span): Boolean? {
+        if (s.time == null) return null
+        fun passes(i: Int) = w[i] in BESIDE || spans.any { it.days != null && i in it.from until it.until }
+        var after = s.until
+        while (after < w.size && passes(after)) after++
+        var before = s.from - 1
+        while (before >= 0 && passes(before)) before--
+        val next = w.getOrNull(after)?.let(HALVES::get)?.takeIf { after > s.until }
+        val last = w.getOrNull(before)?.let(HALVES::get)
+        return if (next != null && (last == null || after - s.until <= s.from - 1 - before)) next else last
     }
 
     private fun hour(s: String?): Int? = HOURS[s] ?: s?.toIntOrNull()?.takeIf { it in 0..23 }
@@ -137,10 +163,10 @@ internal class SaidWords(val text: String, private val today: LocalDate) {
         return if (unit != null) m + unit to 2 else m to 1
     }
 
-    private fun time(w: List<String>, at: Int, part: Boolean?): Span? {
+    private fun time(w: List<String>, at: Int): Span? {
         fun span(until: Int, h: Int, m: Int): Span {
             val said = when (w.getOrNull(until)) { "am" -> false; "pm" -> true; else -> null }
-            return Span(at, if (said != null) until + 1 else until, SaidTime.of(h, m, said ?: part))
+            return Span(at, if (said != null) until + 1 else until, SaidTime.of(h, m, said))
         }
         val x = w[at]
         if (x == "noon" || x == "midday") return Span(at, at + 1, SaidTime(0, true))
@@ -214,6 +240,10 @@ internal class SaidWords(val text: String, private val today: LocalDate) {
 
         private val ABBREVIATED = setOf("tues", "thur", "thurs", "weds")
         private val TO = setOf("to", "into")
+        private val RANGE = TO + setOf("until", "till")
+        private val HALVES = mapOf("morning" to false, "afternoon" to true, "evening" to true)
+        /** Words that can stand between a time and its part of the day. */
+        private val BESIDE = setOf("in", "the", "on", "this", "at", "around", "about", "from", "by")
         private val HOURS = listOf("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
             .mapIndexed { i, w -> w to i + 1 }.toMap()
         private val MINUTES = mapOf("five" to 5, "ten" to 10, "fifteen" to 15, "twenty" to 20, "thirty" to 30, "forty" to 40, "fifty" to 50)

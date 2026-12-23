@@ -1,7 +1,6 @@
 package com.chiraglabs.meru.ui.today
 
 import kotlin.math.floor
-import com.chiraglabs.meru.data.DayState
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.MomentEntity
@@ -13,7 +12,6 @@ import com.chiraglabs.meru.data.clockWords
 import com.chiraglabs.meru.data.timeOn
 import com.chiraglabs.meru.data.pacedDoses
 import com.chiraglabs.meru.ui.calendar.lengthWords
-import com.chiraglabs.meru.ui.habits.DialKind
 import com.chiraglabs.meru.ui.habits.HabitPlanInfo
 import com.chiraglabs.meru.ui.habits.HabitRowUi
 import com.chiraglabs.meru.ui.habits.durationWords
@@ -187,13 +185,8 @@ object TodayModel {
         for (row in rows) {
             val h = row.habit
             val info = plans[h.id] ?: continue
-            val state = info.today
             val weekly = h.frequencyMode == FrequencyMode.WEEKLY.ordinal || h.frequencyMode == FrequencyMode.MONTHLY.ordinal
-            if (!h.isAccumulating) {
-                if (state == null || (state == DayState.UNPLANNED && !(weekly && info.put)) || state == DayState.SKIPPED) continue
-                // A weekly habit whose week is already met rests until Monday.
-                if (weekly && info.dial == DialKind.REST && !row.doneToday) continue
-            }
+            if (!h.isAccumulating && !info.isOnToday(h, row.doneToday)) continue
             val key = "h:${h.id}"
             val done = !h.isAccumulating && row.doneToday
             if (!h.isAccumulating) {

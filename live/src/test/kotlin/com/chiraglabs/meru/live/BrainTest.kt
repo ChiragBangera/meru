@@ -270,7 +270,8 @@ class BrainTest {
     }
 
     @Test fun whatIsReadEveryTurnStaysSmall() {
-        val instructions = Brain.instructions("English", Evals.NOW, Evals.ZONE, meru())
+        val all = meru().let { m -> object : MeruPort by m { override val actions = m.actions + PlanActions.NAME } }
+        val instructions = Brain.instructions("English", Evals.NOW, Evals.ZONE, all)
         // As sent on the phone with the user's Meru (the evals add update_event for pretend events).
         val tools = Brain.tools().toString()
         // About 4 characters a token: keep the fixed part near 2,500 tokens. Raised from 10,000 to 10,100

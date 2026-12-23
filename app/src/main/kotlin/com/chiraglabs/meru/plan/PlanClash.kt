@@ -12,7 +12,7 @@ data class PlanClash(val key: String, val title: String, val words: String, val 
             val at = thing.at ?: return null
             if (at + (thing.minutes ?: 0) <= seen.facts.day.now) return null
             val words = "overlaps " + if (event.busyOnly) "a busy time" else event.title
-            return PlanClash(thing.key, "${thing.title} $words", words, "${clockRange(with.from, with.to, is24)} · ${event.source.name}", event.source.color)
+            return PlanClash(thing.key, "${thing.title} $words", words, "${if (event.allDay) "All day" else clockRange(with.from, with.to, is24)} · ${event.source.name}", event.source.color)
         }
     }
 }

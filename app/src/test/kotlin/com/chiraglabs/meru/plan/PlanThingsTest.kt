@@ -198,4 +198,55 @@ class PlanThingsTest {
         val task = task(1, tuesday.plusDays(1)).copy(plannedDay = tuesday.toEpochDay(), plannedMinute = 1200, plannedMinutes = 30)
         assertEquals("t:1", facts(tasks = listOf(task), events = meeting, now = 1130).clash?.first?.key)
     }
+
+    // ── What is set already ──────────────────────────────────────────────
+
+    private fun put(id: Long, on: LocalDate, minute: Int, minutes: Int = 45, extra: Boolean = false) = PlanOverrideEntity(habitId = id, day = millis(on), minute = minute, durationMinutes = minutes, extra = extra)
+
+    @Test
+    fun `a session set for later in the week counts too`() {
+        val h = habit(1, minutes = 45.0, weekly = 2)
+        val sunday = tuesday.plusDays(5)
+        // 45 done on Monday and 45 set for Sunday: that's the week.
+        assertTrue(facts(listOf(h), done = listOf(log(1, 45.0, daysAgo = 1)), overrides = listOf(put(1, sunday, 600))).things.isEmpty())
+        val f = facts(listOf(habit(1, minutes = 45.0, weekly = 3)), done = listOf(log(1, 30.0, daysAgo = 1)), overrides = listOf(put(1, sunday, 600, minutes = 90)))
+        assertEquals(15, f.thing("h:1").minutes)
+        assertEquals("what's done by then leaves Sunday out", Amount(30, 135, Per.WEEK), f.thing("h:1").amount)
+        // A check-off counts by the time.
+        assertTrue(facts(listOf(habit(2, weekly = 1)), overrides = listOf(put(2, sunday, 600))).things.isEmpty())
+    }
+
+    @Test
+    fun `its own session stays on the day, also when the week is covered or some of it is done`() {
+        val covered = facts(listOf(habit(1, minutes = 45.0, weekly = 1)), done = listOf(log(1, 45.0, daysAgo = 1)), overrides = listOf(put(1, tuesday, 1200)))
+        assertEquals(listOf(Taken("h:1", "Habit 1", 1200, 1245, What.HABIT, set = true)), covered.day.taken.filter { it.what == What.HABIT })
+        assertEquals(Rank.THERE, covered.thing("h:1").rank)
+        val part = facts(listOf(habit(1, minutes = 45.0)), done = listOf(log(1, 40.0)), overrides = listOf(put(1, tuesday, 1200)))
+        assertEquals(listOf(1200 to 1245), part.day.taken.filter { it.what == What.HABIT }.map { it.from to it.to })
+        // Done for today: nothing is left of it.
+        assertTrue(facts(listOf(habit(1, minutes = 45.0)), done = listOf(log(1, 45.0)), overrides = listOf(put(1, tuesday, 1200))).day.taken.none { it.what == What.HABIT })
+    }
+
+    @Test
+    fun `a second session takes its time, and counts for the week`() {
+        val h = habit(1, minutes = 45.0, weekly = 3)
+        val f = facts(listOf(h), done = listOf(log(1, 45.0)), overrides = listOf(put(1, tuesday, 1200, extra = true)))
+        assertEquals(listOf(Taken("x:1", "Habit 1", 1200, 1245, What.HABIT, set = true)), f.day.taken.filter { it.what == What.HABIT })
+        assertTrue("it is over", facts(listOf(h), overrides = listOf(put(1, tuesday, 1000, extra = true))).day.taken.none { it.what == What.HABIT })
+        // Monday 45, tonight 45 set as a second one: 45 left for Wednesday.
+        val next = facts(listOf(h), done = listOf(log(1, 45.0, daysAgo = 1)), overrides = listOf(put(1, tuesday, 1200, extra = true)), date = tuesday.plusDays(1))
+        assertEquals(Amount(90, 135, Per.WEEK, byThen = true), next.thing("h:1").amount)
+        val monthly = habit(1, minutes = 45.0).copy(frequencyMode = FrequencyMode.MONTHLY.ordinal, timesPerMonth = 2)
+        assertTrue(facts(listOf(monthly), done = listOf(log(1, 45.0, daysAgo = 1)), overrides = listOf(put(1, tuesday.plusDays(1), 600, extra = true))).things.isEmpty())
+    }
+
+    @Test
+    fun `an event that takes the whole day lands on what was set for it`() {
+        val offsite = listOf(event(5, 0, 0, allDay = true, title = "Offsite"))
+        val f = facts(listOf(habit(1, minutes = 45.0)), events = offsite, overrides = listOf(put(1, tuesday, 1200)))
+        assertEquals(Rank.SET, f.thing("h:1").rank)
+        assertEquals("h:1" to "Offsite", f.clash?.let { (t, e) -> t.key to e.title })
+        val kept = facts(listOf(habit(1, minutes = 45.0)), events = offsite, overrides = listOf(put(1, tuesday, 1200)), planning = Planning(hours, kept = mapOf(tuesday to setOf("h:1"))))
+        assertNull(kept.clash)
+    }
 }

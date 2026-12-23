@@ -109,7 +109,7 @@ internal class LiveCall(context: Context) {
                 val events = CallEvents(current)
                 lateinit var session: LiveSession
                 val engine = Tools(port, WebSearch(key, tavily), note = events::progress, heard = { session.heard() },
-                    turn = { session.utterance }, counts = { session.counts() })
+                    turn = { session.utterance }, counts = { session.counts() }, onScreen = { screen != null })
                 tools = engine
                 session = LiveSession(
                     key, settings.model, settings.voice, instructions,

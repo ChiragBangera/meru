@@ -47,7 +47,7 @@ class PlannedTimeAndDueTest {
         }
     }
 
-    /** Voice is told nothing new, and nothing about being late may start to read a planned time. */
+    /** Nothing about being late may start to read a planned time. */
     @Test
     fun `only the places that show or set a planned time read it`() {
         val root = File("src/main/kotlin/com/chiraglabs/meru").takeIf { it.isDirectory } ?: File("app/src/main/kotlin/com/chiraglabs/meru")
@@ -56,8 +56,8 @@ class PlannedTimeAndDueTest {
         assertEquals(
             sortedSetOf(
                 "data/AppDatabase.kt", "data/DataExporter.kt", "data/Entity.kt", "data/Repository.kt", "data/TaskTime.kt",
-                "notifications/ReminderPolicy.kt", "plan/PlanLines.kt", "plan/PlanThings.kt",
-                "ui/calendar/CalendarModel.kt", "ui/calendar/CalendarScreen.kt", "ui/tasks/TaskDraft.kt", "ui/tasks/TaskList.kt", "ui/today/TodayModel.kt", "widget/TasksCard.kt",
+                "notifications/ReminderPolicy.kt", "plan/PlanDesk.kt", "plan/PlanThings.kt",
+                "ui/calendar/CalendarModel.kt", "ui/calendar/CalendarScreen.kt", "ui/tasks/TaskDraft.kt", "ui/tasks/TaskList.kt", "ui/today/TodayModel.kt", "voice/VoiceActions.kt", "widget/TasksCard.kt",
             ),
             readers,
         )

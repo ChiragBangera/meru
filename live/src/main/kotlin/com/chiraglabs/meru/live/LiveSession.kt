@@ -191,7 +191,7 @@ class LiveSession internal constructor(
                 batch.record(name, args, result)
                 words.result(Brain.forModel(result))
                 if (!stopped) events.tool(name, args, result)
-                logLong(if (name in EventActions.ALL) eventLogLine(name, result) else "tool $name $args -> $result")
+                logLong(if (name in EventActions.ALL || result.optString("resolved_as") in EventActions.ALL) eventLogLine(name, result) else "tool $name $args -> $result")
                 responses += ActionReply(call, Brain.forModel(result))
             }
             if (batch.finish(event, responses) && !stopped) events.silentSaved()

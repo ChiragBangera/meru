@@ -27,6 +27,7 @@ flowchart TB
   lookup --> sites["Tavily, Wikipedia and allowed pages"]
   lookup --> extract["PageExtractor"] --> model["Gemini text model"]
   tools --> events["EventActions"] --> port
+  actions --> plans["VoicePlan"] --> desk["PlanDesk"] --> db
   actions --> rules["VoiceEvents"] --> book["GoogleEventBook"] --> phone["Google Calendar on the phone"]
 ```
 
@@ -82,6 +83,7 @@ The screen and service still start a `LiveSession` with the same public construc
 | Lookup | `WebActions` validates URLs and preserves source rows. `WebSearch` fetches pages. `GeminiPageExtractor` implements the separate text-only `PageExtractor` contract. `Grounding` checks dates and times against the original source. |
 | Event preparation | `FoundLists` retains lookup rows by reference. `EventPreparation` validates dates, reminders and duplicates. The pretend Meru answers events with the same `VoiceEvents` rules over `PretendEventBook`, a made-up calendar. |
 | Delivery and undo | `EventActions` says from the words whether an event is for Google Calendar or a Meru task, and asks Meru. In Meru, `VoiceEvents` holds the rules for finding, adding and changing events, and `GoogleEventBook` does it through the same editor as Meru's own screens, behind voice's own switch. Everything Meru saves is in one list there, so one Undo covers habits, tasks and events. `Tools` itself has no way to the calendar. |
+| Planning | One action, `plan`, defined in `PlanActions`. In Meru, `VoicePlan` keeps the open suggestion and decides what the words ask for. `WeekDraft` and `PlanDraft` place things by fixed rules, `PlanDesk` reads the days and saves them in one step, and `PlanAnswers` writes what goes back. Calendar events reach the model only as busy times, and not at all when voice's calendar switch is off. |
 
 ## Evidence and effects
 

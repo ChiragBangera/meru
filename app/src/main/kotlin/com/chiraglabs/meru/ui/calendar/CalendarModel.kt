@@ -260,6 +260,14 @@ object CalendarModel {
         return HabitDay(habit, day, book.windowFor(habit, day), if (rest) Mark.REST else Mark.PLANNED)
     }
 
+    /** How many days a monthly goal still needs in the month of [day]; 0 for any other habit. */
+    fun monthLeft(habit: HabitEntity, score: HabitScore?, day: Long, zone: ZoneId = ZoneId.systemDefault()): Int {
+        if (habit.frequencyMode != FrequencyMode.MONTHLY.ordinal) return 0
+        fun month(at: Long) = java.time.YearMonth.from(Instant.ofEpochMilli(at).atZone(zone))
+        val kept = score?.days.orEmpty().count { (it.state == DayState.KEPT || it.state == DayState.PART) && month(it.day) == month(day) }
+        return maxOf(maxOf(habit.timesPerMonth, 1) - kept, 0)
+    }
+
     fun habitDays(
         habits: List<HabitEntity>,
         day: Long,

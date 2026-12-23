@@ -5,7 +5,6 @@ import androidx.compose.ui.graphics.toArgb
 import com.chiraglabs.meru.MeruApp
 import com.chiraglabs.meru.ui.habits.ANYTIME_NUDGE_MINUTE
 import com.chiraglabs.meru.data.DayRows
-import com.chiraglabs.meru.data.DayState
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.MOMENT_NUDGE_MINUTES
@@ -29,7 +28,6 @@ import com.chiraglabs.meru.notifications.NotifPrefs
 import com.chiraglabs.meru.notifications.NotifWords
 import com.chiraglabs.meru.timer.DailyGoalStore
 import com.chiraglabs.meru.timer.TimerStateHolder
-import com.chiraglabs.meru.ui.habits.DialKind
 import com.chiraglabs.meru.ui.theme.HabitAccentPalette
 import com.chiraglabs.meru.ui.habits.HabitGroups
 import com.chiraglabs.meru.ui.habits.HabitPlanInfo
@@ -102,7 +100,7 @@ object MeruSource {
         for (row in rows) {
             val h = row.habit
             val info = plans[h.id] ?: continue
-            if (!onTodaysPlan(h, info, row.doneToday)) continue
+            if (!h.isAccumulating && !info.isOnToday(h, row.doneToday)) continue
             val key = habitKey(h.id)
             habitIds[key] = h.id
             val start = info.start
@@ -285,15 +283,6 @@ object MeruSource {
             best = KeptMoment(it.key, at, onPlan)
         }
         return best
-    }
-
-    /** Today's rule: planned today, not resting, and a weekly habit whose week is met rests until Monday. */
-    private fun onTodaysPlan(h: HabitEntity, info: HabitPlanInfo, done: Boolean): Boolean {
-        if (h.isAccumulating) return true
-        val state = info.today
-        if (state == null || state == DayState.UNPLANNED || state == DayState.SKIPPED) return false
-        val weekly = h.frequencyMode == FrequencyMode.WEEKLY.ordinal || h.frequencyMode == FrequencyMode.MONTHLY.ordinal
-        return !(weekly && info.dial == DialKind.REST && !done)
     }
 
     private fun Nudge.coerceNormal(): Nudge = if (this == Nudge.FIRM) Nudge.NORMAL else this

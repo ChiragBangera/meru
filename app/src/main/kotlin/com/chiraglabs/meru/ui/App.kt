@@ -90,7 +90,6 @@ fun MeruApp(
     openHabitIcon: String? = null,
     openTab: String? = null,
     openBackfillDay: Long? = null,
-    openPlanDay: Long? = null,
     /** Meru's quick add, handed over to the task editor; [onNewTaskShown] once it's open. */
     newTask: com.chiraglabs.meru.ui.tasks.QuickState? = null,
     onNewTaskShown: () -> Unit = {},
@@ -105,6 +104,8 @@ fun MeruApp(
     /** The voice widget before it's set up: talk as soon as Meru is open; [onTalkShown] once it's on its way. */
     talk: Boolean = false,
     onTalkShown: () -> Unit = {},
+    /** What the tap asks for, when it was more than to talk. */
+    ask: String? = null,
     intentEpoch: Long = 0L,
     forceOnboarding: Boolean = false,
     forceWhatsNew: Boolean = false,
@@ -310,16 +311,6 @@ fun MeruApp(
         LaunchedEffect(openBackfillDay, intentEpoch) {
             if (openBackfillDay != null) shadeBackfillDay = openBackfillDay
         }
-        // The evening plan card opens Plan tomorrow, over Calendar so Close lands on the day.
-        LaunchedEffect(openPlanDay, intentEpoch) {
-            if (openPlanDay == null) return@LaunchedEffect
-            navController.navigate("calendar") {
-                popUpTo(navController.graph.startDestinationId) { saveState = true }
-                launchSingleTop = true
-                restoreState = true
-            }
-            navController.navigate("planDay/$openPlanDay") { launchSingleTop = true }
-        }
         shadeBackfillDay?.let { day ->
             com.chiraglabs.meru.ui.habits.BackfillSheet(startDay = day, onDismiss = { shadeBackfillDay = null })
         }
@@ -335,7 +326,7 @@ fun MeruApp(
         LaunchedEffect(talk) {
             if (talk) {
                 onTalkShown()
-                if (!voice.on) startVoice()
+                if (!voice.on || ask != null) startVoice(ask)
             }
         }
 
@@ -355,18 +346,17 @@ fun MeruApp(
         ) { innerPadding ->
             CompositionLocalProvider(
                 LocalSnackbarHost provides snackbarHostState,
-                com.chiraglabs.meru.ui.voice.LocalVoiceTap provides { at -> micAt = at; startVoice() },
+                com.chiraglabs.meru.ui.voice.LocalVoiceTap provides { at -> micAt = at; startVoice(null) },
+                com.chiraglabs.meru.ui.voice.LocalAskMeru provides if (voice.ready) ({ words -> micAt = null; startVoice(words) }) else null,
             ) {
             Box(Modifier.fillMaxSize()) {
             val isOnTimerScreen = currentDestination?.route?.startsWith("timer/") == true
             // The focus screen is dark edge to edge and pads itself for the system bars.
             Box(Modifier.padding(if (isOnTimerScreen) PaddingValues(0.dp) else innerPadding)) {
             val isSettingsRoute = currentDestination?.route?.startsWith("settings") == true
-            // Planning a day is a full page of its own, without the dock.
-            val isPlanDay = currentDestination?.route?.startsWith("planDay/") == true
             // Selecting tasks: the batch bar takes the dock's place (TaskBatch board).
             var tasksSelecting by remember { mutableStateOf(false) }
-            val hidesDock = currentDestination?.route?.startsWith("logReports/") == true || currentDestination?.route == "dayLog" || isSettingsRoute || isOnTimerScreen || isPlanDay || (tasksSelecting && currentDestination?.route == "tasks")
+            val hidesDock = currentDestination?.route?.startsWith("logReports/") == true || currentDestination?.route == "dayLog" || isSettingsRoute || isOnTimerScreen || (tasksSelecting && currentDestination?.route == "tasks")
             val ground = MaterialTheme.colorScheme.background
             Column(
                 Modifier
@@ -410,7 +400,7 @@ fun MeruApp(
                 // on Today too when that habit has no row in sight.
                 val todayShowsRun by com.chiraglabs.meru.ui.today.TodayRun.shown.collectAsStateWithLifecycle()
                 val showBanner =
-                    (currentDestination?.route != "today" || !todayShowsRun) && !isOnTimerScreen && !isSettingsRoute && !isPlanDay
+                    (currentDestination?.route != "today" || !todayShowsRun) && !isOnTimerScreen && !isSettingsRoute
                 val hasTimerSession = timerState.value != null
                 AnimatedVisibility(
                     visible = showBanner && hasTimerSession,
@@ -505,7 +495,6 @@ fun MeruApp(
                                 onOpenHistory = { habitId ->
                                     navController.navigate("habitHistory/$habitId") { launchSingleTop = true }
                                 },
-                                onPlanDay = { day -> navController.navigate("planDay/$day") { launchSingleTop = true } },
                             )
                         }
                         composable("calendar") {
@@ -520,25 +509,12 @@ fun MeruApp(
                                         "timer/$habitId/${android.net.Uri.encode(title)}/${android.net.Uri.encode(icon)}/${limitSeconds ?: -1}/${android.net.Uri.encode(colorKey)}",
                                     ) { launchSingleTop = true }
                                 },
-                                onPlanDay = { day -> navController.navigate("planDay/$day") { launchSingleTop = true } },
                                 onEditDay = { day -> shadeBackfillDay = day },
                                 onPlansChanged = { app.notifications.rescheduleAll() },
                                 onOpenSettings = openSettings,
                                 openDay = openCalendarDay,
                                 openItem = openCalendarItem,
                                 onOpenDayShown = onOpenCalendarDayShown,
-                            )
-                        }
-                        composable(
-                            "planDay/{day}",
-                            arguments = listOf(androidx.navigation.navArgument("day") { type = androidx.navigation.NavType.LongType }),
-                        ) { entry ->
-                            com.chiraglabs.meru.ui.calendar.PlanDayScreen(
-                                day = entry.arguments?.getLong("day") ?: 0L,
-                                habitsVm = habitsVm,
-                                tasksVm = tasksVm,
-                                onClose = { navController.popBackStack() },
-                                onPlansChanged = { app.notifications.rescheduleAll() },
                             )
                         }
                         composable("habits") {
@@ -742,7 +718,7 @@ fun MeruApp(
                                 onReady = {
                                     if (talkOnceReady) {
                                         talkOnceReady = false
-                                        startVoice()
+                                        startVoice(null)
                                     }
                                 },
                             )
@@ -794,7 +770,7 @@ fun MeruApp(
                 turnOn?.let { if (on) voice.carryOn(it) }
                 turnOn = null
             }
-            com.chiraglabs.meru.ui.calendar.FollowHost(app, com.chiraglabs.meru.ui.components.rememberIs24Hour(), onVoice = { if (!voice.on) startVoice() })
+            com.chiraglabs.meru.ui.calendar.FollowHost(app, com.chiraglabs.meru.ui.components.rememberIs24Hour(), onVoice = { if (!voice.on) startVoice(null) })
             val showCalendar = com.chiraglabs.meru.ui.calendar.rememberShowCalendar(app) { voice.shownNow() }
             com.chiraglabs.meru.ui.voice.VoiceCard(voice, micAt) { button ->
                 when (button.act) {

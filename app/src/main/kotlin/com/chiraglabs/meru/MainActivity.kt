@@ -33,7 +33,6 @@ class MainActivity : ComponentActivity() {
     private var openHabitIconState by mutableStateOf<String?>(null)
     private var openTabState by mutableStateOf<String?>(null)
     private var openBackfillDayState by mutableStateOf<Long?>(null)
-    private var openPlanDayState by mutableStateOf<Long?>(null)
     /** Meru's quick add, handed over: Tasks opens its task editor with what was typed. */
     private var newTaskState by mutableStateOf<com.chiraglabs.meru.ui.tasks.QuickState?>(null)
     /** A widget's task, opened in its editor on the Tasks tab. */
@@ -43,6 +42,7 @@ class MainActivity : ComponentActivity() {
     private var openCalendarItemState by mutableStateOf<String?>(null)
     /** The voice widget or its notification asked to talk. */
     private var talkState by mutableStateOf(false)
+    private var askState by mutableStateOf<String?>(null)
     /** Bumped on every incoming intent so consumers can re-run even when the
      *  extras are identical to the previous tap (same-habit reminder again). */
     private var intentEpochState by mutableLongStateOf(0L)
@@ -59,7 +59,6 @@ class MainActivity : ComponentActivity() {
         openHabitIconState = i?.getStringExtra(EXTRA_HABIT_ICON)
         openTabState = i?.getStringExtra(EXTRA_OPEN_TAB)
         openBackfillDayState = i?.getLongExtra(EXTRA_BACKFILL_DAY, -1L)?.takeIf { it > 0L }
-        openPlanDayState = i?.getLongExtra(EXTRA_PLAN_DAY, -1L)?.takeIf { it > 0L }
         newTaskState = newTaskOf(i)
         openTaskState = i?.getLongExtra(EXTRA_OPEN_TASK, -1L)?.takeIf { it > 0L }
         openCalendarDayState = i?.getLongExtra(EXTRA_CALENDAR_DAY, -1L)?.takeIf { it > 0L }
@@ -70,6 +69,7 @@ class MainActivity : ComponentActivity() {
         i?.removeExtra(EXTRA_CALENDAR_DAY)
         i?.removeExtra(EXTRA_CALENDAR_ITEM)
         talkState = VoiceEntry.asksToTalk(i)
+        askState = if (talkState) VoiceEntry.asked(i) else null
         if (talkState) i?.action = null
         // Debug builds only: post any notification now, for checking the shade without waiting for its time.
         if (BuildConfig.DEBUG && i != null) {
@@ -149,7 +149,6 @@ class MainActivity : ComponentActivity() {
                 openHabitIcon = openHabitIconState,
                 openTab = openTabState,
                 openBackfillDay = openBackfillDayState,
-                openPlanDay = openPlanDayState,
                 newTask = newTaskState,
                 onNewTaskShown = { newTaskState = null },
                 openTask = openTaskState,
@@ -159,6 +158,7 @@ class MainActivity : ComponentActivity() {
                 openCalendarItem = openCalendarItemState,
                 talk = talkState,
                 onTalkShown = { talkState = false },
+                ask = askState,
                 intentEpoch = intentEpochState,
                 forceOnboarding = BuildConfig.DEBUG && intent?.hasExtra("debug_onboarding") == true,
                 forceWhatsNew = BuildConfig.DEBUG && intent?.hasExtra("debug_whats_new") == true,
@@ -218,7 +218,6 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_HABIT_ICON = "open_habit_icon"
         const val EXTRA_OPEN_TAB = "open_tab"
         const val EXTRA_BACKFILL_DAY = "open_backfill_day"
-        const val EXTRA_PLAN_DAY = "open_plan_day"
         const val EXTRA_NEW_TASK_TEXT = "new_task_text"
         /** With [EXTRA_OPEN_TAB] "tasks": that task's editor opens (a widget's row or title). */
         const val EXTRA_OPEN_TASK = "open_task"

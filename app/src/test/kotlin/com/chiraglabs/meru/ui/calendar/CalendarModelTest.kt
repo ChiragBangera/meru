@@ -305,4 +305,14 @@ class CalendarModelTest {
         assertEquals(1185 to 1205, block(10, sunset).let { it.from to it.to })
         assertEquals(1185 to 1215, block(30, water).let { it.from to it.to })
     }
+
+    @Test
+    fun `a monthly goal knows how many days it still needs that month`() {
+        val massage = habit(9, "Massage", PlanKind.ANYTIME).copy(frequencyMode = FrequencyMode.MONTHLY.ordinal, timesPerMonth = 2)
+        fun left(at: Long, vararg kept: Long) = CalendarModel.monthLeft(massage, HabitScore(0.0, 0, 0, null, 0, 0, kept.map { com.chiraglabs.meru.data.DayScore(it, com.chiraglabs.meru.data.DayState.KEPT) }), at, zone)
+        assertEquals(1, left(today, day(-1), day(-10)))
+        assertEquals(0, left(today, day(-1), day(-2), day(-3)))
+        assertEquals(2, left(day(40), day(-1)))
+        assertEquals(0, CalendarModel.monthLeft(water, null, today, zone))
+    }
 }

@@ -88,11 +88,11 @@ private fun VoiceCalendarSheet(onTurnOn: () -> Unit, onNotNow: () -> Unit, onDis
     MeruSheet(onDismissRequest = onDismiss) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
             SheetTitle("Let voice use your calendar?", Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp))
-            SheetWords("Ask about your events, add new ones and change them by talking.", Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp))
+            SheetWords("Ask about your events, add or change them by talking, and plan around them.", Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp))
             AppPanel(Modifier.padding(horizontal = 4.dp)) {
                 Point(Icons.Outlined.Visibility, "What it sees", "Only the calendars you show in Meru. “Busy” ones stay “Busy”.")
                 Hairline()
-                Point(Icons.AutoMirrored.Outlined.Send, "What is sent", "When you ask, the names, times and places it finds go to Google’s Gemini, with your own key. Nothing before you ask.")
+                Point(Icons.AutoMirrored.Outlined.Send, "What is sent", "When you ask, the names, times and places it finds go to Google’s Gemini, with your own key. For planning, only when you’re busy. Nothing before you ask.")
                 Hairline()
                 Point(Icons.Outlined.Edit, "What it can change", "The name, time, place and reminder. You can undo it. It can’t delete your events.")
             }

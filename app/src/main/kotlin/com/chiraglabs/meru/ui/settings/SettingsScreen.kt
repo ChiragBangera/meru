@@ -88,8 +88,6 @@ import com.chiraglabs.meru.ui.components.MeruSegmented
 import com.chiraglabs.meru.ui.components.MeruSwitch
 import com.chiraglabs.meru.ui.components.SectionLabel
 import com.chiraglabs.meru.ui.navigation.AppTabs
-import com.chiraglabs.meru.ui.tasks.Chip
-import com.chiraglabs.meru.ui.tasks.ChipGrid
 import com.chiraglabs.meru.ui.theme.Elevation
 import com.chiraglabs.meru.ui.theme.InkSaffron
 import com.chiraglabs.meru.ui.theme.Roles
@@ -130,6 +128,9 @@ fun SettingsScreen(
     var showOffTimePicker by remember { mutableStateOf(false) }
     var soundsOpen by rememberSaveable { mutableStateOf(false) }
     var showYourDaySheet by remember { mutableStateOf(false) }
+    var showHours by rememberSaveable { mutableStateOf(false) }
+    val planHours = (context.applicationContext as com.chiraglabs.meru.MeruApp).planHours
+    val planning by planHours.state.collectAsStateWithLifecycle()
     var showTrimDialog by rememberSaveable { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
     var updateLine by remember { mutableStateOf("Meru is up to date") }
@@ -233,6 +234,12 @@ fun SettingsScreen(
                 divider = false,
                 chevron = true,
                 onClick = { showYourDaySheet = true },
+            )
+            AppRow(
+                title = "Your hours",
+                subtitle = com.chiraglabs.meru.plan.PlanWords.hours(planning.hours, is24Hour),
+                chevron = true,
+                onClick = { showHours = true },
             )
             AppRow(
                 title = "Evening plan",
@@ -548,6 +555,19 @@ fun SettingsScreen(
             onSave = vm::saveMoment,
             onDelete = vm::deleteMoment,
             onDismiss = { showYourDaySheet = false },
+        )
+    }
+    if (showHours) {
+        val today = LocalDate.now()
+        com.chiraglabs.meru.ui.calendar.HoursSheet(
+            planning, state.moments, today, is24Hour,
+            onSave = { hours, works, remind ->
+                planHours.save(hours)
+                works?.let { planHours.work(today, it) }
+                planHours.remind(remind)
+                showHours = false
+            },
+            onDismiss = { showHours = false },
         )
     }
 }

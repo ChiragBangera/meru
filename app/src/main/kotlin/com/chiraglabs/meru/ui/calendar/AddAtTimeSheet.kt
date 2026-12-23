@@ -93,7 +93,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 /** A habit the Add sheet can place, and how it relates to the day. */
-private enum class Fit { PLANNED, MISSED, KEPT, WEEKLY, UNPLANNED }
+private enum class Fit { PLANNED, MISSED, KEPT, WEEKLY, MONTHLY, UNPLANNED }
 
 private data class Pick(val habit: HabitEntity, val fit: Fit, val line: String, val planned: Int?)
 
@@ -174,6 +174,9 @@ fun AddAtTimeSheet(
                     val left = per - kept
                     if (left <= 0) null else Pick(h, Fit.WEEKLY, "$per time${if (per == 1) "" else "s"} a week · $left left this week", hd?.window?.startMinute)
                 }
+                // A monthly goal has no fixed day: its first time on a day is that day's own.
+                hd == null && CalendarModel.monthLeft(h, scores[h.id], at.day) > 0 ->
+                    CalendarModel.monthLeft(h, scores[h.id], at.day).let { Pick(h, Fit.MONTHLY, "${h.timesPerMonth} day${if (h.timesPerMonth == 1) "" else "s"} a month · $it left this month", null) }
                 // Not on this day (a weekday habit on a Saturday, a day off its interval): an extra session here.
                 hd == null -> Pick(h, Fit.UNPLANNED, "Not planned $thatDay", null)
                 hd.mark == Mark.REST -> Pick(h, Fit.UNPLANNED, "Rest day · an extra session", null)
@@ -346,7 +349,7 @@ fun AddAtTimeSheet(
                                     .heightIn(min = 52.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(if (on) MaterialTheme.colorScheme.background else Color.Transparent)
-                                    .selectable(selected = on, role = Role.RadioButton, onClick = { pickId = p.habit.id; if (p.fit == Fit.UNPLANNED || p.fit == Fit.MISSED) planScope = false })
+                                    .selectable(selected = on, role = Role.RadioButton, onClick = { pickId = p.habit.id; if (p.fit == Fit.UNPLANNED || p.fit == Fit.MISSED || p.fit == Fit.MONTHLY) planScope = false })
                                     .padding(horizontal = 4.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -365,7 +368,7 @@ fun AddAtTimeSheet(
                     pick?.let { p ->
                         val (justTitle, justSub, planSub) = scopeWords(p, start, at.day == today, is24)
                         // Only habits already on this day can change their plan from here.
-                        val canPlan = p.fit != Fit.UNPLANNED && p.fit != Fit.MISSED
+                        val canPlan = p.fit != Fit.UNPLANNED && p.fit != Fit.MISSED && p.fit != Fit.MONTHLY
                         val plan = planScope && canPlan
                         Row(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ScopePill(if (at.day == today) justTitle else "Just that day", !plan) { planScope = false }
@@ -491,6 +494,7 @@ private fun scopeWords(p: Pick, start: Int, today: Boolean, is24: Boolean): Trip
             daysWords(p.habit) + " at " + at,
         )
         Fit.KEPT -> Triple("Just today", if (today) "A second session today" else "A second session that day", daysWords(p.habit) + " at " + at + " from tomorrow")
+        Fit.MONTHLY -> Triple("Just today", "Counts toward this month", "")
         Fit.WEEKLY -> Triple("Just today", "Counts toward this week", "Planned for $at from now on")
     }
 }

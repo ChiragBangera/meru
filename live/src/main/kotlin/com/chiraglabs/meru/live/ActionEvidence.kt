@@ -11,8 +11,8 @@ internal class ActionEvidence(private val heard: () -> List<String>) {
      * tests): no check.
      */
     fun fromUser(name: String, a: JSONObject, awaitingListAnswer: Boolean): JSONObject? {
-        // Meru holds a changed event against their words itself, and against the event as it is now.
-        if (name == "update_event") return null
+        // Meru holds a plan and a changed event against their words itself, and against the event as it is now.
+        if (name == "update_event" || name == PlanActions.NAME) return null
         val words = heard()
         if (words.isEmpty()) return null
         val last = words.last().lowercase()
