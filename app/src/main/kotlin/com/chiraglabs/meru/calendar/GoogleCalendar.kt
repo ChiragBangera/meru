@@ -82,7 +82,8 @@ class GoogleCalendar(
     /** Google's calendars on this phone, chosen or not. Empty when they can't be read. */
     fun sources(): List<CalendarSource> = readSources().orEmpty()
 
-    fun read(from: Long, until: Long): CalendarRead {
+    /** [without]: an event to leave out, like the one being moved. */
+    fun read(from: Long, until: Long, without: CalEvent? = null): CalendarRead {
         val chosen = choices.state.value.calendars
         if (chosen.isEmpty()) return CalendarRead(Access.NONE)
         if (!allowed()) return CalendarRead(Access.OFF)
@@ -96,7 +97,7 @@ class GoogleCalendar(
         for (choice in chosen) {
             val source = here.firstOrNull { it.key == choice.key }
             if (source == null) gone = true
-            val found = source?.let { events(it, choice.busyOnly, from, until, choice.takesUp) }
+            val found = source?.let { events(it, choice.busyOnly, from, until, choice.takesUp, once = true, without?.id?.takeIf { without.source.key == choice.key }) }
             if (found == null) { missing += choice.name; blind = blind || choice.takesUp } else {
                 events += found
                 sleep(source, syncing)?.let { asleep += Asleep(choice.key, choice.name, it, choice.takesUp) }
@@ -124,7 +125,7 @@ class GoogleCalendar(
     fun having(next: List<FeedEvent>): CalendarSource? {
         if (next.isEmpty()) return null
         val busy = choices.state.value.calendars.filter { it.busyOnly }.map { it.key }
-        fun plain(title: String) = title.lowercase().split(Regex("\\s+")).joinToString(" ").trim().removeSuffix("…").take(70)
+        fun plain(title: String) = plainWords(title).removeSuffix("…").take(70)
         fun CalEvent.same(e: FeedEvent) = plain(title) == plain(e.title) && if (e.allDay || !e.timeKnown) {
             firstDate(zone) == Instant.ofEpochMilli(e.begin).atZone(ZoneOffset.UTC).toLocalDate()
         } else !allDay && begin == e.begin
@@ -178,7 +179,7 @@ class GoogleCalendar(
         val choice = choices.state.value.calendars.firstOrNull { it.key == r.calendar } ?: return Found.Unread
         val source = readSources()?.firstOrNull { it.key == r.calendar } ?: return Found.Unread
         val busy = choice.busyOnly || source.sharedAsBusy
-        fun instances(from: Long) = events(source, busy, from, from + 1)?.filter { it.begin == from && !it.allDay }
+        fun instances(from: Long, once: Boolean = false) = events(source, busy, from, from + 1, once = once)?.filter { it.begin == from && !it.allDay }
         fun CalEvent.found() = Found.At(id, begin, end, title.takeIf { !busy })
         val own = rows(source, busy, ContentUris.withAppendedId(Events.CONTENT_URI, r.event)) ?: return Found.Unread
         own.firstOrNull()?.let { row ->
@@ -189,7 +190,7 @@ class GoogleCalendar(
             changed.firstOrNull()?.let { return if (it.cancelled) Found.Gone else it.at }
             (instances(r.set) ?: return Found.Unread).firstOrNull { it.id == r.event }?.let { return it.found() }
         }
-        (instances(r.seen) ?: return Found.Unread).singleOrNull()?.let { return it.found() }
+        (instances(r.seen, once = true) ?: return Found.Unread).singleOrNull()?.let { return it.found() }
         // Android drops a calendar's events when its sync is turned off, and gets them again later.
         return if (!source.syncOn || source.key in choices.state.value.waiting) Found.Unread else Found.Gone
     }
@@ -208,7 +209,7 @@ class GoogleCalendar(
                     fun local(at: Long) = if (allDay) Instant.ofEpochMilli(at).atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli() else at
                     val begin = local(c.getLong(2))
                     EventRow(
-                        Found.At(c.getLong(0), begin, if (c.isNull(3)) begin else local(c.getLong(3)), if (busy) null else c.getString(9).orEmpty().ifBlank { "(No title)" }),
+                        Found.At(c.getLong(0), begin, if (c.isNull(3)) begin else local(c.getLong(3)), if (busy) null else c.getString(9).orEmpty().ifBlank { NO_TITLE }),
                         repeats = !c.getString(5).isNullOrBlank() || !c.getString(6).isNullOrBlank(),
                         cancelled = !c.isNull(7) && c.getInt(7) == Events.STATUS_CANCELED,
                     ).takeIf { c.getLong(1) == source.id && c.getInt(8) == 0 }
@@ -257,14 +258,16 @@ class GoogleCalendar(
         }.getOrNull()
     }
 
-    /** Null when the phone couldn't say. */
-    private fun events(source: CalendarSource, onlyBusy: Boolean, from: Long, until: Long, takesUp: Boolean = true): List<CalEvent>? {
+    /** Null when the phone couldn't say. [once]: identical events count as one, as [onlyOnce] says. [without]: an event to leave out. */
+    private fun events(
+        source: CalendarSource, onlyBusy: Boolean, from: Long, until: Long, takesUp: Boolean = true, once: Boolean = false, without: Long? = null,
+    ): List<CalEvent>? {
         // All-day events sit at midnight UTC, up to a day away from the phone's own midnight.
         val uri = Instances.CONTENT_URI.buildUpon().also { ContentUris.appendId(it, from - DAY); ContentUris.appendId(it, until + DAY) }.build()
         val busyOnly = onlyBusy || source.sharedAsBusy
         val columns = listOf(
             Instances.EVENT_ID, Instances.BEGIN, Instances.END, Instances.ALL_DAY, Instances.STATUS, Instances.SELF_ATTENDEE_STATUS,
-            Instances.AVAILABILITY, Instances.RRULE, Instances.RDATE,
+            Instances.AVAILABILITY, Instances.RRULE, Instances.RDATE, Instances.DTSTART, Instances.ORIGINAL_ID,
             // "Only Busy" doesn't read the title and hide it: it never asks.
         ) + if (busyOnly) emptyList() else listOf(Instances.TITLE, Instances.EVENT_LOCATION)
         val first = Instant.ofEpochMilli(from).atZone(zone).toLocalDate()
@@ -274,8 +277,8 @@ class GoogleCalendar(
                 c.rows {
                     val event = CalEvent(
                         id = c.getLong(0), begin = c.getLong(1), end = c.getLong(2), allDay = c.getInt(3) == 1,
-                        title = if (busyOnly) "Busy" else c.getString(9).orEmpty().ifBlank { "(No title)" },
-                        place = if (busyOnly) "" else c.getString(10).orEmpty(),
+                        title = if (busyOnly) "Busy" else c.getString(11).orEmpty().ifBlank { NO_TITLE },
+                        place = if (busyOnly) "" else c.getString(12).orEmpty(),
                         // Some repeat on dates listed one by one, without a rule.
                         rule = c.getString(7)?.ifBlank { null } ?: "RDATE".takeIf { !c.getString(8).isNullOrBlank() },
                         free = !takesUp || c.getInt(6) == Instances.AVAILABILITY_FREE, source = source, busyOnly = busyOnly,
@@ -284,16 +287,40 @@ class GoogleCalendar(
                     val declined = c.getInt(5) == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED
                     val inside = if (event.allDay) event.firstDate(zone) <= last && event.lastDate(zone) >= first
                     else event.begin < until && (event.end > from || event.begin >= from)
-                    event.takeIf { inside && !cancelled && !declined }
+                    Row(event, since = c.getLong(9), series = if (c.isNull(10)) null else c.getLong(10)).takeIf { inside && !cancelled && !declined && event.id != without }
                 }
-            }
+            }?.let { rows -> if (once) onlyOnce(source, rows) else rows.map { it.event } }
         }.getOrNull()
     }
+
+    /** [since]: when the event, or the first of a repeating one, begins. [series]: the repeating event this is a changed day of. */
+    private class Row(val event: CalEvent, val since: Long, val series: Long?)
+
+    /**
+     * Google can send an old repeating meeting that its own app no longer shows, next to the one that took its
+     * place. Two events of one calendar with the same name, place and times are read as one: the one that takes
+     * up the time, else the one set up last. Without a name there's nothing to tell them by, so those all stay.
+     */
+    private fun onlyOnce(source: CalendarSource, rows: List<Row>): List<CalEvent> = rows
+        .groupBy { row ->
+            val e = row.event
+            if (e.busyOnly || e.title == NO_TITLE) e.key else listOf(plainWords(e.title), plainWords(e.place), e.begin, e.end, e.allDay)
+        }
+        .values.map { same ->
+            if (same.size == 1) return@map same.single().event
+            val since = same.associateWith { row -> row.series?.let { rows(source, true, ContentUris.withAppendedId(Events.CONTENT_URI, it))?.firstOrNull()?.at?.begin } ?: row.since }
+            val shown = same.maxWith(compareBy({ !it.event.free }, { since.getValue(it) }, { it.event.id })).event
+            shown.copy(twins = same.map { it.event.id }.filter { it != shown.id })
+        }
+
+    private fun plainWords(text: String) = text.trim().lowercase().split(SPACES).joinToString(" ")
 
     private inline fun <T : Any> Cursor.rows(row: () -> T?): List<T> = buildList { while (moveToNext()) row()?.let(::add) }
 
     private companion object {
         const val GOOGLE = "com.google"
+        const val NO_TITLE = "(No title)"
+        val SPACES = Regex("\\s+")
         const val DAY = 86_400_000L
         const val YEAR = 365 * DAY
         /** How long to wait for a calendar's first event before saying that nothing came. */

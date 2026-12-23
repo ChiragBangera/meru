@@ -46,6 +46,8 @@ data class CalEvent(
     val free: Boolean,
     val source: CalendarSource,
     val busyOnly: Boolean,
+    /** Identical events that aren't shown because this one is. */
+    val twins: List<Long> = emptyList(),
 ) {
     val key get() = "g:${source.id}:$id:$begin"
 
