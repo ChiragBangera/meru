@@ -179,6 +179,25 @@ class VoiceEventsFindTest {
         assertEquals("I can’t say for sure", asked("from" to "2026-12-24").line)
     }
 
+    @Test fun anAnswerAfterATapShowsTheEventsAndWhatIsntSyncing() {
+        rig.book.calendar("Family")
+        rig.book.asleep += "Family"
+        fun asked(): EventCard {
+            rig.book.state = BookState.ASK_AGAIN
+            val on = rig.find("from" to "2026-12-23").card.button("Turn on")
+            rig.book.state = BookState.READY
+            return rig.tap(on.value).card
+        }
+        assertEquals("nothing found", "I can’t say for sure. Family isn’t syncing on this phone.", asked().line)
+        rig.event("Dentist", 23, 9)
+        val one = asked()
+        assertEquals("Dentist, tomorrow 09:00–10:00", one.line)
+        assertEquals(listOf("Family isn’t syncing on this phone."), one.texts)
+        assertEquals(EventCard.Act.CHOOSE_CALENDARS, one.button("Choose calendars").act)
+        rig.event("Client call", 23, 14)
+        assertEquals(listOf("Dentist · tomorrow 09:00–10:00", "Client call · tomorrow 14:00–15:00", "Family isn’t syncing on this phone."), asked().texts)
+    }
+
     @Test fun aCalendarThatIsntSyncingIsNamedAndNothingIsCalledFree() {
         rig.book.calendar("Family")
         rig.book.asleep += "Family"

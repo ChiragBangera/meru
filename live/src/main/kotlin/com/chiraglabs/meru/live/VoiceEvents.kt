@@ -49,6 +49,8 @@ class VoiceEvents(
     /** The last one shown or saved, and the last list: what "it" and "the second one" mean. */
     private var focus: Thing? = null
     private var listed: List<Thing> = emptyList()
+    /** The calendars that leave the last look in doubt, because they aren't syncing. */
+    private var doubted: List<String> = emptyList()
 
     private fun ref(t: Thing): String {
         t.task?.let { return it.id }
@@ -184,6 +186,7 @@ class VoiceEvents(
                 ).joinToString(" "))
                 // Asked about a day, one that leaves their time free changes nothing. Something not found may be in any of them.
                 val doubt = if (query.isEmpty()) read.asleep else if (hits.isEmpty()) old else emptyList()
+                doubted = doubt
                 if (doubt.isNotEmpty()) put(EventCard.KEY, asleep(doubt).json())
             }
     }
@@ -191,7 +194,8 @@ class VoiceEvents(
     /** The same look after a tap. Gemini isn't waiting for it any more, so the answer is on the card, and only there. */
     private suspend fun found(a: JSONObject, heard: List<String>): Outcome {
         val r = find(a, heard).put("changed", false)
-        if (r.has("error") || r.has(EventCard.KEY)) return Outcome(r)
+        // Nothing found, and one that isn't syncing: the card for that says it all.
+        if (r.has("error") || r.has(EventCard.KEY) && listed.isEmpty()) return Outcome(r)
         val unread = r.optJSONArray("couldnt_read").let { l -> (0 until (l?.length() ?: 0)).map { l!!.getString(it) } }
         val events = listed.mapNotNull { it.event }
         val more = r.optInt("more")
@@ -204,14 +208,13 @@ class VoiceEvents(
             else -> "Nothing found"
         }
         val rows = if (single != null) emptyList() else events.map { Line("${it.title} · ${line(it.begin, it.end, it.allDay)}", it.calendar.color) }
-        val card = EventCard(Kind.ANSWER, "YOUR CALENDAR", head, rows + listOfNotNull(Line("and $more more").takeIf { more > 0 }, unread.takeIf { it.isNotEmpty() }?.let { Line("${names(it)} couldn’t be read.", strong = true) }))
+        val gaps = listOfNotNull(unread.takeIf { it.isNotEmpty() }?.let { "${names(it)} couldn’t be read." }, doubted.takeIf { it.isNotEmpty() }?.let(::unsynced))
+        val card = EventCard(Kind.ANSWER, "YOUR CALENDAR", head, rows + listOfNotNull(Line("and $more more").takeIf { more > 0 }) + gaps.map { Line(it, strong = true) }, buttons = if (doubted.isEmpty()) emptyList() else listOf(CHOOSE))
         return Outcome(r.put("say", "It is on their screen.").put(EventCard.KEY, card.json()))
     }
 
-    private fun asleep(calendars: List<String>) = EventCard(
-        Kind.ANSWER, "MERU", "I can’t say for sure. ${names(calendars)} ${if (calendars.size == 1) "isn’t" else "aren’t"} syncing on this phone.",
-        listOf(Line("Turn on sync in Calendars to show.")), buttons = listOf(Button("Choose calendars", Act.CHOOSE_CALENDARS, main = true)),
-    )
+    private fun unsynced(calendars: List<String>) = "${names(calendars)} ${if (calendars.size == 1) "isn’t" else "aren’t"} syncing on this phone."
+    private fun asleep(calendars: List<String>) = EventCard(Kind.ANSWER, "MERU", "I can’t say for sure. ${unsynced(calendars)}", listOf(Line("Turn on sync in Calendars to show.")), buttons = listOf(CHOOSE))
 
     private fun plainWhen(e: BookEvent): String {
         val day = e.firstDay(zone).format(DateTimeFormatter.ofPattern("EEE yyyy-MM-dd", Locale.ENGLISH))
@@ -991,6 +994,7 @@ class VoiceEvents(
         private const val LENGTH = 30
         private const val SUGGESTED = 10
         private const val MOST = 12
+        private val CHOOSE = Button("Choose calendars", Act.CHOOSE_CALENDARS, main = true)
         private const val MOST_CHOICES = 4
         private const val FAR = 90L
         /** Says when, not which. */
