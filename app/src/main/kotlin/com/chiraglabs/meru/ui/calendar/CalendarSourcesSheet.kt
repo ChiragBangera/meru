@@ -136,7 +136,7 @@ fun rememberCalendarConnect(google: GoogleCalendar, changed: Boolean = false, on
             found.isEmpty() -> NoAccountSheet(
                 onSettings = context::openSyncSettings,
                 // Calendars chosen before are gone with their account: stop asking after them too.
-                onNotNow = { google.choices.save(emptyList()); close(emptyList()) },
+                onNotNow = { if (chosen.calendars.isNotEmpty()) google.choices.save(emptyList()); close(emptyList()) },
                 onDismiss = { close() },
             )
             else -> ChooseSheet(
