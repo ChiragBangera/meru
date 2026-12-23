@@ -140,7 +140,7 @@ On 22 Dec 2026 phase C moved CAL-R14, CAL-R15, CAL-R16, CAL-E18, CAL-E19, CAL-E2
 | CAL-R15, CAL-E18 | Tested | `SaidWordsTest`, `EventRoutingTest`, `EventTurnTest`, `VoiceEventsChangeTest`: the words said, the event as it is now, and references the model can't make up. |
 | CAL-R16, CAL-E20 | Tested | `CalendarEditorTest`, `VoiceEventsAddTest`, `VoiceEventsChangeTest`, `GoogleEventBookTest`; Undo after an outside change on the emulator. |
 | VOI-R07 | Tested | Both hosts run `VoiceEvents`; `FakeMeruTest` and `GoogleEventBookTest` cover its two calendars. |
-| VOI-E13 | Built | `HostContractTest`, `CalendarPermissionTest`. The separate app on a phone is open. |
+| VOI-E13 | Built | `HostContractTest`, `CalendarPermissionTest`. The separate app beside Meru passed on a phone, 23 Dec 2026: a lookup, a change and Undo. |
 
 ## PRD 4 phase A implementation record
 
@@ -168,5 +168,5 @@ On 23 Dec 2026 planning became an ability of Meru Live. This moved PLN-R01, PLN-
 | PLN-R05, PLN-R06, PLN-R07, PLN-R09, PLN-E09 | Tested | `VoicePlanTest`, `PlanTurnTest`: suggestion, change, a new yes, checking again before saving, Undo, by speech and by tap, through the same tools the model calls. |
 | PLN-R10, PLN-E14 | Tested | `VoicePlanTest`: with voice's calendar switch off nothing is read and nothing is said about it; no event name in any answer. `BrainTest` keeps the text sent each turn under its limit. |
 | PLN-E15 | Building | A plan is never written to Google: `SetPlanTest` saves in Meru only. That Meru says so and offers an event is part of P12 in the [roadmap](ROADMAP.md). |
-| PLN-R12 | Built | The voice card on a throwaway emulator with a stand-in for Gemini, 23 Dec 2026: a day, a week, a change, yes and Undo. The real Gemini is P12 in the [roadmap](ROADMAP.md). |
+| PLN-R12 | Built | The voice card on a throwaway emulator with a stand-in for Gemini, 23 Dec 2026: a day, a week, a change, yes and Undo. The same with the real Gemini on a phone, 23 Dec 2026. |
 | PLN-E10 | Tested | `PlanClashTest`, `PlanDeskTest`: “Find another time” moves only what the meeting landed on. |

@@ -266,7 +266,7 @@ class SaidWords(val text: String, private val today: LocalDate) {
         private val CORRECTS = Regex("""^(no|nope|sorry|actually|i meant|i mean|wait|not)\b""")
         private val RENAMES = Regex("""\b(rename|change|call|set|move|make|update|edit|switch)\b""")
         private val MAKES = Regex("""\b(make|should be|set)\b""")
-        private val REFUSES = Regex("""(no|nope|nah|no thanks|no thank you|cancel|cancel (that|it)|never ?mind|forget (it|that)|leave (it|them)|don't|do not|stop)( (no|please|thanks|leave it|never ?mind|forget it|cancel|don't))*""")
+        private val REFUSES = Regex("""(no|nope|nah|no thanks|no thank you|cancel|cancel (that|it)|never ?mind|forget (it|that)|leave (it|them)|not now|don't|do not|stop)( (no|nope|nah|please|thanks|thank you|leave it|never ?mind|forget it|cancel( that| it)?|not now|don't))*""")
         private val AGREES = Regex("""(yes|yeah|yep|yup|sure|ok|okay|please do|go ahead|do it|correct|right|that's right)( (yes|please|do it|do that|go ahead|move it|change it|still|thanks|that one|sure))*""")
         private val RELATIVE = Regex("""\b(later|earlier|sooner|after|before|forward|back|delay|postpone|extend|shorten|longer|shorter|same|half an hour (on|from now)|in (an?|\w+) (hours?|minutes?|days?|weeks?)|by (an?|half|\w+) (an )?(hours?|minutes?))\b""")
         private val LENGTH = Regex("""\b(until|till|ends?|(an?|half an?|\d+|one|two|three|four|five|six|ten|fifteen|twenty|thirty|forty|forty five|ninety|couple of)[ -]?(and a half )?(hours?|hrs?|minutes?|mins?)( long)?)\b(?! (before|later|earlier|from now))""")

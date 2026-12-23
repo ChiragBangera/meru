@@ -4,6 +4,7 @@ import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.SetPlan
 import com.chiraglabs.meru.live.EventCard
 import com.chiraglabs.meru.live.Outcome
+import com.chiraglabs.meru.live.SaidTime
 import com.chiraglabs.meru.live.SaidWords
 import com.chiraglabs.meru.plan.Busy
 import com.chiraglabs.meru.plan.DAY
@@ -27,6 +28,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.TemporalAdjusters
+import java.util.Locale
 
 /** Whether planning may count their events. NONE: Meru shows no calendar, so there is nothing to leave out. */
 enum class PlanCalendar { READY, OFF, NONE }
@@ -96,10 +98,19 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
             "suggest" -> { val days = range(a, said); if (days is Range.No) fail(days.why) else { readBusy(a, said)?.let { return it }; suggest((days as Range.Days).all, text) } }
             "change" -> change(a, text, said)
             "set" -> notYet(text, said)
-            "drop" -> drop(text)
+            // "Leave the shelf out" is about the shelf, not a no to all of it.
+            "drop" -> if (open?.let { oneOf(it, text) } == true) fail("they said more than no, so the suggestion is still open. Use change with items: out for what to leave out, day and time for what moves") else drop(text)
             "hours" -> hours(a, text, said)
             else -> fail("do must be free, suggest, change, set, drop or hours")
         }
+    }
+
+    /** Whether [text] names one of several things in [o], and so isn't a no to all of it. */
+    private fun oneOf(o: Open, text: String): Boolean {
+        val keys = o.draft.placed.map { it.second.key } + o.draft.unsized.map { it.key }
+        if (keys.size < 2) return false
+        val w = wordsOf(text) - NO_TO_ALL - PLAIN
+        return keys.any { k -> telling(o.draft.thing(k)?.title.orEmpty()).any { t -> w.any { close(it, t) } } }
     }
 
     fun owns(id: String) = TAP.matches(id)
@@ -167,11 +178,11 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         return offered(Open(WeekDraft.make(seen.facts), text, seen.sure), seen)
     }
 
-    /** [o] is what waits for a yes from now on. Nothing in it: then nothing waits, unless a length would help. */
-    private fun offered(o: Open, seen: Look, first: String? = null, problems: List<String> = emptyList(), again: Boolean = false): Outcome {
+    /** [o] is what waits for a yes from now on. Nothing in it: then nothing waits, unless a length would help. [was]: what they heard before, when this only changes it. */
+    private fun offered(o: Open, seen: Look, first: String? = null, problems: List<String> = emptyList(), again: Boolean = false, was: WeekDraft? = null): Outcome {
         done = null
         open = o.takeIf { it.draft.placed.isNotEmpty() || it.draft.unsized.isNotEmpty() } ?: o.under
-        return Outcome(words.suggestion(o.draft, seen, today, o.yes, o.no, offer(seen) { counted(o) }, first, problems, o.fix, again))
+        return Outcome(words.suggestion(o.draft, seen, today, o.yes, o.no, offer(seen) { counted(o) }, first, problems, o.fix, again, was))
     }
 
     /** Voice may see the calendar now. What they asked for stays, unless an event is in the way of it. */
@@ -181,7 +192,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val w = o.draft.with(seen.facts)
         val hit = w.days.flatMap { d -> d.clashes.filter { it.with?.what == What.EVENT }.map { c -> Change(c.key, w.thing(c.key)?.title.orEmpty(), Put(c.key, d.day.date, at = w.start(c.key, d.day.date), from = d.day.date), null) } }
         val (next, first, problems) = place(w, hit)
-        return offered(o.with(next, sure = seen.sure), seen, first.joinToString(" ").ifEmpty { null }, problems, again = true)
+        return offered(o.with(next, sure = seen.sure), seen, first.joinToString(" ").ifEmpty { null }, problems, again = true, was = o.draft)
     }
 
     // ── Changing ─────────────────────────────────────────────────────────
@@ -236,7 +247,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val first = directly(other, text, alone = false)
         return when (first.how) {
             How.NOTHING -> first.outcome.also { o -> if (o.json.has("error")) o.json.put("error", o.json.getString("error") + ". Nothing was changed, also not the suggestion") else o.json.put("say", o.json.optString("say") + " Nothing else was changed either.") }
-            How.SAVED -> revise(own.with(without(own.draft, other, own.fix)), inside, text).let { next -> Outcome(next.json.put("say", (first.outcome.json.optString("say") + " " + next.json.optString("say")).trim()).put("changed", true), first.outcome.undo) }
+            How.SAVED -> revise(own.with(without(own.draft, other, own.fix)), inside, text).let { next -> Outcome(next.json.after(first.outcome.json.optString("say")).put("changed", true), first.outcome.undo) }
             // One question at a time. What they changed is heard once this one is answered.
             How.OFFERED -> {
                 val (fix, button) = open!! to turnOn
@@ -246,6 +257,9 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
             }
         }
     }
+
+    /** With what was just saved said first, also in the short version. */
+    private fun JSONObject.after(saved: String) = apply { for (k in listOf("say", "brief")) if (k == "say" || has(k)) put(k, "$saved ${optString(k)}".trim()) }
 
     /** Why one of [changes] can't go into the suggestion at all, or null. */
     private suspend fun astray(o: Open, changes: List<Change>): String? {
@@ -263,9 +277,9 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val (key, title) = when (val r = which(i.optString("item"), seen)) { is Pair<*, *> -> r.first as String to r.second as String; else -> return r }
         otherNamed(key, title, seen, text)?.let { return "they said \"$it\", not \"$title\". Use that one's id, or ask which they mean" }
         val low = text.lowercase()
-        val time = clock(i, "time"); val after = clock(i, "after"); val before = clock(i, "before")
+        var time = clock(i, "time"); val after = clock(i, "after"); val before = clock(i, "before")
         if (listOf("time", "after", "before").any { i.optString(it).isNotBlank() && clock(i, it) == null }) return "time, after and before must be HH:MM"
-        val day = date(i, "day"); val from = date(i, "on")
+        var day = date(i, "day"); val from = date(i, "on")
         if (i.optString("day").isNotBlank() && day == null || i.optString("on").isNotBlank() && from == null) return "day and on must be YYYY-MM-DD"
         val minutes = if (i.has("minutes")) i.optInt("minutes").takeIf { it in 5..720 } ?: return "minutes must be 5 to 720" else null
         val out = i.optBoolean("out")
@@ -274,15 +288,21 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         if (!said.asksChange && !ASKS.containsMatchIn(low) && !names(title, low) && said.whole.let { it.new.times + it.old.times }.isEmpty() && said.whole.let { it.new.days + it.old.days }.isEmpty()) return "they didn't ask for a change. Nothing was changed"
         val times = said.whole.let { it.old.times + it.new.times }
         if (time != null && times.isNotEmpty() && !said.whole.relative && !heard(said, time)) return "that isn't the time they said. Pass the time they said, or ask"
-        val days = said.whole.let { it.old.days + it.new.days }
-        if (day != null && days.isNotEmpty() && day !in days && !said.whole.relative && !(day == today && THIS_DAY.containsMatchIn(low))) return "they said ${days.sorted().joinToString(" or ")}, not $day"
-        if (day != null && day < today) return "$day has passed. Ask for another day"
-        val anyway = i.optBoolean("anyway") && ANYWAY.containsMatchIn(low)
-
         val drafted = own?.takeIf { it.has(key) }?.draft
         // Where it stands in the suggestion, and what is really set besides that.
         val sits = drafted?.sits(key).orEmpty()
         val on = if (key.startsWith("t:")) sits.keys.toList().ifEmpty { desk.days(key) } else (sits.keys + (desk.days(key) - sits.values.filterNotNull().toSet())).sorted()
+        val days = said.whole.let { it.old.days + it.new.days }
+        if (day != null && days.isNotEmpty() && day !in days && !said.whole.relative && !(day == today && THIS_DAY.containsMatchIn(low))) {
+            // In "leave the shelf out and put guitar on Friday" the shelf's day is only where it is, or where it would be anyway.
+            val its = low.split(CLAUSE).filter { names(title, it) }
+            val unsaid = many > 1 && its.isNotEmpty() && its.all { c -> SaidWords(c, today).whole.let { it.old.days + it.new.days }.isEmpty() }
+            if (!unsaid || day !in on && !out && (on.isNotEmpty() || day != today)) return "for $title they said ${days.sorted().joinToString(" or ")}, not $day. Pass that day, or no day if it wasn't for $title"
+            if (day !in on) day = null
+        }
+        if (day != null && day < today) return "$day has passed. Ask for another day"
+        val anyway = i.optBoolean("anyway") && ANYWAY.containsMatchIn(low)
+
         val habit = seen.habits[key.substringAfter(':').toLong()]?.takeIf { key.startsWith("h:") }
         val period = habit != null && (habit.frequencyMode == FrequencyMode.WEEKLY.ordinal || habit.frequencyMode == FrequencyMode.MONTHLY.ordinal)
         val wanted = day ?: said.whole.new.days.singleOrNull()?.takeIf { many == 1 }
@@ -307,6 +327,9 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         if (out) return (wanted ?: now).let { d -> Change(key, title, null, null, out = true, on = d, has = on, sits = d?.takeIf { it in sits }, origin = sits[d]) }
         val to = wanted ?: now ?: base
         if (to < today) return "that day has passed. Ask for another day"
+        // "A quarter to ten", said at noon: the morning's has passed, so it's tonight's. They hear which one it became.
+        val minute = desk.now().let { it.hour * 60 + it.minute }
+        if (time != null && to == today && time < minute && time + SaidTime.HALF in minute until DAY && times.any { it.pm == null && it.minute == time }) time += SaidTime.HALF
         val open = time == null && after == null && before == null
         val part = if (!open) null else when (val p = part(key, title, low, seen)) { is String -> return p; is Pair<*, *> -> p.first as Int to p.second as Int; else -> null }
         // Already then, or on several days: only its length is new, and nothing is set before they have heard it.
@@ -364,7 +387,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
             timed(c, w)
         }
         val (next, first, problems) = place(w, puts)
-        return offered(o.with(next, text, o.told + changes.filter { it.minutes != null }.map { it.key }, seen.sure), seen, (first + changes.mapNotNull { it.note }).joinToString(" ").ifEmpty { null }, problems, again = true)
+        return offered(o.with(next, text, o.told + changes.filter { it.minutes != null }.map { it.key }, seen.sure), seen, (first + changes.mapNotNull { it.note }).joinToString(" ").ifEmpty { null }, problems, again = true, was = o.draft)
     }
 
     /** [c] with the time it has now: kept when only its length changes, and stayed near when it goes to another day. */
@@ -466,7 +489,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
             // Also what they put there themselves: they said it doesn't suit any more.
             val hit = w.days.flatMap { d -> d.clashes.filter { it.with?.key?.startsWith("busy:") == true }.map { Put(it.key, d.day.date, from = d.day.date) } }
             if (hit.isNotEmpty()) w = w.put(hit).first
-            return offered(o.with(w, text, sure = seen.sure), seen, again = true)
+            return offered(o.with(w, text, sure = seen.sure), seen, again = true, was = o.draft)
         }
         val seen = look(more.map { it.day })
         val w = WeekDraft.mending(seen.facts)
@@ -493,7 +516,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
     // ── Setting ──────────────────────────────────────────────────────────
 
     private suspend fun set(o: Open, text: String, heard: List<String>): Outcome {
-        val named = SETS.matches(plain(text)) && !same(text, o.said)
+        val named = plain(text).let { t -> SETS.matches(t) || behindYes(t).any(SETS::matches) } && !same(text, o.said)
         if (!named && place(o, heard) !in 0 until heard.size - 1) {
             open = o.with(said = text)
             return fail("their yes may be for something else, so nothing is set. Ask: shall I set the plan?")
@@ -587,7 +610,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         asked?.let { (_, days) ->
             if (desk.hours.state.value.hours != null) {
                 asked = null
-                return suggest(days, text).let { o -> Outcome(o.json.put("say", say + " " + o.json.optString("say"))) }
+                return suggest(days, text).let { o -> Outcome(o.json.after(say)) }
             }
         }
         return Outcome(words.hoursSaved(say, behind(text))) { desk.hours.back(was); JSONObject().put("ok", true).put("say", "Undone. Your hours are as before.") }
@@ -610,7 +633,10 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
     // ── What they said ───────────────────────────────────────────────────
 
     private fun plain(text: String) = text.lowercase().replace('’', '\'').replace(Regex("""[\s,.!?…—–-]+"""), " ").trim()
-    private fun plainYes(text: String, said: SaidWords) = said.agrees || plain(text).let { YES.matches(it) || SETS.matches(it) }
+    private fun plainYes(text: String, said: SaidWords) = said.agrees || plain(text).let { t -> YES.matches(t) || SETS.matches(t) || behindYes(t).any { SETS.matches(it) || SaidWords(it, today).agrees } }
+
+    /** "Looks good, set it": what stands behind an approval at the start. */
+    private fun behindYes(t: String) = t.indices.filter { t[it] == ' ' && YES.matches(t.take(it)) }.map { t.drop(it + 1) }
 
     /** The same sentence, also when more of it has been written down since. */
     private fun same(a: String, b: String): Boolean {
@@ -656,10 +682,12 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val TAP = Regex("""p\d+""")
         /** What a yes or a no can come in as. */
         val ANSWERS = setOf("set", "suggest", "change", "drop")
+        /** Words of a no to the whole suggestion. They don't point at a thing in it that has one in its name. */
+        val NO_TO_ALL = setOf("no", "not", "now", "never", "mind", "leave", "cancel", "forget", "drop", "skip", "stop", "thanks", "thank", "that", "this", "plan", "whole", "all", "everything", "any", "suggestion", "don", "want", "out", "but", "you", "can", "them")
         val WEEK = Regex("""\bweek\b""")
         val NEXT_WEEK = Regex("""\bnext week\b""")
         val YES = Regex("""((yes|yeah|yep|sure|ok|okay|right|great|perfect|good|nice|cool|lovely|fine) )*((that |this |it )?(sounds|looks|works|is|'s)( (good|great|fine|right|perfect|ok|okay|for me))*|that's (good|great|fine|right|perfect|okay|ok)|great|perfect|good|fine|i like it|let's do (it|that|this))( (yes|please|thanks|thank you|meru))*""")
-        val SETS = Regex("""((yes|yeah|yep|sure|ok|okay|great|perfect|good|please) )*(can you )?(set|save|keep|confirm|use|lock in)( up)? (it|that|this|them|(the|this|that|my) (plan|week|day|suggestion)|everything|all( of (it|that|them))?)( (please|thanks|thank you|meru|now|then))*""")
+        val SETS = Regex("""((yes|yeah|yep|sure|ok|okay|great|perfect|good|please) )*(can you )?((set|save|keep|confirm|use|lock in)( up)? (it|that|this|them|(the|this|that|my) (plan|week|day|suggestion)|everything|all( of (it|that|them))?)|lock (it|that|this|them) in)( (please|thanks|thank you|meru|now|then))*""")
         val ASKS = Regex("""\b(first|last|earlier|later|before|after|busy|free|skip|leave|out|without|drop|off|add|plan|put|do|longer|shorter|minutes?|hours?|swap|switch|instead|anyway|another|different|not|no|clear|find|takes?|needs?|morning|afternoon|evening|tonight)\b""")
         val MOVES = Regex("""\b(move|moved|shift|push|instead|reschedule|swap|switch|change|bring|postpone|delay)\b""")
         val ANYWAY = Regex("""\b(anyway|anyways|still|regardless|even so|even though|doesn't matter|don't care|on top|overlap|that's fine|same time)\b""")

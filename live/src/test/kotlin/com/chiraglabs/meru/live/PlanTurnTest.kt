@@ -28,9 +28,11 @@ class PlanTurnTest {
             calls += name to JSONObject(args.toString())
             if (name == "answer_event") return set()
             if (name != PlanActions.NAME) return fake.call(name, args, heard)
+            if (args.optString("do") == "hours") return JSONObject().put("error", "work_end isn't a time they said")
             return when (args.optString("do")) {
                 "free" -> JSONObject().put("ok", true).put("changed", false).put("say", "Today: free 7:45–8:45 pm.").put("days", days(1))
                 "suggest" -> JSONObject().put("needs_answer", true).put("changed", false).put("say", "Guitar at 7:45 pm for 45 min. Shall I set that?").put("days", days(if (args.has("to")) 5 else 1))
+                    .apply { if (args.has("to")) put("brief", "Today: Guitar at 7:45 pm. 4 more on the other days. Shall I set that?") }
                     .put(EventCard.KEY, EventCard(EventCard.Kind.ASK, "YOUR TURN", "A plan for today", buttons = listOf(EventCard.Button("Set it", EventCard.Act.ANSWER, "p1"))).json())
                 "set" -> set()
                 "drop" -> JSONObject().put("ok", true).put("changed", false).put("say", "Okay. Nothing changed.")
@@ -109,6 +111,25 @@ class PlanTurnTest {
         assertFalse(meru.calls.any { it.first == "undo" })
     }
 
+    @Test fun aLongerNoIsStillANo() {
+        for (no in listOf("No, leave it.", "No thanks, never mind", "Nah. Not now")) {
+            session.sendText("Plan my evening, please"); call("plan", "do" to "suggest"); reply("Guitar at 7:45. Shall I set that?")
+            // Gemini answers it without calling anything: there is nothing it should have done.
+            session.sendText(no); reply("Got it, I won't schedule anything for now.")
+            assertTrue("$no: ${events.claims}", events.claims.isEmpty())
+        }
+        assertFalse(TalkBackRules.isRefusal("No, leave the shelf out"))
+    }
+
+    @Test fun theSameRefusalOverAndOverIsStopped() {
+        session.sendText("I work until six")
+        repeat(2) { assertFalse(call("plan", "do" to "hours").getString("error").contains("don't call")) }
+        val third = call("plan", "do" to "hours").getString("error")
+        assertTrue(third, third.startsWith("work_end isn't a time they said") && third.contains("don't call it again"))
+        session.sendText("I mean until seven")
+        assertFalse("a new sentence starts again", call("plan", "do" to "hours").getString("error").contains("don't call"))
+    }
+
     @Test fun aYesAfterSomethingElseWasSavedIsNotSentToThePlan() {
         session.sendText("Plan my evening"); call("plan", "do" to "suggest"); reply("Guitar at 7:45. Shall I set that?")
         session.sendText("I drank two glasses of water"); assertTrue(call("add_count", "habit" to "h2", "amount" to 2, "said" to "two glasses of water").toString(), meru.calls.last().first == "add_count")
@@ -143,10 +164,14 @@ class PlanTurnTest {
 
     @Test fun withoutTheCardEverythingIsSaid() {
         session.sendText("Plan my week")
-        assertTrue(call("plan", "do" to "suggest", "to" to "2026-12-20").getString("next").contains("main points"))
+        val seen = call("plan", "do" to "suggest", "to" to "2026-12-20")
+        assertTrue(seen.toString(), seen.getString("say").startsWith("Today: Guitar") && seen.getString("next").contains("only this"))
+        assertFalse(seen.has("brief"))
         screen = false
         session.sendText("Plan my week again")
-        assertTrue(call("plan", "do" to "suggest", "to" to "2026-12-20").getString("next").contains("every day"))
+        val unseen = call("plan", "do" to "suggest", "to" to "2026-12-20")
+        assertTrue(unseen.toString(), unseen.getString("say").startsWith("Guitar at") && unseen.getString("next").contains("every day"))
+        assertFalse(unseen.has("brief"))
     }
 
     @Test fun theLogKeepsNoTimesAndNoNames() {
@@ -181,5 +206,14 @@ class PlanTurnTest {
         assertEquals("Plan set", c.doneLine)
         c.result("plan", JSONObject().put("ok", true).put("changed", false).put("resolved_as", "plan").put("say", "That is already set."))
         assertEquals("Already set", c.doneLine)
+    }
+
+    @Test fun `what Live takes as a no, Meru does too`() {
+        val one = listOf("No", "Nope", "Nah", "No thanks", "No thank you", "Cancel", "Cancel that", "Never mind", "Nevermind", "Forget it", "Leave it", "Not now")
+        for (no in one + one.flatMap { a -> one.map { "$a, ${it.lowercase()}." } }) {
+            assertTrue(no, TalkBackRules.isRefusal(no))
+            assertTrue(no, SaidWords(no, java.time.LocalDate.of(2026, 12, 22)).refuses)
+        }
+        for (more in listOf("Not now, on Friday", "Cancel the dentist", "No, at nine")) assertFalse(more, SaidWords(more, java.time.LocalDate.of(2026, 12, 22)).refuses)
     }
 }

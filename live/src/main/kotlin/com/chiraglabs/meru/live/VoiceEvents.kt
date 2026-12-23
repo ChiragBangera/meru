@@ -113,7 +113,7 @@ class VoiceEvents(
             BookState.OFF, BookState.ASK_AGAIN -> {
                 if (state == BookState.OFF && !google) return Outcome(
                     if (toTasks != null) JSONObject().put("elsewhere", "tasks")
-                    else JSONObject().put("error", "voice isn't allowed to see their Google Calendar. Answer from Meru's own tasks and habits. Only if they asked about their calendar, say it can be turned on in Settings."),
+                    else JSONObject().put("error", "voice isn't allowed to see their Google Calendar. If they asked when they are free, use plan with do free. Otherwise answer from Meru's own tasks and habits. Only if they asked about their calendar, say it can be turned on in Settings."),
                 )
                 taps = emptyMap()
                 val on = tap(held ?: { Outcome(JSONObject().put("ok", true).put("changed", false).put("say", "Voice can use their calendar now.").put("again", true)) })

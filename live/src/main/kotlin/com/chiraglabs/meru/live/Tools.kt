@@ -19,7 +19,7 @@ class Tools(
     /** A pretend Meru whose clock and looked-up lists are used. Tests and the walkthrough put lists in it. */
     lists: FakeMeru? = meru as? FakeMeru,
     /** Which sentence the user is on ([LiveSession.utterance]); below zero: not known. */
-    turn: () -> Int = { -1 },
+    private val turn: () -> Int = { -1 },
     /** Milliseconds, to tell an echo of the last sentence from a second helping. */
     clock: () -> Long = System::currentTimeMillis,
     /** This sentence and the ones before it that Live's own questions followed ([LiveSession.counts]): all an event may be based on. */
@@ -47,7 +47,19 @@ class Tools(
     private val said = counts
 
     fun run(name: String, args: JSONObject): JSONObject =
-        repeats.run(name, args, { route(name, args) }, { result -> after(name, result) })
+        repeats.run(name, args, { route(name, args) }, { result -> after(name, result) }).also { giveUp(name, it) }
+
+    /** The sentence, the action and the reason it was refused for, and how often. */
+    private var refused: Pair<List<Any>, Int>? = null
+
+    /** The same refusal over and over helps nobody, and each one is paid for. After the third it's time to say so. */
+    private fun giveUp(name: String, result: JSONObject) = synchronized(this) {
+        val why = result.optString("error").ifEmpty { return@synchronized }
+        val now = listOf<Any>(turn(), heard().lastOrNull().orEmpty(), name, why)
+        val times = (refused?.takeIf { it.first == now }?.second ?: 0) + 1
+        refused = now to times
+        if (times >= GIVE_UP) result.put("error", "$why. That is $times times now: don't call it again. Tell them what didn't work, and ask")
+    }
 
     private fun after(name: String, result: JSONObject) {
         // A lookup of a completed habit is evidence of an earlier change. Give the
@@ -228,6 +240,7 @@ class Tools(
     companion object {
         // Full utterances only. A named time, food, correction or negation needs normal parsing.
         internal const val ECHO_MS = 15_000L
+        private const val GIVE_UP = 3
         /** Said on purpose to add to what is there: never an echo of it. */
         internal val MORE = Regex("\\b(more|another|again|extra)\\b")
         internal val SPOKEN_PAUSE = Regex("""[\s,.!…—–]+""")

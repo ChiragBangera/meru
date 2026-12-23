@@ -32,7 +32,10 @@ internal class PlanActions(
     private fun asked(r: JSONObject): JSONObject {
         open = r.optBoolean("needs_answer")
         r.put("resolved_as", NAME)
-        if ((r.optJSONArray("days")?.length() ?: 0) > 1) r.put("next", if (onScreen()) "The rest is on their screen: say only the main points." else "They can't see it: say every day and time.")
+        // A whole week read out takes half a minute. On the screen they can see it.
+        val brief = (r.remove("brief") as? String).orEmpty().takeIf { it.isNotEmpty() && onScreen() }
+        if (brief != null) r.put("say", brief).put("next", "Say only this. The times are on their screen.")
+        else if ((r.optJSONArray("days")?.length() ?: 0) > 1) r.put("next", if (onScreen()) "The rest is on their screen: say only the main points." else "They can't see it: say every day and time.")
         return history.tracked(NAME, r)
     }
 

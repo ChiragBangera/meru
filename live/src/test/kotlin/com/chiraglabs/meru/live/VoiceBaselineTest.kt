@@ -48,11 +48,11 @@ class VoiceBaselineTest {
 
     private companion object {
         val REFERENCE = listOf(
-            "10e7b2443f59f13eadf20d78cf485e45743ea6457e7cdcd089e38de6efc236bb",
-            "47d5b3b9e954883baea3d97f3453147dd4e8726e7dd4f919b225bdde43f8e572",
-            "f2f7f82bb59c87b857de6e182907520f0b0d60e2bdc380916ae08674b220f3ea",
-            "ef5d64bd066f40ca22df3378c787955e075b8f3497f4e27fc3eb37752c734216",
-            "c2db27bfa6d17158e5b80e8ff54867aa0844ed1729baabc809b81888f83610fd",
+            "bd4017011ef1995556268021c87de2442da16204ffddb7a1024ffb31b5fd5b7c",
+            "1e8f8b5ed6d056e5ff358c459965def55393e7a784160ab56e7a2af34833aff7",
+            "5dfdedbafd5fb02a425f8661348b95745b955db44ad08ac1397dcd2c5a1e721f",
+            "f66113a3c52507324eaac65297dfcecfd0745ea69e895c5ce317b4facd83e5a4",
+            "ae3e4470dc0066842f379eca43ca03fea1022fd865ce8d5e9e7697caf9d6ca9d",
             "712a3b6771906ca94a22b38e43f098937c22f86fc54ee956abcb84490e248c76",
             "2c834df020e6099d89ef0719578f2d6328cb1bd13aa16d91cb4e409dc096723a",
         )
