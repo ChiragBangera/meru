@@ -40,6 +40,12 @@ internal fun FakeState.logDay(request: JSONObject): JSONObject = write("log ${re
         return@write JSONObject().put("needs_answer", true).put("say", "Which meal was it?")
     }
     val name = if (kind == "meal") label else kind
+    // "Always just log lunch", with no lunch in it: a rule for next time, not a meal.
+    if (always && logOnly && !Regex("""\b(had|have|having|ate|eating|done|finished|woke)\b""").containsMatchIn(said)) {
+        val h = state.habits.singleOrNull { it.title.equals(name, true) } ?: return@write nothing("There is no $name habit. Nothing was logged now.")
+        logOnlyHabits += h.id
+        return@write ok("I'll always just log ${h.title} when you report it.")
+    }
     // The same report again: one meal, unless they give another time.
     if (recent?.name == name && (given.isEmpty() || Duration.between(recent.at, at).abs().toMinutes() < 10)) {
         return@write if (logOnly && recent.habit != null) justLog(recent, always) else nothing("Already saved. ${recent.say}")

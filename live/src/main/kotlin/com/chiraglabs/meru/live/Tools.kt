@@ -138,7 +138,9 @@ class Tools(
             if (words in setOf("no", "nope", "no thanks", "cancel", "never mind") && !(awaitingListAnswer && name == "add_events")) {
                 return dispatch("log", JSONObject().put("kind", "reply").put("choice", "cancel"))
             }
-            if (name != "log" && Regex("""^no[,\s]+(?:just|only) (?:log|save|record)\b""").containsMatchIn(words)) {
+            // Without the "no" too: an undo for "just log it" would take the meal away as well.
+            if (name != "log" && Regex("""^no[,\s]+(?:just|only) (?:log|save|record)\b""").containsMatchIn(words) ||
+                name in setOf("undo", "check_habit") && JUST_LOG_IT.matches(words)) {
                 return route("log", JSONObject().put("kind", "reply").put("choice", "log").put("said", words)).put("resolved_as", "log")
             }
             // Rejecting a mistaken add_habit here would leave Meru's original question open.
@@ -268,6 +270,7 @@ class Tools(
 
         private val CONFIRM_LOG = Regex("""(?:yes|yeah|yep|okay|ok|sure|please do|do it|go ahead)(?:,?\s*always(?:\s+do\s+that)?|,?\s*from now on|,?\s*every time)?(?:,?\s*please)?""")
         private val LOG_ONLY_REPLY = Regex("""(?:no[,\s]+)?(?:always\s+)?(?:just\s+|only\s+)?(?:log|save|record)(?: it| that)?(?: only)?(?:,?\s*please)?""")
+        private val JUST_LOG_IT = Regex("""(?:just|only) (?:log|save|record) (?:it|that)(?:,?\s*please)?""")
         private val EXISTING_CHECK = Regex("""(?:no[,\s]+)?(?:just )?(?:mark|check|tick) (?:off )?(?:the )?(?:existing|current) (?:one|habit)(?: (?:as )?(?:done|off|complete))?""")
         private val SMALL = listOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
             "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")

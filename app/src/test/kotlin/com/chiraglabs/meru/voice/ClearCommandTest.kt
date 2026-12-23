@@ -192,6 +192,79 @@ class ClearCommandTest {
         assertEquals(2, entries().size)
     }
 
+    /** "No, just log it" must take the tick back however late it comes and whatever happened in between. */
+    @Test fun justLogItTakesTheTickBackAndKeepsTheMeal() {
+        val lunch = add("Lunch"); add("Walk")
+        val ways: List<Pair<String, () -> JSONObject>> = listOf(
+            "No, just log it" to { call("log", "kind" to "reply", "choice" to "log", "label" to "lunch") },
+            "No, just log lunch" to { call("log", "kind" to "meal", "label" to "lunch") },
+            "Just log it" to { call("log", "kind" to "meal", "label" to "lunch") },
+            "No, just log lunch, don't tick it" to { call("check_habit", "habit" to lunch, "done" to false) },
+        )
+        for ((words, act) in ways) for (between in listOf("nothing", "time", "another action")) {
+            clock = at(today, 14, 0)
+            says("I had lunch at 1")
+            saved("log", call("log", "kind" to "meal", "label" to "lunch", "at" to "13:00"))
+            assertEquals(1, ticks().size)
+            if (between == "time") clock += 10 * 60_000L
+            if (between == "another action") { says("Remind me to buy milk"); saved("add_task", call("add_task", "title" to "Buy milk $words")) }
+            says(words)
+            saved("log", act())
+            assertTrue("$words after $between: the tick stayed", ticks().isEmpty())
+            assertEquals("$words after $between", at(today, 13, 0), entries().single().at)
+            // One undo brings the tick back, the next takes the meal.
+            says("Undo that"); saved("undo", call("undo")); assertEquals(1, ticks().size)
+            if (between == "another action") { says("Undo that too"); saved("undo", call("undo")) }
+            says("Undo that as well"); saved("undo", call("undo"))
+            assertTrue(ticks().isEmpty() && entries().isEmpty())
+        }
+    }
+
+    /** The wrong tool for the same words: an undo would take the meal away as well. */
+    @Test fun justLogItIsNeverAnUndo() {
+        add("Lunch")
+        says("I had lunch"); saved("log", call("log", "kind" to "meal", "label" to "lunch"))
+        says("Just log it"); saved("log", call("undo"))
+        assertTrue(ticks().isEmpty())
+        assertEquals(1, entries().size)
+    }
+
+    @Test fun aTickThatWasNotFromTheMealIsSaidToStay() {
+        val id = add("Lunch")
+        runBlocking { db.dayLogDao().insert(DayLogEntity(kind = DayLogKind.MEAL.ordinal, label = "lunch", at = at(today, 10, 0), createdAt = at(today, 10, 0))) }
+        runBlocking { repo.completeCheckIn(db.habitDao().getById(id.drop(1).toLong())!!, at(today, 0, 0)) }
+        says("Just log lunch")
+        val r = call("log", "kind" to "meal", "label" to "lunch")
+        assertTrue(r.toString(), r.getString("say").contains("still checked off") && r.getJSONArray("problems").length() == 1)
+        assertEquals(1, ticks().size); assertEquals(1, entries().size)
+    }
+
+    @Test fun aRuleSaidOnItsOwnLogsNoMeal() {
+        val id = add("Lunch"); add("Snack")
+        fun rule(title: String) = runBlocking { db.habitDao().observeAll().first() }.single { it.title == title }.liveAction
+        for ((i, words) in listOf("Always just log lunch", "From now on, only log lunch", "Always just log lunch when I have it").withIndex()) {
+            says(words)
+            val r = if (i == 1) call("check_habit", "habit" to id) else call("log", "kind" to "meal", "label" to "lunch", "choice" to "log")
+            assertTrue(r.toString(), r.getString("say").contains("always just log Lunch"))
+            assertEquals(words, "log", rule("Lunch"))
+            assertTrue("$words logged a lunch nobody had", entries().isEmpty() && ticks().isEmpty())
+            says("Undo that"); saved("undo", call("undo")); assertEquals(null, rule("Lunch"))
+        }
+        says("Always just log my snacks"); saved("log", call("log", "kind" to "snack"))
+        assertEquals("log", rule("Snack"))
+        says("Always check off lunch"); saved("log", call("log", "kind" to "meal", "label" to "lunch"))
+        assertEquals("check", rule("Lunch"))
+        assertTrue(entries().isEmpty() && ticks().isEmpty())
+        // No such habit: there is nothing to keep, and still nothing to log.
+        says("Always just log dinner")
+        val none = call("log", "kind" to "meal", "label" to "dinner")
+        assertFalse(none.toString(), Brain.changed("log", none))
+        assertTrue(entries().isEmpty())
+        // With a report in the same words it is both.
+        says("I had lunch, always just log it"); saved("log", call("log", "kind" to "meal", "label" to "lunch"))
+        assertEquals("log", rule("Lunch")); assertEquals(1, entries().size); assertTrue(ticks().isEmpty())
+    }
+
     // Silence makes a wrong save worse than a question, so these must come out right on their own.
 
     @Test fun aBareClockTimeIsReadTheWayTheMealMakesSense() {
