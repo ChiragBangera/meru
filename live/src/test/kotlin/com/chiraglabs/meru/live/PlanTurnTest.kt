@@ -207,4 +207,13 @@ class PlanTurnTest {
         c.result("plan", JSONObject().put("ok", true).put("changed", false).put("resolved_as", "plan").put("say", "That is already set."))
         assertEquals("Already set", c.doneLine)
     }
+
+    @Test fun `what Live takes as a no, Meru does too`() {
+        val one = listOf("No", "Nope", "Nah", "No thanks", "No thank you", "Cancel", "Cancel that", "Never mind", "Nevermind", "Forget it", "Leave it", "Not now")
+        for (no in one + one.flatMap { a -> one.map { "$a, ${it.lowercase()}." } }) {
+            assertTrue(no, TalkBackRules.isRefusal(no))
+            assertTrue(no, SaidWords(no, java.time.LocalDate.of(2026, 12, 22)).refuses)
+        }
+        for (more in listOf("Not now, on Friday", "Cancel the dentist", "No, at nine")) assertFalse(more, SaidWords(more, java.time.LocalDate.of(2026, 12, 22)).refuses)
+    }
 }

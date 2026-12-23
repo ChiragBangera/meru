@@ -79,7 +79,7 @@ internal class PlanAnswers(private val is24: () -> Boolean) {
             fix -> "Okay?"
             else -> "Shall I set that?"
         }
-        val stuck = w.stuck.map { (d, t) -> "${t.title} at ${clock(t.at!!)} is in the way of something and fits nowhere else ${onDay(d, today)}." }
+        val stuck = stuck(w, today)
         return fitting { most ->
             val o = JSONObject().put("changed", false)
             if (asks != null) o.put("needs_answer", true) else o.put("ok", true)
@@ -87,7 +87,7 @@ internal class PlanAnswers(private val is24: () -> Boolean) {
             val nothing = if (placed.isEmpty()) if (unfit.isNotEmpty() || stuck.isNotEmpty()) "Nothing more fits." else if (unsized.isEmpty()) "Nothing is waiting for a time." else null else null
             val out = if (again && placed.isNotEmpty()) "" else unfit.take(most).joinToString(" ") { noRoom(it, seen.sure) }
             o.put("say", listOfNotNull(first, (problems + stuck.take(most)).joinToString(" ").ifEmpty { null }, unsure(seen).takeIf { !seen.sure }, times, nothing, out.ifEmpty { null }, asks).joinToString(" "))
-            if (!fix && placed.isNotEmpty() && w.days.size > 1) o.put("brief", listOfNotNull(first, problems.joinToString(" ").ifEmpty { null }, unsure(seen).takeIf { !seen.sure }, was?.let { changed(it, w, today) } ?: start(w, today), asks).joinToString(" "))
+            if (!fix && placed.isNotEmpty() && w.days.size > 1) o.put("brief", listOfNotNull(first, (problems + (stuck - was?.let { stuck(it, today) }.orEmpty().toSet()).take(3)).joinToString(" ").ifEmpty { null }, unsure(seen).takeIf { !seen.sure }, was?.let { changed(it, w, today, seen.sure) } ?: start(w, today), asks).joinToString(" "))
             if (!seen.sure) o.put("careful", CAREFUL)
             o.put("days", JSONArray(w.days.map { day(seen.facts.first { f -> f.day.date == it.day.date }, it, seen.sure, today, most) }))
             if (unsized.isNotEmpty()) o.put("ask_minutes", list(unsized.map { "${it.title} (${id(it.key)})" }, most))
@@ -112,12 +112,18 @@ internal class PlanAnswers(private val is24: () -> Boolean) {
             (if (more > 0) " $more more on the other days." else "") + if (w.unfit.isEmpty()) "" else " No room for ${short(w.unfit.map { it.thing.title }, 3)}."
     }
 
+    private fun stuck(w: WeekDraft, today: LocalDate) = w.stuck.map { (d, t) -> "${t.title} at ${clock(t.at!!)} is in the way of something and fits nowhere else ${onDay(d, today)}." }
+
     /** Only what is different from what they heard before. */
-    private fun changed(was: WeekDraft, w: WeekDraft, today: LocalDate): String {
+    private fun changed(was: WeekDraft, w: WeekDraft, today: LocalDate, sure: Boolean): String {
         val new = w.placed.filter { (d, p) -> was.placed.none { (e, q) -> e == d && q.key == p.key && q.from == p.from && q.minutes == p.minutes } }
-        val gone = was.placed.filter { (d, p) -> new.none { it.second.key == p.key } && w.placed.none { (e, q) -> e == d && q.key == p.key } }
+        val lost = was.placed.filter { (d, p) -> w.placed.none { (e, q) -> e == d && q.key == p.key } }
+        // It went to another day, which is said already. A day it had anyway doesn't make up for one it lost.
+        val gone = lost.filter { (_, p) -> new.count { (d, q) -> q.key == p.key && was.placed.none { (e, r) -> e == d && r.key == q.key } }.let { it == 0 || it < lost.count { l -> l.second.key == p.key } } }
+        val full = w.unfit.filter { u -> was.unfit.none { it.thing.key == u.thing.key } }
         val lines = new.map { (d, p) -> "${w.thing(p.key)?.title} at ${clock(p.from)} ${onDay(d, today)}." } +
-            gone.groupBy { it.second.key }.map { (key, all) -> "${was.thing(key)?.title} is out" + (if (w.placed.any { it.second.key == key }) " ${all.joinToString(" and ") { onDay(it.first, today) }}" else "") + "." }
+            gone.groupBy { it.second.key }.map { (key, all) -> "${was.thing(key)?.title} is out" + (if (w.placed.any { it.second.key == key }) " ${all.joinToString(" and ") { onDay(it.first, today) }}" else "") + "." } +
+            full.map { noRoom(it, sure) }
         return (if (lines.size > 5) lines.take(5) + "And ${lines.size - 5} more changes." else lines).joinToString(" ") + if (lines.isEmpty()) "Nothing else is different." else " The rest is as before."
     }
 

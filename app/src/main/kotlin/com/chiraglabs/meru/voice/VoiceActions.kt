@@ -9,6 +9,7 @@ import com.chiraglabs.meru.live.HabitCreation
 import com.chiraglabs.meru.live.Outcome
 import com.chiraglabs.meru.live.TaskBook
 import com.chiraglabs.meru.live.VoiceEvents
+import com.chiraglabs.meru.live.SaidWords
 import com.chiraglabs.meru.data.Lead
 import com.chiraglabs.meru.data.AppDatabase
 import com.chiraglabs.meru.data.BEFORE_MOMENT_MINUTES
@@ -129,7 +130,7 @@ class VoiceActions(
                 VoiceContract.PAUSE_HABIT -> pauseHabit(args)
                 VoiceContract.RESUME_HABIT -> resumeHabit(args.optString("habit"))
                 VoiceContract.DELETE_HABIT -> deleteHabit(args, heard)
-                VoiceContract.ADD_TASK -> twin(args.optString("title"), spoken) ?: addTask(args, spoken)
+                VoiceContract.ADD_TASK -> twin(args, heard) ?: addTask(args, spoken).also { made(it, args, spoken) }
                 VoiceContract.UPDATE_TASK -> updateTask(args, spoken)
                 VoiceContract.COMPLETE_TASK -> completeTask(args.optString("task"), args.optString("said"))
                 VoiceContract.TICK_CHECKLIST_ITEM -> tickItem(args.optString("task"), args.optString("item"), args.optBoolean("done", true), args.optString("said"))
@@ -798,10 +799,34 @@ class VoiceActions(
 
     // ---------------------------------------------------------------- tasks
 
+    /** A task added by voice: its id, the sentence, and when that was for. */
+    private class Made(val id: Long, val said: String, val due: String)
+    private val made = ArrayDeque<Made>()
+    /** The name [twin] last refused, and the sentence. */
+    private var refusedTwin: Pair<String, String>? = null
+
+    private fun dueOf(a: JSONObject) = a.optString("due_date").trim() + " " + a.optString("due_time").trim()
+    private fun made(r: JSONObject, a: JSONObject, spoken: String) {
+        r.optString("id").removePrefix("t").toLongOrNull()?.let { made += Made(it, spoken, dueOf(a)) }
+        while (made.size > 20) made.removeFirst()
+    }
+
     /** "Put packing at nine" is about the task they have. A second one with its name only when they ask for it. */
-    private suspend fun twin(title: String, spoken: String): JSONObject? {
+    private suspend fun twin(a: JSONObject, heard: List<String>): JSONObject? {
+        val spoken = heard.lastOrNull().orEmpty().trim(); val title = a.optString("title").trim()
+        val before = refusedTwin; refusedTwin = null
         if (spoken.isBlank() || ANOTHER_TASK.containsMatchIn(spoken.lowercase())) return null
-        val t = db.taskDao().observeAll().first().firstOrNull { !it.done && it.title.trim().equals(title.trim(), true) } ?: return null
+        val all = db.taskDao().observeAll().first().filter { !it.done && it.title.trim().equals(title, true) }
+        // "At eight and at ten": the first of the two isn't one they had.
+        val had = all.filter { t -> made.none { it.id == t.id && it.said == spoken && a.optString("due_time").isNotBlank() && it.due != dueOf(a) } }
+        val t = had.firstOrNull() ?: return null
+        val last = heard.dropLast(1).lastOrNull().orEmpty().trim()
+        // "Do you want another one?" "Yes."
+        if (before == title.lowercase() to last && SaidWords(spoken, today).agrees) return null
+        // "Add a task to call mum." "For when?" "Tomorrow at nine." Unless that sentence has added it already.
+        val named = Regex("""\w{3,}""").findAll(title.lowercase()).any { Regex("\\b${Regex.escape(it.value)}").containsMatchIn(spoken.lowercase()) }
+        if (!named && ANOTHER_TASK.containsMatchIn(last.lowercase()) && all.none { x -> made.any { it.id == x.id && it.said in heard } }) return null
+        refusedTwin = title.lowercase() to spoken
         return err("they have \"${t.title}\" (t${t.id}) already, ${whenOf(t)}. Nothing was added. Use plan to give it a time, or update_task to change it")
     }
 
@@ -952,10 +977,10 @@ class VoiceActions(
         else "${t.title} is due ${whenOf(t)}, and doing it before then doesn't change that. Use plan with do change",
     )
 
-    /** A time on a day before the one it is due: that's when they do it. */
+    /** A time on a day before the one it is due: that's when they do it. One that is due at a time moves instead. */
     private fun beforeDue(a: JSONObject, t: TaskEntity): Boolean {
         val day = runCatching { LocalDate.parse(a.optString("due_date").trim()) }.getOrNull() ?: return false
-        return t.dueAt != null && a.optString("due_time").isNotBlank() && day < localDate(t.dueAt)
+        return t.dueAt != null && t.allDay && a.optString("due_time").isNotBlank() && day < localDate(t.dueAt)
     }
 
     private suspend fun deleteTask(ref: String): JSONObject {
@@ -1365,7 +1390,7 @@ class VoiceActions(
         )
         private val ONE_DAY = Regex("""\b(today|tonight|tomorrow|this (morning|afternoon|evening)|just (this )?once|(on |this |next )(mon|tues|wednes|thurs|fri|satur|sun)day)\b""")
         /** They want a new task, whatever they have. */
-        private val ANOTHER_TASK = Regex("""\b(add|new|another|create|make|second|again|too)\b""")
+        private val ANOTHER_TASK = Regex("""\b(add|new|another|create|make|second|again|too|remind me)\b""")
         private val FOR_GOOD = Regex("""\b(always|from now on|every|usual|usually|normally|for good|permanently|daily|weekly|each|schedule|weekdays|weekends|(starting|from) (from |on )?(today|tonight|tomorrow|this|next|now|\w+day)|(mon|tues|wednes|thurs|fri|satur|sun)days)\b""")
         private val DUE = listOf("due_date", "due_time", "remind_before")
         private val DEADLINE = Regex("""\b(due|deadline|overdue|by|until|hand(ed)? in|submit(ted)?)\b""")
