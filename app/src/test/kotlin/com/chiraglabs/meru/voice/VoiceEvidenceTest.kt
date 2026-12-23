@@ -130,4 +130,44 @@ class VoiceEvidenceTest {
             assertEquals(words.toString(), emptyList<String>(), attempt(words, proposal, direct = true))
         }
     }
+
+    @Test fun aHabitAboutNotDoingSomethingCanBeAskedFor() {
+        val requests = mapOf(
+            "Add a habit to stop smoking" to "Stop smoking",
+            "Add a no sugar habit" to "No sugar",
+            "Create a stop smoking habit please" to "Stop smoking",
+            "Create a habit of not eating late" to "Not eating late",
+            "Make no sugar a habit" to "No sugar",
+            "I want to stop smoking, add a habit for that" to "Stop smoking",
+        )
+        assertEquals(requests.map { (words, title) -> words to listOf(title) }, requests.map { (words, title) -> words to attempt(listOf(words), words, title = title) })
+        for (words in listOf("No, don't add a habit to stop smoking", "Don't add a no sugar habit", "Add a no sugar habit. No, stop",
+                "Add no habit", "Make no new habit", "Stop adding a habit", "I want to stop adding a habit", "Add a habit to stop, never mind", "Never mind the no sugar habit")) {
+            assertEquals(words, emptyList<String>(), attempt(listOf(words), words, title = "No sugar"))
+        }
+    }
+
+    @Test fun theAnswerToAQuestionAboutTheHabitTheyAskedForCreatesIt() {
+        val asked = "Create a running habit"
+        for (answer in listOf("Thirty minutes", "Thirty minutes a day, no reminder")) {
+            assertEquals(answer, listOf("Running"), attempt(listOf(asked, answer), asked, target = 30, title = "Running"))
+            assertEquals(answer, listOf("Running"), attempt(listOf(asked, answer), asked, target = 30, title = "Running", direct = true))
+        }
+        // More than one question, and a habit named only when Meru asked for its name.
+        assertEquals(listOf("Running"), attempt(listOf(asked, "Every day", "Thirty minutes"), asked, target = 30, title = "Running"))
+        assertEquals(listOf("Running"), attempt(listOf("Add a new habit", "Running", "Yes"), "Running", title = "Running"))
+    }
+
+    @Test fun anAnswerNeverCreatesWhatTheyDidNotAskFor() {
+        val asked = "Create a running habit"
+        for (words in listOf(
+            listOf(asked, "No"), listOf(asked, "Never mind"), listOf(asked, "No, stop", "Thirty minutes"), listOf(asked, "Undo that", "Okay"),
+            listOf(asked, "What time is it?"), listOf(asked, ""), listOf("I ran for thirty minutes", "Yes"), listOf("Make a task to go running", "Yes"),
+            listOf("How is my running habit going?", "Thirty minutes"),
+            listOf(asked, "I went out with my friends for a run and then we had some lunch together"),
+        )) for (direct in listOf(false, true)) assertEquals("$words", emptyList<String>(), attempt(words, "Running", title = "Running", direct = direct))
+        // They asked for running, not for whatever else came up.
+        assertEquals(emptyList<String>(), attempt(listOf(asked, "Lunch"), "Lunch", title = "Lunch"))
+        assertEquals(emptyList<String>(), attempt(listOf("Add a new habit", "Yes"), "Add a habit", title = "Cycling"))
+    }
 }

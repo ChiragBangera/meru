@@ -77,7 +77,7 @@ internal class ActionEvidence(private val heard: () -> List<String>) {
      */
     fun userAskedForHabit(a: JSONObject): JSONObject? {
         val words = heard()
-        if (!HabitCreation.requested(words.lastOrNull().orEmpty())) {
+        if (!HabitCreation.asked(words, a.optString("title"))) {
             return JSONObject().put("error", "the user hasn't asked for a new habit. Ask them first, and for its daily target if it's counted or timed.")
         }
         val kind = a.optString("kind").lowercase()

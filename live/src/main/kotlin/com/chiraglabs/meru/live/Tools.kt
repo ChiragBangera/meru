@@ -150,7 +150,7 @@ class Tools(
         // "Create a habit called Journaling" means a separate habit even if Journal is a step of another.
         if (name == "add_habit" && !args.optBoolean("not_a_step", false) &&
             Regex("""\b(new habit|habit called|habit named|create a habit|add a habit|make a habit)\b""")
-                .containsMatchIn(heard().lastOrNull().orEmpty().lowercase())) {
+                .containsMatchIn(heard().lastOrNull(HabitCreation::requested).orEmpty().lowercase())) {
             args.put("not_a_step", true)
         }
         // The model may forget to pass back the reminder choice the user just gave, or may retype

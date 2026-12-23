@@ -531,7 +531,7 @@ class VoiceActions(
             else -> return err("kind must be check, count, minutes or total (a running count with no goal)")
         }
         // Their own words, not the model's account of them: a yes, and the numbers they said.
-        if (!HabitCreation.requested(heard.lastOrNull().orEmpty())) return err("the user hasn't asked for a new habit. Ask them first, and for its daily target if it's counted or timed.")
+        if (!HabitCreation.asked(heard, title)) return err("the user hasn't asked for a new habit. Ask them first, and for its daily target if it's counted or timed.")
         val said = heard.flatMap { numbers(it) }
         val spokenTarget = a.optDouble("target", 0.0)
         if (!total && kind != TrackingMode.DONE && spokenTarget > 0 && spokenTarget !in said) return err("the user didn't say a daily target of ${num(spokenTarget)}. Ask them how many a day.")
