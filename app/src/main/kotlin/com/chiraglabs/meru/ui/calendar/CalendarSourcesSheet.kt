@@ -209,6 +209,15 @@ private fun NoAccountSheet(onSettings: () -> Unit, onNotNow: () -> Unit, onDismi
     }
 }
 
+/** An account with one calendar needs no switch for all of them. */
+internal fun hasAllSwitch(account: List<CalendarSource>) = account.size > 1
+
+internal fun allShown(account: List<CalendarSource>, picked: Map<String, Choice>) = account.all { it.key in picked }
+
+/** Everything in an account on or off at once. What was set for one of them stays, and so do the other accounts. */
+internal fun showAll(account: List<CalendarSource>, picked: Map<String, Choice>, on: Boolean): Map<String, Choice> =
+    if (on) picked + account.filter { it.key !in picked }.associate { it.key to Choice(it.key, it.name, false) } else picked - account.map { it.key }.toSet()
+
 /** A calendar's row in the chooser, with what it opens to under it. */
 @Composable
 private fun SourceRow(source: CalendarSource, choice: Choice?, opened: Boolean, reminders: Int, refused: Boolean, google: GoogleCalendar, onOpen: () -> Unit, onChange: (Choice?) -> Unit, onSync: () -> Unit, onStop: () -> Unit) {
@@ -299,10 +308,15 @@ private fun ColumnScope.ChooseSheetBody(
         SheetTitle("Calendars to show", Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 2.dp))
         SheetWords("Tap a name for more choices.", Modifier.padding(horizontal = 20.dp))
         sources.groupBy { it.account }.forEach { (account, list) ->
-            Text(
-                account, style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp),
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp).semantics { heading() },
-            )
+            val style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp)
+            if (!hasAllSwitch(list)) Text(account, style = style, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp).semantics { heading() })
+            else Row(Modifier.padding(start = 20.dp, end = 18.dp, top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(account, style = style, modifier = Modifier.weight(1f).semantics { heading() })
+                Spacer(Modifier.width(12.dp))
+                Text("All", style = style, color = scheme.onSurfaceVariant)
+                Spacer(Modifier.width(8.dp))
+                MeruSwitch(allShown(list, picked), { onChange(showAll(list, picked, it)) }, Modifier.semantics { contentDescription = "Show all calendars in $account" })
+            }
             AppPanel(Modifier.padding(horizontal = 4.dp)) {
                 list.forEachIndexed { i, source ->
                     val key = source.key
