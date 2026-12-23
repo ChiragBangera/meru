@@ -15,7 +15,7 @@ maps every point made that day to the requirement that covers it.
 | [PRD-1](PRD-1-voice-brain.md) | Voice brain: structure and safety | Product | Checking, ready | none | Waits for the release after the whole roadmap | One small update (nothing visible changes) |
 | [PRD-2](PRD-2-one-calendar.md) | One calendar | Product | All three phases merged | PRD-1, for its voice part only | A check with a real Google account and the real Gemini | Three updates (phases A, B, C) |
 | [PRD-3](PRD-3-calendar-feeds.md) | Calendar feeds | Product | Built and checked with made-up calendars | PRD-2 | Look at it on your phone (P7 to P10) | Two updates (phases A, B) |
-| [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | [Asked of Meru Live](PRD-4B-ask-meru-to-plan-design.md), built and checked with made-up data | PRD-1, PRD-2 | Try it with the real Gemini on your phone (P11, P12) | One update |
+| [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | [Asked of Meru Live](PRD-4B-ask-meru-to-plan-design.md), built and checked with made-up data | PRD-1, PRD-2 | One event by voice (P12). Planning itself passed on your phone | One update |
 | PRD-5 | Notes and other Google apps | Decision | Dropped by you, 23 Dec 2026 | none | None | Nothing |
 
 ## Order
@@ -123,7 +123,6 @@ data only, and nothing on a personal calendar is touched.
 | # | What to check | From | Why it's still open |
 |---|---|---|---|
 | P1 | The real Gemini finds, adds and changes an event, and the change reaches Google and comes back | PRD-2 | So far only a pretend Gemini and made-up calendars. It needs your account and key, and a throwaway event you agree to |
-| P2 | The separate Meru Live app beside Meru: a lookup, a change, Undo | PRD-2 | Automatic tests only |
 | P3 | What the voice widget says after an event | PRD-2 | Automatic tests only |
 | P4 | "The Thursday one" picks the event and isn't heard as one o'clock | PRD-2 | Its test passes. Not tried by voice on a screen |
 | P5 | The spacing under the button in the voice calendar question | PRD-2 | Built, not looked at |
@@ -132,8 +131,7 @@ data only, and nothing on a personal calendar is touched.
 | P8 | Turning a calendar's sync on from Meru brings its events to the phone | PRD-3 | The change is kept on an emulator, which has no Google account to sync with |
 | P9 | Google's ready-made link opens in the phone's browser, not in the Google Calendar app, and the new calendar arrives by itself | PRD-3 | You added one with it on 22 Dec, but where it opened wasn't noted. The emulator has no Google account, so Google's own question was never reached there |
 | P10 | The real Gemini looks for a calendar to follow, for a few everyday things, before it offers dates | PRD-3 | So far only a pretend Gemini and a made-up search |
-| P11 | A reminder rings at a planned time, and Undo takes the plan back | PRD-4 | Tried only on an emulator with made-up things. Phones may hold reminders back longer than an emulator does |
-| P12 | The real Gemini plans by voice: today, the week, “when am I free”, one move, yes, Undo. Then one ordinary task, one habit and one event, because the text it is given was shortened | PRD-4 | So far only a pretend Gemini |
+| P12 | The real Gemini adds or finds one event by voice, because the text it is given was shortened | PRD-4 | Planning, a task and a habit passed on 23 Dec. The event needs the same throwaway event as P1 |
 
 ## Not in these plans
 
@@ -192,3 +190,4 @@ Read the calendar decision first because it determines what the widget, feeds, L
 - 22 Dec 2026 — PRD 4 phase B, the week and its goals, is designed and drawn. You made it simpler: a plan is your week, Monday to Sunday. It waits for your approval, with three choices. Five mistakes in phase A were found on the way and are the first thing to fix. Not built.
 - 23 Dec 2026 — You made planning something Meru Live does when you ask, not a page to fill in. The drawn week was dropped, and the planning page from phase A was taken out. Asking for a day or a week, free time, moves and your hours by voice is built and checked with made-up data. Not on Play.
 - 23 Dec 2026 — You dropped PRD 5, notes and other Google apps. Meru's own notes stay as they are. PRD 4 is the last one to build.
+- 23 Dec 2026 — Your phone was connected, with made-up tasks and habits and the real Gemini. Passed: planning today and a week by voice, “when am I free”, moves, yes, no and Undo, one task, one habit, a reminder at a planned time (P11), and the separate Meru Live app beside Meru (P2). The real Gemini also showed mistakes the stand-in had hidden. They are fixed and listed in [PRD 4](PRD-4-plan-day-week.md#status-log). P5 and P6 were not seen, so they stay open. So does everything that needs a real Google Calendar.
