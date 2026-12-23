@@ -861,7 +861,7 @@ class VoiceActions(
         a.optString("title").trim().takeIf { it.isNotEmpty() && it != t.title }?.let { u = u.copy(title = it); changed += "renamed to \"$it\"" }
         val clearDue = a.optBoolean("clear_due", false)
         // Moving what is planned isn't moving its deadline.
-        if (plan != null && t.plannedDay != null && t.plannedDay >= today.toEpochDay() && (a.has("due_date") || a.has("due_time")) && spoken.isNotBlank() && !DEADLINE.containsMatchIn(spoken.lowercase())) {
+        if (plan != null && (t.plannedDay != null && t.plannedDay >= today.toEpochDay() || beforeDue(a, t)) && (a.has("due_date") || a.has("due_time")) && spoken.isNotBlank() && !DEADLINE.containsMatchIn(spoken.lowercase())) {
             // What else they asked for still goes through, and the day it is due stays.
             a = JSONObject(asked.toString()).apply { DUE.forEach(::remove) }
             if (a.keys().asSequence().none { it != "task" && it != "said" }) return planned(t)
@@ -947,7 +947,16 @@ class VoiceActions(
             .apply { if (kept) put("problems", JSONArray(listOfNotNull("It wasn't moved. To move it to another day or time, use plan with do change", "No reminder was set".takeIf { asked.has("remind_before") }))) }
     }
 
-    private fun planned(t: TaskEntity) = err("${t.title} has a planned time, and moving that doesn't change its due date. Use plan with do change")
+    private fun planned(t: TaskEntity) = err(
+        if (t.plannedDay != null) "${t.title} has a planned time, and moving that doesn't change its due date. Use plan with do change"
+        else "${t.title} is due ${whenOf(t)}, and doing it before then doesn't change that. Use plan with do change",
+    )
+
+    /** A time on a day before the one it is due: that's when they do it. */
+    private fun beforeDue(a: JSONObject, t: TaskEntity): Boolean {
+        val day = runCatching { LocalDate.parse(a.optString("due_date").trim()) }.getOrNull() ?: return false
+        return t.dueAt != null && a.optString("due_time").isNotBlank() && day < localDate(t.dueAt)
+    }
 
     private suspend fun deleteTask(ref: String): JSONObject {
         val t = task(ref) ?: return miss!!

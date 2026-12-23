@@ -197,6 +197,17 @@ class VoicePlanTest {
         assertEquals(3, count())
     }
 
+    @Test fun `a time before a task's deadline is a plan, not a new deadline`() = runBlocking<Unit> {
+        val trip = task("Pack for the trip", 30, date.plusDays(1))
+        suspend fun update(words: String, day: String, time: String = "21:00") = voice.call("update_task", JSONObject().put("task", "t$trip").put("due_date", day).put("due_time", time), listOf(words))
+        val r = update("Put pack for the trip at nine tonight", "2026-12-22")
+        assertTrue(r.toString(), r.optString("error").contains("plan"))
+        assertEquals("the deadline stays", at(0, date.plusDays(1)) to true, row(trip).run { dueAt to allDay })
+        // They say it's the deadline, or it is only made exact or later: that is what update_task is for.
+        assertTrue(update("Packing is due tonight at nine", "2026-12-22").optBoolean("ok"))
+        assertTrue(update("Make packing Thursday at nine", "2026-12-24").optBoolean("ok"))
+    }
+
     @Test fun `an approval with set it or go ahead behind it is a yes`() = runBlocking<Unit> {
         evening()
         for (yes in listOf("Looks good, set it.", "Sounds good, go ahead", "Perfect, lock it in", "That's fine, do it please")) {
