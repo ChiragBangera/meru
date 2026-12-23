@@ -7,7 +7,7 @@ import org.junit.Test
 import java.security.MessageDigest
 import java.util.Locale
 
-/** Regression oracle for what Live is given (last changed when it learned to plan, and dates and ids were said once instead of at every argument). Only use a fixed, synthetic brief. */
+/** Regression oracle for what Live is given (last changed when a task got a length). Only use a fixed, synthetic brief. */
 class VoiceBaselineTest {
     private fun fingerprint(text: String) = MessageDigest.getInstance("SHA-256")
         .digest(text.toByteArray()).joinToString("") { "%02x".format(Locale.ROOT, it) }
@@ -52,9 +52,9 @@ class VoiceBaselineTest {
             "1e8f8b5ed6d056e5ff358c459965def55393e7a784160ab56e7a2af34833aff7",
             "5dfdedbafd5fb02a425f8661348b95745b955db44ad08ac1397dcd2c5a1e721f",
             "f66113a3c52507324eaac65297dfcecfd0745ea69e895c5ce317b4facd83e5a4",
-            "ae3e4470dc0066842f379eca43ca03fea1022fd865ce8d5e9e7697caf9d6ca9d",
-            "712a3b6771906ca94a22b38e43f098937c22f86fc54ee956abcb84490e248c76",
-            "2c834df020e6099d89ef0719578f2d6328cb1bd13aa16d91cb4e409dc096723a",
+            "eb1834f62cb02fef0c6a3b03c1189a2c215a55a9501a2db570f25d8ed256327a",
+            "45cd453724e6430ef91fc7ae5ce1f0b315b58f295404ea85f1496ac967284033",
+            "357e7adadff0e9d722862119cda362ca07692a3a2c183833053d68d8965850d1",
         )
     }
 }
