@@ -58,16 +58,18 @@ class FakeCalendarProvider : ContentProvider() {
         organizer: String = "cal$calendar@example.com", zone: String = "America/Los_Angeles",
         /** When a repeating event first happened. */
         since: Long = begin,
+        /** One changed day of this repeating event. */
+        original: Long? = null,
     ) {
         events[id] = mutableMapOf(
-            Events._ID to id, Events.CALENDAR_ID to calendar, Events.TITLE to title, Events.DTSTART to begin, Events.DTEND to end,
+            Events._ID to id, Events.CALENDAR_ID to calendar, Events.TITLE to title, Events.DTSTART to since, Events.DTEND to end,
             Events.ALL_DAY to if (allDay) 1 else 0, Events.EVENT_LOCATION to place, Events.RRULE to rule, Events.DELETED to 0,
             Events.ORGANIZER to organizer, Events.EVENT_TIMEZONE to zone, Events.DESCRIPTION to "Bring the plan",
         )
         instances += mapOf(
             Instances.EVENT_ID to id, Instances.CALENDAR_ID to calendar, Instances.TITLE to title, Instances.BEGIN to begin, Instances.END to end,
             Instances.ALL_DAY to if (allDay) 1 else 0, Instances.EVENT_LOCATION to place, Instances.RRULE to rule, Instances.STATUS to status,
-            Instances.SELF_ATTENDEE_STATUS to attending, Instances.AVAILABILITY to availability, Instances.DTSTART to since,
+            Instances.SELF_ATTENDEE_STATUS to attending, Instances.AVAILABILITY to availability, Instances.DTSTART to since, Instances.ORIGINAL_ID to original,
         )
     }
 

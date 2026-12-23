@@ -201,7 +201,26 @@ class GoogleCalendarTest {
         assertEquals(listOf(false), read("2026-12-22").events.map { it.free })
     }
 
-    /** A reminder on the one that isn't shown still rings, and it can still be told from a deleted one. */
+    /** A changed day is an event of its own to Android, and begins that very day. What counts is the series it's from. */
+    @Test fun aChangedDayOfTheOlderOneIsNotTakenForNewer() {
+        phone.calendar(1, "Work"); choose("Work")
+        val nine = millis("2026-12-22T09:00", zone); val ten = millis("2026-12-22T10:00", zone); val day = 86_400_000L
+        phone.event(10, 1, "Stand-up", nine, ten, rule = "FREQ=DAILY", since = millis("2026-09-01T09:00", zone))
+        phone.event(11, 1, "Stand-up", nine - day, ten - day, rule = "FREQ=DAILY", since = millis("2024-09-01T09:00", zone))
+        phone.event(12, 1, "Stand-up", nine, ten, original = 11)
+        assertEquals(listOf(10L), read("2026-12-22").events.map { it.id })
+    }
+
+    /** Moving one of two: the other stays behind, so it counts for what the new time overlaps. */
+    @Test fun withoutTheOneThatMovesItsTwinIsThere() {
+        phone.calendar(1, "Work"); choose("Work")
+        val nine = millis("2026-12-22T09:00", zone); val ten = millis("2026-12-22T10:00", zone)
+        phone.event(10, 1, "Gym", nine, ten); phone.event(11, 1, "Gym", nine, ten)
+        val shown = read("2026-12-22").events.single()
+        assertEquals(listOf(10L), google.read(nine, ten, without = shown).events.map { it.id })
+    }
+
+    /** The one left out can still be told from a deleted one. */
     @Test fun theOneLeftOutIsStillFoundByItsNumber() {
         phone.calendar(1, "Work"); choose("Work")
         val nine = millis("2026-12-22T09:00", zone); val ten = millis("2026-12-22T10:00", zone)

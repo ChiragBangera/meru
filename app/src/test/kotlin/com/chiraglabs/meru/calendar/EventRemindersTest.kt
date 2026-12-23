@@ -18,6 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import com.chiraglabs.meru.data.Lead
 import java.time.ZoneId
 
 /** A reminder Meru keeps for an event it can only see: which event, never what it's called, and it goes where the event goes. */
@@ -48,6 +49,27 @@ class EventRemindersTest {
     private fun remove(id: Long) { phone.events.remove(id); phone.instances.removeAll { it[Instances.EVENT_ID] == id } }
     private fun found() = google.find(r)
     private fun next(now: String, reminder: EventReminder = r) = next(reminder, google.find(reminder), at(now))
+
+    /** Only one of two identical events is shown, so it answers for a reminder that is on the other. */
+    @Test fun aReminderOnTheOneLeftOutIsSeenAndTakenAwayOnTheOneShown() {
+        val kept = EventReminders(file)
+        fun shown() = google.read(eight, eight + 1).events.single()
+        kept.set(shown(), 10)
+        game(id = 11)
+        assertEquals(11L, shown().id)
+        assertEquals(10, kept.of(shown())?.lead)
+        kept.set(shown(), 30)
+        assertEquals("one, not two", listOf(30), kept.state.value.map { it.lead })
+        assertEquals("it goes on with the one shown", 11L, kept.state.value.single().event)
+        kept.set(shown(), Lead.NONE)
+        assertTrue(kept.state.value.isEmpty())
+    }
+
+    /** After the phone's calendar was cleared every event has a new number. */
+    @Test fun twoIdenticalEventsWithNewNumbersAreNotTakenForDeleted() {
+        remove(10); game(id = 20); game(id = 21)
+        assertEquals(21L, (found() as Found.At).event)
+    }
 
     // What to do at a moment
 

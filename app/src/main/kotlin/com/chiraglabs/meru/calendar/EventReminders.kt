@@ -73,7 +73,7 @@ class EventReminders(private val file: File) {
     fun set(event: CalEvent, lead: Int) = change { all ->
         val had = all.firstOrNull { it.isFor(event) }
         val rest = all.filterNot { it.isFor(event) }
-        if (lead < 0) rest else rest + (had?.copy(seen = event.begin, lead = lead) ?: EventReminder(event.source.key, event.id, event.begin, event.begin, lead))
+        if (lead < 0) rest else rest + (had?.copy(event = event.id, seen = event.begin, lead = lead) ?: EventReminder(event.source.key, event.id, event.begin, event.begin, lead))
     }
 
     fun put(r: EventReminder) = change { all -> all.filterNot { it.calendar == r.calendar && it.event == r.event && it.seen == r.seen } + r }
@@ -89,8 +89,12 @@ class EventReminders(private val file: File) {
     /** How many each calendar has, by its key. */
     fun counts(): Map<String, Int> = now.value.groupingBy { it.calendar }.eachCount()
 
-    /** Each day of a repeating event has its own; any other event is the same one at whatever time. */
-    private fun EventReminder.isFor(e: CalEvent) = calendar == e.source.key && event == e.id && (e.rule.isNullOrBlank() || seen == e.begin)
+    /**
+     * Each day of a repeating event has its own; any other event is the same one at whatever time.
+     * An event also answers for the identical ones it's shown instead of.
+     */
+    private fun EventReminder.isFor(e: CalEvent) =
+        calendar == e.source.key && (event == e.id && (e.rule.isNullOrBlank() || seen == e.begin) || event in e.twins && seen == e.begin)
 
     @Synchronized private fun change(how: (List<EventReminder>) -> List<EventReminder>) {
         val next = how(now.value)

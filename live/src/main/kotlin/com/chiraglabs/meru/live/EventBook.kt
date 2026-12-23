@@ -16,6 +16,8 @@ data class BookPlace(val key: String, val name: String, val account: String, val
 data class BookEvent(
     val id: Long, val title: String, val begin: Long, val end: Long, val allDay: Boolean, val place: String,
     val calendar: BookPlace, val repeats: String? = null, val busyOnly: Boolean = false, val free: Boolean = false,
+    /** Identical events that this one stands for. */
+    val twins: List<Long> = emptyList(),
 ) {
     fun firstDay(zone: ZoneId): LocalDate = Instant.ofEpochMilli(begin).atZone(if (allDay) ZoneOffset.UTC else zone).toLocalDate()
 }
