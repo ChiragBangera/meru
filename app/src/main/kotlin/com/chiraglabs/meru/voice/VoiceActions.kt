@@ -131,8 +131,8 @@ class VoiceActions(
                 VoiceContract.PAUSE_HABIT -> pauseHabit(args)
                 VoiceContract.RESUME_HABIT -> resumeHabit(args.optString("habit"))
                 VoiceContract.DELETE_HABIT -> deleteHabit(args, heard)
-                VoiceContract.ADD_TASK -> twin(args, heard) ?: addTask(args, spoken).also { made(it, args, spoken) }
-                VoiceContract.UPDATE_TASK -> updateTask(args, spoken)
+                VoiceContract.ADD_TASK -> twin(args, heard) ?: addTask(args, spoken, heard).also { made(it, args, spoken) }
+                VoiceContract.UPDATE_TASK -> updateTask(args, spoken, heard)
                 VoiceContract.COMPLETE_TASK -> completeTask(args.optString("task"), args.optString("said"))
                 VoiceContract.TICK_CHECKLIST_ITEM -> tickItem(args.optString("task"), args.optString("item"), args.optBoolean("done", true), args.optString("said"))
                 VoiceContract.DELETE_TASK -> deleteTask(args.optString("task"))
@@ -294,6 +294,7 @@ class VoiceActions(
         val o = JSONObject().put("id", "t${t.id}").put("title", t.title).put("due", whenOf(t))
             .put("priority", priorityName(t.priority)).put("stage", stages.firstOrNull { it.id == Stages.of(t, stages) }?.name ?: "Next")
         if (t.dueAt != null && localDate(t.dueAt) < today) o.put("overdue", true)
+        t.durationMinutes?.let { o.put("minutes", it) }
         TaskRepeat.words(t)?.let { o.put("repeat", it) }
         repo.getTagsForTask(t.id).takeIf { it.isNotEmpty() }?.let { tags -> o.put("tags", JSONArray(tags.map { it.name })) }
         decodeChecklist(t.checklistJson).takeIf { it.isNotEmpty() }?.let { l -> o.put("checklist", JSONArray(l.mapIndexed { i, c -> "${i + 1} ${c.title}${if (c.done) " ✓" else ""}" })) }
@@ -915,7 +916,7 @@ class VoiceActions(
         return err("they have \"${t.title}\" (t${t.id}) already, ${whenOf(t)}. Nothing was added. Use plan to give it a time, or update_task to change it")
     }
 
-    private suspend fun addTask(a: JSONObject, spoken: String): JSONObject {
+    private suspend fun addTask(a: JSONObject, spoken: String, heard: List<String>): JSONObject {
         val title = a.optString("title").trim()
         if (title.isEmpty()) return err("no title")
         val (dueAt, allDay) = due(a, keep = null, spoken) ?: return miss!!
@@ -931,7 +932,7 @@ class VoiceActions(
             checklistJson = encodeChecklist(strings(a.optJSONArray("checklist")).map { ChecklistItem(it) }),
             notes = a.optString("notes").trim(), reminderEnabled = lead != Lead.NONE,
             remindBefore = lead.takeIf { it != Lead.NONE },
-            stage = (stage?.id ?: 0L).toInt(),
+            stage = (stage?.id ?: 0L).toInt(), durationMinutes = taskLength(a, dueAt.takeIf { !allDay }, spoken, heard),
             createdAt = now(), updatedAt = now(),
         )
         val repeatWords = a.optString("repeat").trim()
@@ -944,7 +945,7 @@ class VoiceActions(
         val saved = db.taskDao().getById(id) ?: t
         val items = decodeChecklist(saved.checklistJson).size
         return ok(
-            "Added \"$title\", ${whenOf(saved)}" +
+            "Added \"$title\", ${whenOf(saved)}" + lengthWords(saved).let { if (it.startsWith("until")) " $it" else if (it.isEmpty()) "" else ", $it" } +
                 (if (stage != null) ", in ${stage.name}" else "") +
                 (TaskRepeat.words(saved)?.let { ", repeats $it" } ?: "") + reminderWords(saved) +
                 (if (saved.priority != 1) ", ${priorityName(saved.priority)} priority" else "") +
@@ -953,17 +954,34 @@ class VoiceActions(
         ).put("id", "t$id").put(EventCard.KEY, taskCard(saved).json())
     }
 
-    /** "Review slides, today 5 pm" over "Task in Meru · reminder at 4:50 pm". */
+    /** How long they said it takes, or null. */
+    private fun taskLength(a: JSONObject, due: Long?, spoken: String, heard: List<String>) =
+        TaskLength.of(a.optInt("minutes").takeIf { a.has("minutes") }, if (heard.isEmpty()) listOf(spoken) else heard, due?.let { LocalTime.ofInstant(Instant.ofEpochMilli(it), zone) }, today)
+
+    /** "until 6:00 PM" for a task with a time, "20 minutes long" for one without. */
+    private fun lengthWords(t: TaskEntity): String {
+        val m = t.durationMinutes ?: return ""
+        val due = t.dueAt?.takeIf { !t.allDay } ?: return "${span(m)} long"
+        return "until " + LocalTime.ofInstant(Instant.ofEpochMilli(due + m * 60_000L), zone).format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))
+    }
+
+    private fun span(m: Int): String {
+        fun of(n: Int, one: String) = "$n $one" + if (n == 1) "" else "s"
+        return listOfNotNull((m / 60).takeIf { it > 0 }?.let { of(it, "hour") }, (m % 60).takeIf { it > 0 }?.let { of(it, "minute") }).joinToString(" ")
+    }
+
+    /** "Review slides, today 5 pm", or "5–6 pm" with an end, over "Task in Meru · reminder at 4:50 pm". */
     private fun taskCard(t: TaskEntity): EventCard {
         val at = t.dueAt
         val day = at?.let { wording.day(localDate(it), true) }?.let { if (it == "Today" || it == "Tomorrow") it.lowercase() else it }
         val lead = if (at == null || t.allDay || !t.reminderEnabled) null else t.remindBefore ?: 0
         val under = listOfNotNull("Task in Meru", TaskRepeat.words(t), lead?.let { "reminder at ${wording.clock(at!! - it * 60_000L)}" })
-        return EventCard(EventCard.Kind.DONE, "DONE", t.title + (day?.let { ", $it" } ?: "") + if (at != null && !t.allDay) " ${wording.clock(at)}" else "",
+        return EventCard(EventCard.Kind.DONE, "DONE", t.title + (day?.let { ", $it" } ?: "") +
+            (if (at != null && !t.allDay) " " + (t.durationMinutes?.let { wording.range(at, at + it * 60_000L) } ?: wording.clock(at)) else t.durationMinutes?.let { ", ${span(it)}" } ?: ""),
             listOf(EventCard.Line(under.joinToString(" · "), task = true)), undo = true)
     }
 
-    private suspend fun updateTask(asked: JSONObject, spoken: String): JSONObject {
+    private suspend fun updateTask(asked: JSONObject, spoken: String, heard: List<String>): JSONObject {
         var a = asked
         val t = task(a.optString("task")) ?: return miss!!
         var u = t
@@ -973,7 +991,7 @@ class VoiceActions(
         // Moving what is planned isn't moving its deadline.
         if (plan != null && (t.plannedDay != null && t.plannedDay >= today.toEpochDay() || beforeDue(a, t)) && (a.has("due_date") || a.has("due_time")) && spoken.isNotBlank() && !DEADLINE.containsMatchIn(spoken.lowercase())) {
             // What else they asked for still goes through, and the day it is due stays.
-            a = JSONObject(asked.toString()).apply { DUE.forEach(::remove) }
+            a = JSONObject(asked.toString()).apply { DUE.forEach(::remove); if (asked.has("due_time")) remove("minutes") }
             if (a.keys().asSequence().none { it != "task" && it != "said" }) return planned(t)
         }
         val kept = a !== asked
@@ -987,6 +1005,11 @@ class VoiceActions(
             val lead = if (d != null && !allDay) before(a, d, had(t)) else Lead.NONE
             u = u.copy(dueAt = d, allDay = allDay, reminderEnabled = lead != Lead.NONE, remindBefore = lead.takeIf { it != Lead.NONE })
             changed += "due ${whenOf(u)}" + reminderWords(u)
+        }
+        if (a.has("minutes") || a.optString("due_time").isNotBlank()) taskLength(a, u.dueAt?.takeIf { !u.allDay }, spoken, heard)?.takeIf { it != u.durationMinutes }?.let {
+            // A planned task is that long in its plan too.
+            u = u.copy(durationMinutes = it, plannedMinutes = if (u.plannedMinutes != null) it else null)
+            changed += lengthWords(u)
         }
         if (a.has("remind_before") && !clearDue && !a.has("due_date") && !a.has("due_time")) {
             val d = u.dueAt
@@ -1148,8 +1171,8 @@ class VoiceActions(
             .filter { !it.done && !it.allDay && it.dueAt != null && it.dueAt in from until until }
             .map { BookTask("t${it.id}", it.title, it.dueAt!!, it.durationMinutes ?: 0) }
 
-        override suspend fun add(args: JSONObject, heard: List<String>) = taking { addTask(args, heard.lastOrNull().orEmpty()) }
-        override suspend fun change(id: String, args: JSONObject, heard: List<String>) = taking { updateTask(args.put("task", id), heard.lastOrNull().orEmpty()) }
+        override suspend fun add(args: JSONObject, heard: List<String>) = taking { addTask(args, heard.lastOrNull().orEmpty(), heard) }
+        override suspend fun change(id: String, args: JSONObject, heard: List<String>) = taking { updateTask(args.put("task", id), heard.lastOrNull().orEmpty(), heard) }
 
         private suspend fun taking(act: suspend () -> JSONObject): Outcome {
             val before = undo.lastOrNull()

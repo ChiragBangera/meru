@@ -10,12 +10,26 @@ internal object SpokenLength {
         if (text.trim().endsWith("?")) return null
         val parts = text.lowercase().replace('\u2019', '\'').replace(JOINED, "$1 $2").split(PART).filter { MENTION.containsMatchIn(it) }
         val part = parts.singleOrNull()?.takeIf { !NOT_DONE.containsMatchIn(it) } ?: return null
-        val w = Regex("""\d+(?:\.\d+)?|[a-z]+""").findAll(part).map { it.value }.toList()
-        val hour = w.indexOfFirst { it in HOURS }
-        val minute = w.indexOfFirst { it in MINUTES }
-        val hours = if (hour < 0) 0.0 else (before(w, hour) ?: return null) + if (w.drop(hour + 1).take(3) == listOf("and", "a", "half")) 0.5 else 0.0
-        val minutes = if (minute < 0) 0.0 else before(w, minute) ?: return null
-        return Length(hours * 60 + minutes, part).takeIf { it.minutes >= 1 }
+        return amounts(part).singleOrNull()?.takeIf { it >= 1 }?.let { Length(it, part) }
+    }
+
+    /** Every length in [text], in minutes; "an hour and ten minutes" is one. A vague one isn't there. */
+    fun amounts(text: String): List<Double> {
+        val w = Regex("""\d+(?:\.\d+)?|[a-z]+""").findAll(text.lowercase().replace(JOINED, "$1 $2")).map { it.value }.toList()
+        val out = mutableListOf<Double>()
+        var hours: Pair<Int, Double>? = null
+        for ((i, x) in w.withIndex()) {
+            if (x in HOURS) {
+                val h = (before(w, i) ?: continue) * 60 + if (w.drop(i + 1).take(3) == listOf("and", "a", "half")) 30 else 0
+                hours = i to h
+                out += h
+            } else if (x in MINUTES) {
+                val m = before(w, i) ?: continue
+                val joined = hours?.takeIf { (at, _) -> i - at <= 4 && w.subList(at + 1, i).all { it == "and" || it in ONE || VoiceActions.numbers(it).isNotEmpty() } }
+                if (joined != null) out[out.lastIndex] = joined.second + m else out += m
+            }
+        }
+        return out
     }
 
     /** The amount right before the unit: "twenty five", "12", "an", "half an". */

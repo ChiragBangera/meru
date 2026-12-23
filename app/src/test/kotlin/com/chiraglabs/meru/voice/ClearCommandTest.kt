@@ -539,6 +539,37 @@ class ClearCommandTest {
         quiet("complete_task", call("complete_task", "task" to "t$id"))
     }
 
+    @Test fun aTaskWithAStartAndAnEndKeepsBoth() {
+        says("Add a task to review slides from 5 to 6 today")
+        val r = call("add_task", "title" to "Review slides", "due_date" to today.toString(), "due_time" to "17:00", "minutes" to 60)
+        saved("add_task", r)
+        fun task() = runBlocking { db.taskDao().observeAll().first() }.single()
+        assertEquals(60, task().durationMinutes)
+        assertEquals(at(today, 17, 0), task().dueAt)
+        assertTrue(r.toString(), r.getString("say").contains("today at 5:00 PM until 6:00 PM"))
+        assertEquals("Review slides, today 5–6 pm", com.chiraglabs.meru.live.EventCard.of(r)!!.line)
+        // Moved, it stays as long as it was. Longer only when they say so.
+        val id = "t${task().id}"
+        says("Move the slides task to 7 today"); saved("update_task", call("update_task", "task" to id, "due_time" to "19:00"))
+        assertEquals(60, task().durationMinutes)
+        says("Make the slides task two hours long")
+        assertTrue(call("update_task", "task" to id, "minutes" to 120).also { saved("update_task", it) }.getString("say").contains("until 9:00 PM"))
+        assertEquals(120, task().durationMinutes)
+        says("Undo that"); saved("undo", call("undo"))
+        assertEquals(60, task().durationMinutes)
+        says("Move the slides task from 8 to 8 30 today, make it"); call("update_task", "task" to id, "due_time" to "20:00", "minutes" to 45)
+        assertEquals("45 was never said", false, task().durationMinutes == 45)
+    }
+
+    @Test fun aTaskWithNoTimeCanHaveALength() {
+        says("Add a task to tidy the desk for twenty minutes")
+        val r = call("add_task", "title" to "Tidy the desk", "minutes" to 20)
+        saved("add_task", r)
+        assertEquals(20, runBlocking { db.taskDao().observeAll().first() }.single().durationMinutes)
+        assertTrue(r.toString(), r.getString("say").contains("20 minutes long"))
+        assertEquals("Tidy the desk, 20 minutes", com.chiraglabs.meru.live.EventCard.of(r)!!.line)
+    }
+
     // ------------------------------------------------------------ still unclear
 
     @Test fun onlyAnUnclearReportIsQuestioned() {
