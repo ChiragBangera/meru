@@ -207,7 +207,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         if (days.size > 1 && (!EVERY.containsMatchIn(low) || from in now - 5..now)) return null
         if (listOf(from, to).any { it in 1 until DAY && heard(said, it) }) return from to to
         val waking = from <= (if (days.size == 1) maxOf(now, WAKING.first) else WAKING.first) && to >= WAKING.last
-        return if (waking || !DAY_PART.containsMatchIn(low)) null else from to to
+        return if (waking || !DAY_PART.containsMatchIn(low.replace(GREETING, " "))) null else from to to
     }
 
     /** [o] is what waits for a yes from now on. Nothing in it: then nothing waits, unless a length would help. [was]: what they heard before, when this only changes it. */
@@ -721,6 +721,8 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val ANYWAY = Regex("""\b(anyway|anyways|still|regardless|even so|even though|doesn't matter|don't care|on top|overlap|that's fine|same time)\b""")
         val THIS_DAY = Regex("""\bthis (morning|afternoon|evening)\b""")
         val PART = Regex("""\b(morning|afternoon|evening|tonight|night)\b""")
+        /** "Good morning, plan my day" names no part of it. */
+        val GREETING = Regex("""\bgood (morning|afternoon|evening|night)\b""")
         val DAY_PART = Regex("""\b(tonight|(morning|afternoon|evening|night)s?)\b""")
         /** "My evenings", "every morning", "every day from five". */
         val EVERY = Regex("""\b(mornings|afternoons|evenings|nights|(every|each) (\w+ )?(morning|afternoon|evening|night|day))\b""")

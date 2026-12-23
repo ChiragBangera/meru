@@ -174,7 +174,7 @@ class VoicePlanTest {
     @Test fun `times sent count only when their words name a part of the day or one of them`() = runBlocking<Unit> {
         now = date.plusDays(4).atTime(12, 0)
         task("Paint the shelf", 60, date.plusDays(4))
-        for (words in listOf("Plan my day", "Plan my Saturday, I have a call at three"))
+        for (words in listOf("Plan my day", "Plan my Saturday, I have a call at three", "Good evening, plan my day", "Good evening Meru. Plan my day"))
             assertEquals(words, listOf("12:00"), plan(evening26, words).times())
         for (words in listOf("Plan my evening", "What should I do tonight?", "I'm busy this afternoon, plan the rest", "Plan my day from five", "Organise Saturday night"))
             assertEquals(words, listOf("17:00"), plan(evening26, words).times())
