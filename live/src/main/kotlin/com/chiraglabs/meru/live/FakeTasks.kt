@@ -26,11 +26,11 @@ internal fun FakeState.addTask(a: JSONObject): JSONObject = write("add task") {
         stage = stage ?: Stage.NEXT,
         checklist = strings(a.optJSONArray("checklist")).map { s -> CheckItem(s) },
         repeat = a.optString("repeat").trim(), notes = a.optString("notes").trim(),
-        remindBefore = reminderBefore(a, date, time, had = null), tags = tags,
+        remindBefore = reminderBefore(a, date, time, had = null), tags = tags, minutes = a.optInt("minutes").coerceAtLeast(0),
     )
     state = state.copy(tasks = state.tasks + t)
     ok(
-        "Added \"${t.title}\", ${human(t.dueDate, t.dueTime)}" +
+        "Added \"${t.title}\", ${human(t.dueDate, t.dueTime)}" + (if (t.minutes > 0) " for ${t.minutes} minutes" else "") +
             (stage?.let { ", in ${it.name.lowercase()}" } ?: "") + taskReminder(t) +
             (if (t.repeat.isNotBlank()) ", repeats ${t.repeat}" else "") +
             (if (t.priority != 1) ", ${priorityName(t.priority)} priority" else "") +
@@ -71,6 +71,7 @@ internal fun FakeState.updateTask(a: JSONObject): JSONObject = write("change tas
         u = u.copy(dueDate = d, dueTime = time, remindBefore = reminderBefore(a, d, time, t.remindBefore))
         changed += "due ${human(d, time)}" + taskReminder(u)
     }
+    a.optInt("minutes").takeIf { it > 0 && it != t.minutes }?.let { u = u.copy(minutes = it); changed += "$it minutes long" }
     if (a.has("remind_before") && !clearDue && !a.has("due_date") && !a.has("due_time")) {
         if (u.dueTime == null) return@write err("${u.title} has no due time to remind before. Ask for one.")
         u = u.copy(remindBefore = reminderBefore(a, u.dueDate, u.dueTime, t.remindBefore))

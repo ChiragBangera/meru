@@ -179,7 +179,7 @@ class LiveSession internal constructor(
         // Off the socket thread: a web search can take seconds, and audio must keep flowing.
         Thread {
             if (wordsDueAfter != null) {
-                words.awaitWords(wordsDueAfter)
+                words.awaitWords(wordsDueAfter) { said -> event.calls.all { it.name == "undo" } && results.asksToUndo(said) }
                 words.acted()
             }
             val responses = mutableListOf<ActionReply>()

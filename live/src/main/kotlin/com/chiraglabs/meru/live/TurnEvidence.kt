@@ -28,6 +28,8 @@ internal class TurnEvidence(
     /** Google noticed your voice since the last action or finished reply. */
     @Volatile private var spokeSince = false
     private val youText = StringBuilder()
+    /** Where the words that came after the last action begin. They were joined to its sentence, and may turn out to be a new one. */
+    private var joinedAt = 0
     private class Said(val id: Int, val words: String, var asked: Boolean)
     private val pastUser = ArrayDeque<Said>()
     /** Live's own question followed what is being said now. */
@@ -88,7 +90,7 @@ internal class TurnEvidence(
         return null
     }
 
-    fun acted() { actedAt = SystemClock.elapsedRealtime(); spokeSince = false }
+    fun acted() { actedAt = SystemClock.elapsedRealtime(); spokeSince = false; joinedAt = youText.length }
 
     fun begin(wroteSinceUser: Boolean, undid: Boolean, resetTurnChecks: () -> Unit) {
         rememberUser()
@@ -98,6 +100,7 @@ internal class TurnEvidence(
         }
         repeated = false
         youText.setLength(0)
+        joinedAt = 0
         resetTurnChecks()
         actedAt = 0L
         utterance++
@@ -118,12 +121,25 @@ internal class TurnEvidence(
             SystemClock.elapsedRealtime() - savedWordsAt < Tools.ECHO_MS
     }
 
-    /** An action can overtake the words that asked for it. Never judge it by the sentence before. */
-    fun awaitWords(before: Int) {
+    /**
+     * An action can overtake the words that asked for it. Never judge it by the sentence before.
+     * Words already joined to that sentence that ask for this action ([asksForIt]) are the ones it came from.
+     */
+    fun awaitWords(before: Int, asksForIt: (String) -> Boolean) {
+        fun joined() = synchronized(lock) { youText.substring(joinedAt.coerceAtMost(youText.length)) }
         var waited = 0
-        while (utterance == before && !stopped() && waited < WORDS_WAIT_MS) { Thread.sleep(20); waited += 20 }
+        while (utterance == before && !stopped() && !asksForIt(joined()) && waited < WORDS_WAIT_MS) { Thread.sleep(20); waited += 20 }
         synchronized(lock) {
             if (utterance != before) return
+            val own = joined()
+            if (asksForIt(own)) {
+                youText.setLength(joinedAt)
+                newSentence()
+                youNewTurn = false
+                youText.append(own)
+                noteWords()
+                return
+            }
             TestLog.d("an action came without its words")
             newSentence()
         }

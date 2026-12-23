@@ -80,6 +80,9 @@ internal class TurnResults(
     /** The last change was taken back with a tap: saying it again asks for it again. */
     fun undone() = synchronized(lock) { words.undone(); standing = null; undid = true }
 
+    /** "Undo that". Not right after an undo: those words may only be the rest of the sentence that asked for it. */
+    fun asksToUndo(said: String) = !undid && UNDO.containsMatchIn(said.lowercase())
+
     /** A question on the card was answered with a tap. */
     fun tapped(result: JSONObject) = synchronized(lock) {
         calendar = true
@@ -288,6 +291,7 @@ internal class TurnResults(
     private val QUERY_TOOLS = setOf("report", "get_today", "get_stats", "web_search", "read_page")
 
     private companion object {
+        val UNDO = Regex("""\b(undo|revert|take (it|that|this) back)\b""")
         /** What they ask a plan for that is an answer, not a change. */
         val PLAN_ANSWERS = setOf("free", "suggest")
         /** Scripts other than Latin letters: CJK, Japanese, Korean, Indian, Cyrillic, Arabic, Thai. */
