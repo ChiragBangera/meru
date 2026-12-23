@@ -149,15 +149,7 @@ class SaidWords(val text: String, private val today: LocalDate) {
         while (before >= 0 && passes(before)) before--
         val next = w.getOrNull(after)?.let(HALVES::get)?.takeIf { after > s.until }
         val last = w.getOrNull(before)?.let(HALVES::get)
-        return (if (next != null && (last == null || after - s.until <= s.from - 1 - before)) next else last) ?: dayPart(w, spans, s)
-    }
-
-    /** "Dinner tomorrow evening at Toit at 8": the only day's own part also counts further off, for a time that can be in it and in the same clause. */
-    private fun dayPart(w: List<String>, spans: List<Span>, s: Span): Boolean? {
-        if (spans.filter { it.days != null }.distinctBy { it.days }.size > 1) return null
-        val i = w.indices.filter { w[it] in HALVES && (w.getOrNull(it - 1) == "this" || spans.any { d -> d.days != null && d.until == it }) }.singleOrNull() ?: return null
-        if ((minOf(i, s.from)..maxOf(i, s.from)).any { w[it] == "and" || w[it] == "then" }) return null
-        return HALVES[w[i]]?.takeIf { s.time!!.minute in if (w[i] == "afternoon") 0 until 420 else 300 until 720 }
+        return if (next != null && (last == null || after - s.until <= s.from - 1 - before)) next else last
     }
 
     private fun hour(s: String?): Int? = HOURS[s] ?: s?.toIntOrNull()?.takeIf { it in 0..23 }

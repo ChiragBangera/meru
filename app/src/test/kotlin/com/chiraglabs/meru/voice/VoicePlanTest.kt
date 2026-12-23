@@ -741,6 +741,7 @@ class VoicePlanTest {
         evening()
         assertTrue(voice.call(VoiceContract.UPDATE_HABIT, JSONObject().put("habit", "h$guitar").put("when", "19:00").put("how_often", "Mon, Wed, Fri"), listOf("Put guitar on Monday, Wednesday and Friday at 7 pm")).optBoolean("ok"))
         assertTrue(voice.call(VoiceContract.UPDATE_HABIT, JSONObject().put("habit", "h$guitar").put("when", "20:00"), listOf("Change guitar to 8 pm starting tomorrow")).optBoolean("ok"))
+        assertTrue(voice.call(VoiceContract.UPDATE_HABIT, JSONObject().put("habit", "h$guitar").put("when", "20:15"), listOf("From tomorrow guitar starts at quarter past eight")).optBoolean("ok"))
         assertTrue(voice.call(VoiceContract.UPDATE_HABIT, JSONObject().put("habit", "h$guitar").put("when", "21:30"), listOf("My show starts at 8 tonight, move guitar to 9:30")).has("error"))
     }
 
@@ -850,5 +851,47 @@ class VoicePlanTest {
         runAt("2026-12-24", "Thursday", run)
         plan(args("change") { items(item("h$run") { put("on", "2026-12-24"); put("day", "2026-12-25") }) }, "Move Thursday's run to Friday")
         assertEquals(1200, put(run, date.plusDays(3))?.minute)
+    }
+
+    @Test fun `a part of the day said further on is never lost, and Meru asks when it isn't clear`() = runBlocking<Unit> {
+        val bag = task("Pack", 30); val run = habit("Run", 45.0, weekly = 3)
+        val saturday = item("t$bag") { put("day", "2026-12-26") }
+        for (words in listOf("I can't do packing today, move it to Saturday evening", "Move packing to Saturday, preferably in the evening", "Put packing on Saturday and do it in the evening")) {
+            val r = plan(args("change") { items(saturday) }, words)
+            assertTrue("$words: $r", r.has("error") && r.getString("error").contains("evening") || row(bag).plannedMinute!! >= 1020)
+        }
+        val both = plan(args("change") { items(item("h$run") { put("day", "2026-12-26") }, item("t$bag") { put("day", "2026-12-27") }) }, "Put a run on Saturday and packing on Sunday, both in the evening")
+        assertTrue(both.toString(), both.has("error") || row(bag).plannedMinute!! >= 1020)
+        // Told which, it goes there. Told that none was meant, any time will do.
+        val clear = plan(args("change") { items(item("h$run") { put("day", "2026-12-26"); put("after", "17:00") }, item("t$bag") { put("day", "2026-12-27"); put("after", "00:00") }) }, "Put a run on Saturday and packing on Sunday, both in the evening")
+        assertTrue(clear.toString(), clear.optBoolean("ok") && put(run, date.plusDays(4))!!.minute >= 1020)
+    }
+
+    @Test fun `leaving it out of a suggestion doesn't take off what was set`() = runBlocking<Unit> {
+        val guitar = habit("Guitar")
+        runAt("2026-12-22", "tonight", guitar)
+        plan(args("suggest") { put("from", "2026-12-22"); put("to", "2026-12-27") }, "Plan my week")
+        val r = plan(args("change") { items(item("h$guitar") { put("out", true) }) }, "Plan my week", "Leave guitar out")
+        assertFalse(r.toString(), r.has("error"))
+        assertNotNull("tonight's stays", put(guitar))
+        plan(args("set"), "Set the plan")
+        assertEquals(List(5) { null }, (1L..5L).map { put(guitar, date.plusDays(it)) })
+    }
+
+    @Test fun `a daily habit planned for tomorrow stays in today's suggestion`() = runBlocking<Unit> {
+        val guitar = habit("Guitar"); task("Pack", 30)
+        plan(args("suggest"), "Plan the rest of my day")
+        val r = plan(args("change") { items(item("h$guitar") { put("on", "2026-12-22"); put("day", "2026-12-23"); put("time", "20:00") }) }, "Plan the rest of my day", "Move tonight's guitar to tomorrow at 8")
+        assertTrue(r.toString(), r.getString("say").contains("stays"))
+        plan(args("set"), "Set the plan")
+        assertTrue(put(guitar) != null && put(guitar, date.plusDays(1)) != null)
+    }
+
+    @Test fun `a new length beside a part of the day counts for the whole week`() = runBlocking<Unit> {
+        val guitar = habit("Guitar")
+        plan(args("suggest") { put("from", "2026-12-22"); put("to", "2026-12-25") }, "Plan my week")
+        plan(args("change") { items(item("h$guitar") { put("minutes", 30) }) }, "Plan my week", "Make guitar 30 minutes every evening")
+        plan(args("set"), "Set the plan")
+        assertEquals(setOf<Int?>(30), (0L..3L).map { put(guitar, date.plusDays(it))?.durationMinutes }.toSet())
     }
 }

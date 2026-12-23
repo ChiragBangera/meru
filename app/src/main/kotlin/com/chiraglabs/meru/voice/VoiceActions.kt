@@ -1348,7 +1348,7 @@ class VoiceActions(
             "just", "finished", "made", "make", "got", "had", "have", "it", "this", "that", "with", "on", "in", "at",
         )
         private val ONE_DAY = Regex("""\b(today|tonight|tomorrow|this (morning|afternoon|evening)|just (this )?once|(on |this |next )(mon|tues|wednes|thurs|fri|satur|sun)day)\b""")
-        private val FOR_GOOD = Regex("""\b(always|from now on|every|usual|usually|normally|for good|permanently|daily|weekly|each|schedule|weekdays|weekends|starting (from |on )?(today|tonight|tomorrow|this|next|now|\w+day)|(mon|tues|wednes|thurs|fri|satur|sun)days)\b""")
+        private val FOR_GOOD = Regex("""\b(always|from now on|every|usual|usually|normally|for good|permanently|daily|weekly|each|schedule|weekdays|weekends|(starting|from) (from |on )?(today|tonight|tomorrow|this|next|now|\w+day)|(mon|tues|wednes|thurs|fri|satur|sun)days)\b""")
         private val DUE = listOf("due_date", "due_time", "remind_before")
         private val DEADLINE = Regex("""\b(due|deadline|overdue|by|until|hand(ed)? in|submit(ted)?)\b""")
         /** Words about drinking that don't say which drink. */

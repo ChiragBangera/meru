@@ -155,11 +155,9 @@ class SaidWordsTest {
         assertEquals(listOf(false, true), apart.new.times.map { it.pm })
     }
 
-    @Test fun theDaysOwnPartCountsForATimeALittleFurtherOn() {
-        assertFalse(said("Add dinner with Priya tomorrow evening at Toit at 8").allows(at(8)))
-        assertFalse(said("Add dinner at 8 at Toit tomorrow evening").allows(at(8)))
-        assertTrue("another thing", said("Add a call at 9 and dinner tomorrow evening").allows(at(9)))
-        assertTrue("where it was", said("Move tomorrow morning's standup to 2").allows(at(14)))
-        assertTrue("another day", said("Add dinner tomorrow evening at Toit, breakfast Friday at 9").allows(at(9)))
+    @Test fun aPartOfTheDayFurtherOffSaysNothingAboutATime() {
+        assertTrue(said("Move this morning's call to 5").allows(at(17)))
+        assertTrue(said("Move this evening's call to tomorrow at 10").allows(at(10)))
+        assertTrue(said("This morning Priya said yes, so add dinner with her at 8").allows(at(20)))
     }
 }
