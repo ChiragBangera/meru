@@ -368,8 +368,11 @@ class FakeMeruTest {
         fun log(said: String) = m.call("log_day", JSONObject().put("kind", "meal").put("label", "lunch").put("said", said))
         assertTrue(say(log("Always just log lunch")).contains("always just log Lunch"))
         assertTrue(m.dayLog.isEmpty())
-        say(log("I had lunch"))
+        say(log("I grabbed lunch, always just log it"))
         assertEquals(1, m.dayLog.size)
+        clock = clock.plusHours(1)
+        say(log("I had lunch"))
+        assertEquals(2, m.dayLog.size)
         assertFalse(m.snapshot().habits.single { it.id == "hLunch" }.checked)
     }
 }

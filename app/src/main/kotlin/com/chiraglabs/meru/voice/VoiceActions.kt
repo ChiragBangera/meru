@@ -93,7 +93,7 @@ class VoiceActions(
     private val events: VoiceEvents? = book?.let { VoiceEvents(it, EventTasks(), wording, now, zone, usual, firstRef, desk) }
 
     /** Meru Live starts anew: a suggestion and a stopped timer from before are over. */
-    suspend fun newConversation() = lock.withLock { plan?.end(); stopped = null }
+    suspend fun newConversation() = lock.withLock { plan?.end(); stopped = null; liveLog.newConversation() }
 
     /** What they said lately, the current sentence last: what a day the voice sends is held against. */
     private var said = emptyList<String>()

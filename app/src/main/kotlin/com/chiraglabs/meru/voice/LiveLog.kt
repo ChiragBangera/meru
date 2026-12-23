@@ -1,10 +1,10 @@
 package com.chiraglabs.meru.voice
 
 import com.chiraglabs.meru.live.HabitCreation
+import com.chiraglabs.meru.live.JustLog
 import androidx.room.withTransaction
 import com.chiraglabs.meru.data.*
 import kotlinx.coroutines.flow.first
-import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
@@ -37,10 +37,13 @@ internal class LiveLog(
     )
     private data class Last(
         val entry: DayLogEntity, val habitId: Long?, val action: String,
-        val say: String = "", val words: String = "", val savedAt: Long = 0L, val justLog: Boolean = false,
+        val say: String = "", val words: String = "", val savedAt: Long = 0L, val justLog: Boolean = false, val talk: Int = 0,
     )
     private var pending: Question? = null
     private var last: Last? = null
+    /** Counts conversations: "just log it" is only about a meal of this one. */
+    private var talk = 0
+    fun newConversation() { talk++ }
     /** Everything saved for the user's current words: one sentence may report two meals. */
     private val sameWords = mutableListOf<Last>()
     private var words = ""
@@ -131,7 +134,7 @@ internal class LiveLog(
         val h = repo.convertLog(topic, check, now())
         val linked = check?.let { db.dayLogDao().getById(it.id) }
         clear()
-        if (linked != null) last = Last(linked, h.id, "check", "${h.title} checked off at ${time(linked.at)}.", text(), now())
+        if (linked != null) last = Last(linked, h.id, "check", "${h.title} checked off at ${time(linked.at)}.", text(), now(), talk = talk)
         remember("create ${h.title}") {
             db.withTransaction {
                 check(db.habitDao().getById(h.id) == h &&
@@ -315,18 +318,18 @@ internal class LiveLog(
 
         val previous = last?.takeIf { date(it.entry.at) == today }
         val fresh = lastRecent()?.takeIf { named == null || named == it.entry.label }
-        if (fresh != null && logOnly && !direct) {
-            if (fresh.action == "check" && fresh.habitId != null) return justLog(fresh, repeats)
-            if (!repeats && kind == "reply") return unchanged("Already saved. ${fresh.say}")
+        // Only for the meal just saved, in this conversation. Another meal, food or thing in the words is a report.
+        last?.takeIf { logOnly && !direct && it.talk == talk && date(it.savedAt) == today && it.action == "check" && it.habitId != null }?.let {
+            val name = it.entry.label.ifEmpty { DayLogKind.entries[it.entry.kind].name.lowercase() }
+            if (kind in setOf("reply", "meal", name) && (requested ?: it.entry.label) == it.entry.label && (food.isEmpty() || food.equals(it.entry.what, true)) &&
+                (JustLog.only(text, name) || it == fresh && named != null)) return justLog(it, repeats)
         }
-        // "Just log it" said a while later is still about that one.
-        if (logOnly && !direct && previous != null && previous.action == "check" && previous.habitId != null && named in setOf(null, previous.entry.label) &&
-            kind in setOf("reply", "meal") && !ATE.containsMatchIn(text)) return justLog(previous, repeats)
+        if (fresh != null && logOnly && !direct && !repeats && kind == "reply" && fresh.action != "check") return unchanged("Already saved. ${fresh.say}")
         if (previous?.habitId != null && repeats && !reset && !correcting && !direct && (kind == "reply" || "do that" in text) &&
             (named == null || named == previous.entry.label) && kind in setOf("reply", "meal")) {
             return preference(previous.habitId, if (logOnly) "log" else previous.action)
         }
-        if (fresh != null && kind == "reply" && !correcting && !reset && (food.isNotBlank() || clock != null)) {
+        if (fresh != null && kind == "reply" && !logOnly && !correcting && !reset && (food.isNotBlank() || clock != null)) {
             val day = date(fresh.entry.at)
             val at = clock?.let { millis(day, spokenTime(fresh.entry.label, it, text, day)) } ?: fresh.entry.at
             if (at > now()) return ask("That time is later than now. When was it?")
@@ -334,7 +337,7 @@ internal class LiveLog(
         }
 
         // "Always just log lunch", with no lunch in it: a rule for next time, not a meal.
-        if (repeats && !reset && !correcting && kind in RULES && !ATE.containsMatchIn(text.replace(EACH_TIME, " "))) {
+        if (repeats && (logOnly || direct) && !reset && !correcting && clock == null && food.isEmpty() && kind in RULES && JustLog.only(text, named ?: kind)) {
             val key = named ?: a.optString("label").trim().lowercase().takeIf { a.optBoolean("habit_named") } ?: kind.takeIf { it != "meal" } ?: return ask("Which meal should I do that for?")
             val habits = repo.habits.first().filter { activity(it) == key }
             if (habits.size > 1) return ask("Which habit do you mean, ${habits.joinToString(" or ") { it.title }}?")
@@ -355,7 +358,7 @@ internal class LiveLog(
             "drink" -> DayLogKind.DRINK
             "sleep" -> DayLogKind.SLEEP
             "reply" -> when {
-                named != null || logOnly && requested != null -> DayLogKind.MEAL
+                named != null -> DayLogKind.MEAL
                 correcting || reset -> previous?.let { DayLogKind.entries[it.entry.kind] } ?: return ask("Which entry do you mean?")
                 else -> return ask("Which activity do you mean?")
             }
@@ -364,7 +367,7 @@ internal class LiveLog(
         val label = if (type == DayLogKind.MEAL) {
             if (all.size > 1 && named == null) return ask("Which meal should we handle first?")
             named ?: when {
-                correcting || reset || logOnly -> requested ?: previous?.entry?.label
+                correcting || reset -> requested ?: previous?.entry?.label
                 // "Yes", "check it off": they point at the habit the voice named, and it says which meal.
                 a.optBoolean("habit_named") -> requested
                 else -> null
@@ -505,19 +508,11 @@ internal class LiveLog(
             val all = db.dayLogDao().getAll()
             val candidates = all.filter { it.kind == e.kind && it.label == e.label && date(it.at) == date(e.at) }
             // "Lunch done" can link an earlier meal, including one saved by a previous release.
-            val justLog = !tick && LOG_ONLY.containsMatchIn(words)
-            val same = if ((tick || justLog) && !e.timeGiven && e.kind == DayLogKind.MEAL.ordinal) {
-                if (tick && candidates.size > 1 && habit != null && !completed(habit, day)) return@withTransaction choose(Selection(e, candidates, habit, always))
-                if (justLog) candidates.lastOrNull() else candidates.singleOrNull()
+            val same = if (tick && !e.timeGiven && e.kind == DayLogKind.MEAL.ordinal) {
+                if (candidates.size > 1 && habit != null && !completed(habit, day)) return@withTransaction choose(Selection(e, candidates, habit, always))
+                candidates.singleOrNull()
             } else candidates.lastOrNull { kotlin.math.abs(it.at - e.at) < 600_000L && sameThing(it, e) }
             if (tick && habit != null && completed(habit, day)) return@withTransaction already(habit, day)
-            if (justLog && same != null && habit != null && completed(habit, day)) {
-                // The tick this meal made comes off. One made another way is theirs, and they hear that it is still there.
-                val made = same.sessionId?.let { db.effortSessionDao().getById(it) }
-                if (made?.habitId == habit.id) return@withTransaction justLog(Last(same, habit.id, "check"), always)
-                val stays = "${title.replaceFirstChar { it.uppercase() }} is in the Day log at ${time(same.at)}, and ${habit.title} is still checked off."
-                return@withTransaction unchanged(stays).put("problems", JSONArray().put("$stays To take that off, use check_habit with done false."))
-            }
             if (!tick && same != null) return@withTransaction unchanged(
                 "Already logged ${title.lowercase()} at ${time(same.at)}; nothing changed.")
             val h = habit
@@ -567,8 +562,8 @@ internal class LiveLog(
     private fun kept(l: Last) {
         if (sameWords.lastOrNull()?.words != l.words) sameWords.clear()
         sameWords.removeAll { it.entry.id == l.entry.id }
-        sameWords += l
-        last = l
+        last = l.copy(talk = talk)
+        sameWords += last!!
     }
 
     /** "No, just log it" after a tick: the tick comes off and the Day log entry stays. */
@@ -670,9 +665,6 @@ internal class LiveLog(
         private val LOG_ONLY = Regex("""\b((just|only) (log|record|save)|log only|don'?t (check|tick|mark)|do not (check|tick|mark))\b""")
         /** The kinds a habit can have a rule for. */
         private val RULES = setOf("meal", "snack", "wake")
-        /** Something was eaten or done, besides the rule. */
-        private val ATE = Regex("""\b(had|have|having|ate|eaten|eating|finished|done|completed|skipped|woke)\b""")
-        private val EACH_TIME = Regex("""\b(when|whenever|each time|every time|if) i\b.*""")
         private val DONE = Regex("""\b(done|check(?:ed)? off|check|tick|mark|completed)\b""")
         private val AFFIRMATION = Regex("""(?:yes|yep|yeah|okay|ok|sure|please do|do it|go ahead)(?: please)?""")
         private val YES = Regex("""^(yes|yep|yeah|okay|ok|sure|please do|do it|go ahead)\b""")

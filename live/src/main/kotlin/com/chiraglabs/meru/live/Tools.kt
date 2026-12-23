@@ -140,7 +140,7 @@ class Tools(
             }
             // Without the "no" too: an undo for "just log it" would take the meal away as well.
             if (name != "log" && Regex("""^no[,\s]+(?:just|only) (?:log|save|record)\b""").containsMatchIn(words) ||
-                name in setOf("undo", "check_habit") && JUST_LOG_IT.matches(words)) {
+                name == "undo" && JUST_LOG_IT.matches(words)) {
                 return route("log", JSONObject().put("kind", "reply").put("choice", "log").put("said", words)).put("resolved_as", "log")
             }
             // Rejecting a mistaken add_habit here would leave Meru's original question open.
