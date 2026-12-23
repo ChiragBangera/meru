@@ -36,6 +36,49 @@ class VoiceEventsFindTest {
         assertTrue(rig.find("from" to "Friday").error.contains("YYYY-MM-DD"))
     }
 
+    @Test fun aDayMayComeWithATime() {
+        rig.event("Dentist", 23, 9); rig.event("Client call", 24, 14)
+        val one = rig.find("from" to "2026-12-23T06:00:00Z")
+        assertEquals("2026-12-23 to 2026-12-23", one.getString("searched"))
+        assertEquals("Dentist", one.rows().single().getString("title"))
+        assertEquals("2026-12-23 to 2026-12-23", rig.find("from" to "2026-12-23T12:00:00Z", "to" to "2026-12-23T23:59:59Z").getString("searched"))
+        // Up to midnight is up to the end of the day before.
+        assertEquals("2026-12-23 to 2026-12-23", rig.find("from" to "2026-12-23T00:00:00", "to" to "2026-12-24T00:00:00").getString("searched"))
+        assertTrue(rig.find("from" to "2026-13-45T06:00:00Z").error.contains("YYYY-MM-DD"))
+        assertTrue(rig.find("from" to "2026-12-23 or later").error.contains("YYYY-MM-DD"))
+    }
+
+    @Test fun aPartOfTheDayIsNotAName() {
+        rig.event("Dentist", 23, 9); rig.event("Morning run", 23, 7)
+        assertEquals(2, rig.find("from" to "2026-12-23", "words" to "morning").rows().size)
+        assertEquals("Dentist", rig.find("from" to "2026-12-23", "words" to "dentist in the morning").rows().single().getString("title"))
+        assertEquals("Morning run", rig.find("from" to "2026-12-23", "words" to "morning run").rows().single().getString("title"))
+        // Without a day it can only be part of a name.
+        assertEquals("Morning run", rig.find("words" to "morning").rows().single().getString("title"))
+        assertTrue(rig.find("from" to "2026-12-23", "words" to "lunch").rows().isEmpty())
+    }
+
+    @Test fun aDayInTheWordsIsNotANameEither() {
+        rig.event("Dentist", 24, 9); rig.event("Friday prayers", 25, 13); rig.event("Lunch with Sam", 25, 12)
+        fun titles(day: Int, words: String) = rig.find("from" to "2026-12-${day}T06:00:00Z", "words" to words).rows().map { it.getString("title") }
+        for (words in listOf("Thursday morning", "tomorrow morning", "this Thursday")) assertEquals(words, listOf("Dentist"), titles(24, words))
+        assertEquals(listOf("Dentist"), titles(24, "dentist on Thursday"))
+        assertEquals(listOf("Friday prayers"), titles(25, "friday prayers"))
+        assertTrue(titles(24, "Thursday lunch").isEmpty())
+    }
+
+    @Test fun theWholeNameIsTriedFirst() {
+        for (d in 23..29) rig.event("Day shift", d, 9)
+        rig.event("Night shift", 30, 21)
+        val found = rig.find("words" to "night shift", "from" to "2026-12-22", "to" to "2027-01-22")
+        assertEquals("Night shift", found.rows().single().getString("title"))
+    }
+
+    @Test fun aNameInAnotherScriptNeverBringsEverything() {
+        rig.event("Dentist", 23, 9)
+        for (words in listOf("योग", "योग morning")) assertTrue(words, rig.find("from" to "2026-12-23", "words" to words).rows().isEmpty())
+    }
+
     @Test fun aRepeatingEventIsShownOnceAtItsNextTime() {
         val past = rig.event("Standup", 22, 9, length = 15, repeats = "Every day").event
         for (d in 23..25) rig.book.rows += PretendEventBook.Row(past.copy(begin = rig.at(d, 9), end = rig.at(d, 9, 15)), hold = BookHold.REPEATS)

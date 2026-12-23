@@ -6,6 +6,7 @@ import com.chiraglabs.meru.live.EventCard
 import com.chiraglabs.meru.live.Outcome
 import com.chiraglabs.meru.live.SaidTime
 import com.chiraglabs.meru.live.SaidWords
+import com.chiraglabs.meru.live.SentDay
 import com.chiraglabs.meru.plan.Busy
 import com.chiraglabs.meru.plan.DAY
 import com.chiraglabs.meru.plan.DaySeen
@@ -140,7 +141,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
 
     /** "My week" is what's left of it up to Sunday, whatever days were sent. */
     private fun range(a: JSONObject, said: SaidWords): Range {
-        val from = date(a, "from"); val to = date(a, "to")
+        val from = SentDay.of(a.optString("from")); val to = SentDay.last(a.optString("to"), from ?: today)
         if (a.optString("from").isNotBlank() && from == null || a.optString("to").isNotBlank() && to == null) return Range.No("from and to must be YYYY-MM-DD")
         val days = said.whole.let { it.old.days + it.new.days }
         val week = WEEK.containsMatchIn(said.text.lowercase()) && days.isEmpty()

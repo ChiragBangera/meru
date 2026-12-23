@@ -119,6 +119,17 @@ class VoicePlanTest {
         assertNull(put(guitar))
     }
 
+    @Test fun `a day may come with a time`() = runBlocking<Unit> {
+        evening()
+        fun JSONObject.dates() = getJSONArray("days").let { l -> (0 until l.length()).map { l.getJSONObject(it).getString("day").substringAfter(" ").take(10) } }
+        assertEquals(listOf("2026-12-22"), plan(args("free") { put("from", "2026-12-22T18:30:00Z"); put("to", "2026-12-22T23:59:59Z") }, "When am I free tonight?").dates())
+        assertEquals(listOf("2026-12-23"), plan(args("free") { put("from", "2026-12-23T00:00:00"); put("to", "2026-12-24T00:00:00") }, "When am I free tomorrow?").dates())
+        assertEquals(listOf("2026-12-23"), plan(args("free") { put("to", "2026-12-24T00:00:00") }, "When am I free tomorrow?").dates())
+        // In a change the time isn't dropped without a word: it has to be sent as the time.
+        assertTrue(plan(args("change") { items(item("t$pack") { put("day", "2026-12-22T21:45:00Z") }) }, "Put packing at a quarter to ten tonight").getString("error").contains("YYYY-MM-DD"))
+        assertTrue(plan(args("free") { put("from", "Friday") }, "When am I free on Friday?").has("error"))
+    }
+
     @Test fun `an event is only ever busy`() = runBlocking<Unit> {
         evening()
         for (r in listOf(plan(args("free"), "When am I free?"), plan(args("suggest"), "Plan my evening"),
