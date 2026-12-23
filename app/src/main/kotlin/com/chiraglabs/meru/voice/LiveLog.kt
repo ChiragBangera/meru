@@ -323,7 +323,7 @@ internal class LiveLog(
         last?.takeIf { logOnly && !direct && it.talk == talk && date(it.savedAt) == today && it.action == "check" && it.habitId != null }?.let {
             val name = it.entry.label.ifEmpty { DayLogKind.entries[it.entry.kind].name.lowercase() }
             if (kind in setOf("reply", "meal", name) && (requested ?: it.entry.label) == it.entry.label && (food.isEmpty() || food.equals(it.entry.what, true)) &&
-                (JustLog.only(text, name) || it == fresh && (named != null || kind == "reply" && choice == "log" && !otherHabit(text, it.habitId)))) return justLog(it, repeats)
+                (JustLog.only(text, name) || it == fresh && (named != null || (requested != null || choice in setOf("log", "correct")) && !otherHabit(text, it.habitId)))) return justLog(it, repeats)
         }
         if (fresh != null && logOnly && !direct && !repeats && kind == "reply" && fresh.action != "check") return unchanged("Already saved. ${fresh.say}")
         if (previous?.habitId != null && repeats && !reset && !correcting && !direct && (kind == "reply" || "do that" in text) &&

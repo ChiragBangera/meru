@@ -223,10 +223,12 @@ class ClearCommandTest {
     @Test fun justLogItInFullerWordsTakesTheTickBack() {
         clock = at(today, 14, 0)
         add("Lunch"); add("Walk")
-        for (words in listOf("No, just log it, don't tick the habit", "Don't tick the habit", "Just log it, don't count it")) {
+        for (words in listOf("No, just log it, don't tick the habit", "Don't tick the habit", "Just log it, don't count it")) for (sent in listOf("log", "correct")) {
             says("I had lunch at 1"); saved("log", call("log", "kind" to "meal", "label" to "lunch", "at" to "13:00"))
-            says(words); saved("log", call("log", "kind" to "reply", "choice" to "log"))
-            assertTrue(words, ticks().isEmpty()); assertEquals(1, entries().size)
+            says(words)
+            // The real Gemini called it a correction of the meal, with its time.
+            saved("log", if (sent == "log") call("log", "kind" to "reply", "choice" to "log") else call("log", "kind" to "meal", "choice" to sent, "label" to "lunch", "at" to "13:00", "date" to today.toString()))
+            assertTrue("$words $sent", ticks().isEmpty()); assertEquals(1, entries().size)
             says("Undo that"); saved("undo", call("undo"))
             says("Undo that as well"); saved("undo", call("undo"))
         }
