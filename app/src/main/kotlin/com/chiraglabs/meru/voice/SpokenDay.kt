@@ -1,75 +1,49 @@
 package com.chiraglabs.meru.voice
 
+import com.chiraglabs.meru.live.SentDay
+import java.time.LocalDate
 import java.time.LocalTime
 
 /**
- * Which day someone's own words put a thing on. Voice saves on today or yesterday only: an older
- * day is refused, and words that don't settle it are asked about, never guessed.
+ * The day a habit or a meal goes on. The voice understands the sentence and sends the day; here it is
+ * only held against their words. Voice saves on today or yesterday, and when the two don't agree on nothing.
  */
 internal object SpokenDay {
-    enum class Day { TODAY, YESTERDAY, LAST_NIGHT, OLDER, UNCLEAR }
+    /** [error]: what to send or ask instead. Nothing is saved then. */
+    class Day(val date: LocalDate, val error: String? = null)
 
-    /**
-     * The day [text] says for the thing that [names] finds in one of its parts, or null when it says none.
-     * [said] is the voice's own pick of the words; it settles two days in one sentence, but only as
-     * a piece of [text].
-     */
-    fun of(text: String, said: String = "", names: (String) -> Boolean = { false }): Day? {
-        val parts = clauses(text)
-        val days = parts.map(::read)
-        val all = days.filterNotNull().distinct()
-        val day = all.singleOrNull()
-        if (all.isEmpty() || day == Day.TODAY || parts.size == 1) return day
-        val piece = clauses(said).mapNotNull(::read).distinct().singleOrNull()?.takeIf { plain(said) in plain(text) }
-        if (day == null) return piece ?: Day.UNCLEAR
-        val i = parts.indexOfFirst(names)
-        if (i < 0 || days[i] != null) return day
-        // "Yesterday I ran and read": said first, it is about all of it.
-        if ((0 until i).any { days[it] != null && LEADS.containsMatchIn(parts[it]) }) return day
-        // "Breakfast at nine and lunch at one, yesterday": nothing new was said on the way to the day.
-        val tail = (i + 1 until parts.size).firstOrNull { days[it] != null } ?: return Day.UNCLEAR
-        return if (parts.subList(i + 1, tail + 1).all { it.replace(TIMES, " ").isBlank() }) day else Day.UNCLEAR
+    /** [said]: their sentences, the current one last. Waking up after "last night" is this morning. */
+    fun of(sent: String, said: List<String>, today: LocalDate, waking: Boolean = false): Day {
+        val yesterday = today.minusDays(1)
+        if (sent.isBlank()) {
+            val now = said.lastOrNull().orEmpty().let { if (waking) it.replace(NIGHT, " ") else it }
+            return if (ANOTHER.findAll(now).none { !it.value.equals(today.dayOfWeek.name, true) }) Day(today)
+            else Day(today, "they named another day. Nothing was saved. Send date: $yesterday if it was yesterday, $today if this part is about today")
+        }
+        val day = SentDay.of(sent) ?: return Day(today, "date must be YYYY-MM-DD")
+        return Day(day, when {
+            day == today -> null
+            day > today -> "$day hasn't come yet. Nothing was saved"
+            day < yesterday -> "only today and yesterday can be logged by voice. Nothing was saved. Tell them to add that day in Meru"
+            // The current sentence decides when it names a day. An answer may be about one named before it.
+            (said.takeLast(1).takeIf { ANOTHER.containsMatchIn(it.firstOrNull().orEmpty()) } ?: said).any { names(it, day) } -> null
+            else -> "they didn't say it was yesterday. Nothing was saved. Leave date out for today, or ask"
+        })
     }
 
-    /** "Last night" at [t]: that evening, or the small hours after it. How many days back, and the time meant. */
-    fun lastNight(t: LocalTime, text: String): Pair<Long, LocalTime> = when {
-        t.hour == 12 -> 0L to t.minusHours(12)
-        t.hour < 5 || t.hour < 12 && MORNING.containsMatchIn(text.lowercase()) -> 0L to t
-        t.hour < 12 -> 1L to t.plusHours(12)
-        else -> 1L to t
-    }
+    /** Whether [said] calls [day] yesterday, last night or by its name. */
+    private fun names(said: String, day: LocalDate) =
+        ANOTHER.findAll(said).any { it.value.startsWith("yesterday", true) || NIGHT.matches(it.value) || it.value.endsWith(day.dayOfWeek.name, true) }
+
+    /** "Last night" at one is after midnight, so today; at nine it is 21:00. Null: [at] on [day] can be that night. */
+    fun notThatNight(said: String, day: LocalDate, at: LocalTime, today: LocalDate): String? =
+        if (day == today || at.hour >= 12 || !NIGHT.containsMatchIn(said) || ANOTHER.findAll(said).any { !NIGHT.matches(it.value) }) null
+        else "$at on $day is the morning before last night. Nothing was saved. After midnight is $today; for the evening send at in 24 hours"
 
     /** The words without the day, which name nothing. */
-    fun without(text: String) = text.replace(DAY_WORDS, " ")
+    fun without(text: String) = text.replace(ANOTHER, " ")
 
-    private fun clauses(text: String) = text.lowercase().replace('\u2019', '\'').split(CLAUSE).filter { it.isNotBlank() }
-    private fun plain(text: String) = text.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }.joinToString(" ")
-
-    private fun read(part: String): Day? {
-        val t = part.replace(COMPARED, " ").let { if (EATEN_LATER.containsMatchIn(it)) it.replace(OF_THAT_DAY, " ") else it }
-        return when {
-            OLD.containsMatchIn(t) -> Day.OLDER
-            NIGHT.containsMatchIn(t) -> Day.LAST_NIGHT
-            YESTERDAY.containsMatchIn(t) -> Day.YESTERDAY
-            NOW.containsMatchIn(t) -> Day.TODAY
-            else -> null
-        }
-    }
-
-    private val CLAUSE = Regex("""\s*(?:,|;|\.(?!\d)|\bbut\b|\band\b|\bthough\b)\s*""")
-    private val NIGHT = Regex("""\b(last|yesterday) (night|evening)\b""")
-    private val YESTERDAY = Regex("""\byesterday\b""")
-    private val NOW = Regex("""\b(today|tonight|this (morning|afternoon|evening)|just now)\b""")
-    private val OLD = Regex("""\b(day|night|evening) before (yesterday|last)\b|\b(days?|nights?|weeks?|months?) ago\b|\blast (week|weekend|month|year|(mon|tues|wednes|thurs|fri|satur|sun)day)\b""")
-    /** "More than yesterday", "since last week": a day to compare with, not the day it was done. */
-    private val COMPARED = Regex("""\b(than|as|like|since|until|till|unlike) (i did |it was |we did )?(the day before )?(yesterday|last \w+)\b""")
-    /** "Yesterday's leftovers", "the rice from last night for lunch": made then, eaten now. */
-    private val EATEN_LATER = Regex("""\bleft ?overs?\b|\bfor (breakfast|lunch|dinner|a snack)\b""")
-    private val OF_THAT_DAY = Regex("""\b(yesterday|last (night|evening))'s\b|\bfrom (yesterday|last (night|evening))\b""")
-    private val LEADS = Regex("""^((so|well|okay|ok|yes|yeah|and|oh) )*(yesterday|last (night|evening))\b""")
-    private val DAY_WORDS = Regex("""\b(the )?day before yesterday\b|\byesterday( (morning|afternoon|evening|night))?('s)?|\blast (night|evening)('s)?|\bfrom (?=yesterday|last night)""", RegexOption.IGNORE_CASE)
-    private val MORNING = Regex("""\ba\.?\s?m\b|\d\s?am\b|\bin the morning\b""")
-    /** Amounts, times and meals: more about the same thing, not something new. */
-    private val TIMES = Regex("""\b(yesterday|last|morning|afternoon|evening|night|breakfast|lunch|dinner|snack|at|around|about|on|for|a|an|the|half|quarter|past|to|hours?|hrs?|minutes?|mins?|[ap]\.?m\.?|o'?clock|both|all|of|them|it|was|""" +
-        """one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|\d+(:\d+)?([ap]m)?)\b|[^\p{L}\p{N}]""")
+    private val NIGHT = Regex("""\b(last|yesterday) (night|evening)\b""", RegexOption.IGNORE_CASE)
+    private const val WEEKDAY = "(mon|tues|wednes|thurs|fri|satur|sun)day"
+    private val ANOTHER = Regex("""\b(day|night|evening) before (yesterday|last)\b|\byesterday( (morning|afternoon|evening|night))?\b|\blast (night|evening|week|weekend|month|$WEEKDAY)\b|\b(days?|nights?|weeks?|months?) ago\b|\b$WEEKDAY\b""", RegexOption.IGNORE_CASE)
 }

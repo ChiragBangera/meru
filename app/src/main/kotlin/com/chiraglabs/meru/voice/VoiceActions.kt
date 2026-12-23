@@ -95,7 +95,10 @@ class VoiceActions(
     /** Meru Live starts anew: a suggestion from before is over. */
     suspend fun newConversation() = lock.withLock { plan?.end() }
 
-    private val liveLog = LiveLog(repo, db, now, zone, ::remember)
+    /** What they said lately, the current sentence last: what a day the voice sends is held against. */
+    private var said = emptyList<String>()
+
+    private val liveLog = LiveLog(repo, db, now, zone, ::remember) { sent, waking -> SpokenDay.of(sent, said, today, waking) }
 
     /** One action. [args] as the model sent them; [heard] = what the user actually said lately, newest last. */
     suspend fun call(name: String, rawArgs: JSONObject, heard: List<String> = emptyList()): JSONObject = lock.withLock {
@@ -103,7 +106,7 @@ class VoiceActions(
         val args = JSONObject().apply { rawArgs.keys().forEach { k -> val v = rawArgs.opt(k); put(k, if (v is String && v.length > MAX_TEXT) v.take(MAX_TEXT) else v) } }
         val current = heard.lastOrNull().orEmpty()
         val spoken = current.ifBlank { args.optString("said") }
-        liveLog.earlier = heard.dropLast(1).lastOrNull().orEmpty()
+        said = heard.dropLast(1) + spoken
         // A model may verify today's list between asking about a meal and routing the answer.
         if (name !in setOf(VoiceContract.LOG_DAY, VoiceContract.CHECK_HABIT, VoiceContract.ADD_HABIT,
                 VoiceContract.GET_TODAY, VoiceContract.FIND, VoiceContract.REPORT, VoiceContract.GET_STATS, VoiceContract.FIND_EVENTS, VoiceContract.FOLLOW_CALENDAR, VoiceContract.PLAN)) liveLog.clear()
@@ -114,11 +117,11 @@ class VoiceActions(
                 VoiceContract.GET_STATS -> stats(args.optString("span"), args.optString("habit"))
                 VoiceContract.REPORT -> Reports(reportData(), now(), zone).run(args)
                 VoiceContract.FIND -> find(args.optString("query"))
-                VoiceContract.CHECK_HABIT -> checkHabit(args, spoken, current.isNotBlank(), heard)
-                VoiceContract.ADD_COUNT -> sameDrink(args.optString("habit"), args.optDouble("amount", 1.0), args.optString("said"), spoken, heard, filed = true)
-                    ?: addCount(args.optString("habit"), args.optDouble("amount", 1.0), args.optString("said"), heard, args.optString("at"), spoken)
-                VoiceContract.LOG_MINUTES -> logMinutes(args.optString("habit"), args.optDouble("minutes", 0.0), args.optString("said"), heard, args.optString("at"), spoken)
-                VoiceContract.TICK_STEP -> tickStep(args.optString("habit"), args.optString("step"), args.optBoolean("done", true), args.optString("said"), heard)
+                VoiceContract.CHECK_HABIT -> checkHabit(args, spoken, current.isNotBlank())
+                VoiceContract.ADD_COUNT -> sameDrink(args, args.optString("habit"), args.optDouble("amount", 1.0), spoken, filed = true)
+                    ?: addCount(args, args.optString("habit"), args.optDouble("amount", 1.0), args.optString("said"), spoken)
+                VoiceContract.LOG_MINUTES -> logMinutes(args, args.optDouble("minutes", 0.0), args.optString("said"), spoken)
+                VoiceContract.TICK_STEP -> tickStep(args)
                 VoiceContract.ADD_HABIT -> liveLog.answerCreate(args, current) ?: run {
                     liveLog.clear()
                     addHabit(args, heard)
@@ -143,7 +146,7 @@ class VoiceActions(
                 VoiceContract.ANSWER_EVENT -> args.optString("id").let { id -> plan?.takeIf { it.owns(id) }?.answer(id) ?: events?.answer(args) }?.let(::keep) ?: noCalendar()
                 VoiceContract.PLAN -> plan?.run(args, heard)?.let(::keep) ?: err("this Meru can't plan by voice")
                 VoiceContract.FOLLOW_CALENDAR -> events?.follow(args, heard)?.let(::keep) ?: noCalendar()
-                VoiceContract.LOG_DAY -> countedDrink(args, spoken, heard) ?: liveLog.run(args, spoken, hasTranscript = current.isNotBlank())
+                VoiceContract.LOG_DAY -> countedDrink(args, spoken) ?: liveLog.run(args, spoken, hasTranscript = current.isNotBlank())
                 VoiceContract.ADD_NOTE -> addNote(args)
                 else -> err("unknown action $name")
             }
@@ -327,44 +330,24 @@ class VoiceActions(
         val past = day != this@VoiceActions.day
     }
 
-    /**
-     * The day [h] was done, in the person's own words: today, or yesterday when they say so. Null, with
-     * the reason in [miss], when it can't go where they mean: it never lands on today instead.
-     * [said] is the voice's pick of their words; [also] more names for it, such as its steps.
-     */
-    private fun doneOn(h: HabitEntity, said: String, heard: List<String>, atRaw: String = "", also: List<String> = emptyList()): Done? {
-        val names = (listOf(h.title) + (if (h.trackingMode == TrackingMode.COUNT.ordinal) listOf(unit(h)) else emptyList()) + also).flatMap { words(it) }.filter { it !in STOP }
-        fun about(s: String) = words(SpokenDay.without(s)).any { w -> w !in STOP && names.any { same(w, it) } }
-        val current = heard.lastOrNull().orEmpty()
-        var text = current.ifBlank { said }
-        var saidDay = SpokenDay.of(text, said, ::about)
-        // "I read yesterday." "How long?" "Thirty minutes": an answer is about the day of the sentence it belongs to.
-        if (saidDay == null && current.isNotBlank() && !about(current)) {
-            val before = heard.dropLast(1)
-            val own = before.lastOrNull(::about)
-            if (own != null) { text = own; saidDay = SpokenDay.of(own, names = ::about) }
-            else if (before.lastOrNull()?.let { SpokenDay.of(it) } !in setOf(null, SpokenDay.Day.TODAY)) saidDay = SpokenDay.Day.UNCLEAR
-        }
-        val night = saidDay == SpokenDay.Day.LAST_NIGHT
-        when (saidDay) {
-            SpokenDay.Day.OLDER -> { miss = err("only today and yesterday can be logged by voice. Nothing was saved. Tell them to add that day in Meru."); return null }
-            SpokenDay.Day.UNCLEAR -> { miss = err("their words don't settle which day ${h.title} was, today or yesterday. Nothing was saved. Call again with said = only their words about this one, or ask which day."); return null }
-            else -> Unit
-        }
-        var date = if (night || saidDay == SpokenDay.Day.YESTERDAY) today.minusDays(1) else today
-        val at = atRaw.trim().takeIf { it.isNotEmpty() }?.let { raw ->
-            var t = clock(raw) ?: run { miss = err("at must be HH:MM"); return null }
-            if (night) SpokenDay.lastNight(t, text).let { (back, meant) -> date = today.minusDays(back); t = meant }
-            date.atTime(t).atZone(zone).toInstant().toEpochMilli().also { if (it > now()) { miss = err("$raw is later than now; ask when they did it"); return null } }
-        }
-        val d = date.atStartOfDay(zone).toInstant().toEpochMilli()
-        if (d != day && Schedule.startOfDayMillis(h.createdAt) > d) {
-            miss = err("${h.title} was only added today, so yesterday can't be logged on it. Nothing was saved; tell them."); return null
-        }
-        return Done(d, at)
+    /** The day the voice sent for [h], today when it sent none, and the time. Null, with the reason in [miss], when it can't go there. */
+    private fun doneOn(h: HabitEntity, a: JSONObject): Done? {
+        val on = SpokenDay.of(a.optString("date"), said, today)
+        val raw = a.optString("at").trim()
+        val t = if (raw.isEmpty()) null else clock(raw)
+        val at = t?.let { on.date.atTime(it).atZone(zone).toInstant().toEpochMilli() }
+        val d = on.date.atStartOfDay(zone).toInstant().toEpochMilli()
+        miss = err(on.error ?: when {
+            raw.isNotEmpty() && t == null -> "at must be HH:MM"
+            at != null && at > now() -> "$raw is later than now; ask when they did it"
+            else -> t?.let { SpokenDay.notThatNight(said.last(), on.date, it, today) } ?:
+                if (d == day || Schedule.startOfDayMillis(h.createdAt) <= d) return Done(d, at)
+                else "${h.title} was only added today, so yesterday can't be logged on it. Nothing was saved; tell them"
+        })
+        return null
     }
 
-    private suspend fun checkHabit(args: JSONObject, spoken: String, hasTranscript: Boolean, heard: List<String> = emptyList()): JSONObject {
+    private suspend fun checkHabit(args: JSONObject, spoken: String, hasTranscript: Boolean): JSONObject {
         val done = args.optBoolean("done", true)
         if (!done && spoken.isNotBlank() &&
             !Regex("""\b(uncheck|untick|undo|reopen|clear|remove|reverse|not done|didn't|did not|mark .*open)\b""",
@@ -374,7 +357,7 @@ class VoiceActions(
         if (done) liveLog.fromCheck(h, args, spoken, hasTranscript)?.let { return it }
         liveLog.clear()
         // "I had lunch at 3", said at 10 pm: done at 15:00, not at the moment it was said.
-        val on = doneOn(h, args.optString("said"), heard, args.optString("at"), decodeSteps(h.stepsJson).map { it.title }) ?: return miss!!
+        val on = doneOn(h, args) ?: return miss!!
         val d = on.day
         val at = on.at
         val before = db.habitDao().completionForDay(h.id, d)
@@ -434,11 +417,11 @@ class VoiceActions(
 
     private suspend fun rowDone(h: HabitEntity) = rows().firstOrNull { it.habit.id == h.id }?.doneToday == true
 
-    private suspend fun addCount(ref: String, amount: Double, said: String, heard: List<String>, atRaw: String, spoken: String, filed: Boolean = false): JSONObject {
+    private suspend fun addCount(a: JSONObject, ref: String, amount: Double, said: String, spoken: String, filed: Boolean = false): JSONObject {
         val h = habit(ref, said) ?: return miss!!
         if (h.trackingMode != TrackingMode.COUNT.ordinal) return wrongKind(h, "add_count")
         if (amount == 0.0) return err("say how many")
-        val on = doneOn(h, said, heard, atRaw) ?: return miss!!
+        val on = doneOn(h, a) ?: return miss!!
         val at = on.at ?: now()
         val d = on.day
         when {
@@ -476,11 +459,11 @@ class VoiceActions(
     }
 
     /** The voice may both count a drink and log it for one sentence. That is still one drink. */
-    private suspend fun sameDrink(ref: String, amount: Double, said: String, spoken: String, heard: List<String>, filed: Boolean): JSONObject? {
+    private suspend fun sameDrink(a: JSONObject, ref: String, amount: Double, spoken: String, filed: Boolean): JSONObject? {
         val c = counted?.takeIf { it.habit.equals(ref.trim(), true) && it.amount == amount && sameSentence(it.spoken, spoken) && it.filed == filed && now() - it.at < SAME_DRINK_MS } ?: return null
         val h = habits().firstOrNull { "h${it.id}" == c.habit } ?: return null
         // "A glass yesterday and a glass today" is two.
-        if (doneOn(h, said, heard)?.day != c.day) return null
+        if (doneOn(h, a)?.day != c.day) return null
         return ok("Already saved. ${h.title}: ${progress(h, c.day)}.").put("changed", false)
     }
 
@@ -488,7 +471,7 @@ class VoiceActions(
      * A drink you count belongs on its habit, as a tap would put it there, however the voice filed
      * it. Null: no habit counts it, so it is a line in the day log.
      */
-    private suspend fun countedDrink(a: JSONObject, spoken: String, heard: List<String>): JSONObject? {
+    private suspend fun countedDrink(a: JSONObject, spoken: String): JSONObject? {
         if (a.optString("kind") != "drink") return null
         val said = a.optString("said").ifBlank { spoken }
         val drink = words(a.optString("what").ifBlank { said }).filter { it !in STOP && it !in DRINKING }
@@ -501,7 +484,7 @@ class VoiceActions(
         }.singleOrNull() ?: return null
         val amount = howMany(said, unit(h)) ?: howMany(a.optString("what"), unit(h))
             ?: return err("h${h.id} ${h.title} counts this, in ${unit(h)}. Use add_count with habit h${h.id} and how many; ask only if they didn't say.")
-        return (sameDrink("h${h.id}", amount, said, spoken, heard, filed = false) ?: addCount("h${h.id}", amount, said, heard, a.optString("at"), spoken, filed = true))
+        return (sameDrink(a, "h${h.id}", amount, spoken, filed = false) ?: addCount(a, "h${h.id}", amount, said, spoken, filed = true))
             .put("resolved_as", VoiceContract.ADD_COUNT)
     }
 
@@ -521,10 +504,10 @@ class VoiceActions(
         return if (near.takeLast(2).any { it in setOf("a", "an", "another") }) 1.0 else null
     }
 
-    private suspend fun logMinutes(ref: String, minutes: Double, said: String, heard: List<String>, atRaw: String, spoken: String): JSONObject {
-        val h = habit(ref, said) ?: return miss!!
+    private suspend fun logMinutes(a: JSONObject, minutes: Double, said: String, spoken: String): JSONObject {
+        val h = habit(a.optString("habit"), said) ?: return miss!!
         if (minutes <= 0) return err("say how many minutes")
-        val on = doneOn(h, said, heard, atRaw) ?: return miss!!
+        val on = doneOn(h, a) ?: return miss!!
         if (!on.past && on.at == null && h.trackingMode == TrackingMode.MINUTES.ordinal) {
             // "Okay, stop. I did 12 minutes": the timer's minutes, whichever of the two actions comes first.
             timer?.current()?.takeIf { it.habitId == h.id && STOPS.containsMatchIn(spoken.lowercase()) }?.let { return timed(Stopped(it, now()).also { s -> stopped = s; timer.discard() }, minutes) }
@@ -536,20 +519,22 @@ class VoiceActions(
                 repo.addEffort(h, d, minutes, at = on.at ?: now())
                 remember("minutes ${h.title}") { repo.removeEffort(h, d, minutes) }
             }
-            TrackingMode.DONE.ordinal -> return checkHabit(JSONObject().put("habit", "h${h.id}").put("said", said).put("at", atRaw), said, hasTranscript = false, heard)
+            TrackingMode.DONE.ordinal -> return checkHabit(JSONObject(a.toString()).put("habit", "h${h.id}"), said, hasTranscript = false)
             else -> return wrongKind(h, "log_minutes")
         }
         return ok("${h.title}: ${progress(h, d)}.")
     }
 
-    private suspend fun tickStep(ref: String, stepRef: String, done: Boolean, said: String, heard: List<String>): JSONObject {
+    private suspend fun tickStep(a: JSONObject): JSONObject {
+        val stepRef = a.optString("step")
+        val done = a.optBoolean("done", true)
         val d = day
-        val h = habit(ref, said, extra = { x -> decodeSteps(x.stepsJson, forDay = d).map { it.title } }) ?: return miss!!
+        val h = habit(a.optString("habit"), a.optString("said"), extra = { x -> decodeSteps(x.stepsJson, forDay = d).map { it.title } }) ?: return miss!!
         val steps = decodeSteps(h.stepsJson, forDay = d)
         if (steps.isEmpty()) return err("${h.title} has no steps; use check_habit")
         // Meru keeps which steps are done for today only.
-        if ((doneOn(h, said, heard, also = steps.map { it.title }) ?: return miss!!).past) {
-            return err("a step can only be ticked for today, and they said yesterday. Nothing was saved; tell them. If they did all of ${h.title} yesterday, use check_habit.")
+        if ((doneOn(h, a) ?: return miss!!).past) {
+            return err("a step can only be ticked for today. Nothing was saved; tell them. If they did all of ${h.title} yesterday, use check_habit.")
         }
         val i = pick(stepRef, steps.map { it.title })
             ?: return err("no step '$stepRef' in ${h.title}. Steps: ${steps.mapIndexed { n, s -> "${n + 1} ${s.title}" }.joinToString(", ")}")
@@ -582,8 +567,8 @@ class VoiceActions(
         if (!total && kind != TrackingMode.DONE && spokenTarget > 0 && spokenTarget !in said) return err("the user didn't say a daily target of ${num(spokenTarget)}. Ask them how many a day.")
         val proposedDone = a.optDouble("done_today", 0.0)
         if (kind != TrackingMode.DONE && proposedDone > 0 && proposedDone !in said) return err("the user didn't say they did ${num(proposedDone)}. Leave done_today out or ask.")
-        if (proposedDone > 0 && heard.mapNotNull { SpokenDay.of(it) }.let { it.isNotEmpty() && SpokenDay.Day.TODAY !in it }) {
-            return err("they didn't do it today, and a new habit starts today. Leave done_today out, and tell them yesterday can't be logged on it.")
+        if (proposedDone > 0 && heard.any { SpokenDay.of("", listOf(it), today).error != null }) {
+            return err("they named another day, and a new habit starts today. Leave done_today out. If they did it today, add that after it.")
         }
         val all = db.habitDao().observeAllIncludingDeleted().first().filter { !it.deleted }
         all.firstOrNull { it.title.equals(title, true) || matches(title, it.title) }?.let {

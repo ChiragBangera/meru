@@ -113,7 +113,7 @@ class Tools(
             // Meru holds a plan against their words itself.
             if (name == PlanActions.NAME) return plan.run(args)
             val normalized = when {
-                meal != null -> JSONObject().put("kind", "meal").put("label", meal)
+                meal != null -> JSONObject().put("kind", "meal").put("label", meal).putOpt("date", args.opt("date"))
                 aboutLog && EXISTING_CHECK.matches(words) ->
                     JSONObject().put("kind", "reply").put("choice", "check")
                 // "Always just log it" is about that report even if the model sent kind=meal (not reply).

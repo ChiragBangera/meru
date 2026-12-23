@@ -26,6 +26,9 @@ internal object ActionCatalogue {
         // What goes in it is said once, in the instructions: "pass their own words as said".
         val said = str()
         val off = bool("false to untick")
+        // When it was done: only if said, and which day only if it wasn't today. Also said once, in the instructions.
+        val date = str()
+        val at = str()
         val whenDesc = str("HH:MM, after <moment or habit>, before <moment>, or anytime")
         val remindAt = str("Untimed event: time that day, or none, as they chose")
         val remindBefore = num("Minutes before; 0 = at the time, -1 = none")
@@ -39,7 +42,7 @@ internal object ActionCatalogue {
             .put(fn("get_today", "Full detail of today."))
             .apply {
                 // Meru's report engine answers any question about the past; an older Meru only has get_stats.
-                if (report) put(fn("report", "The user's history, worked out by Meru.", JSONObject()
+                if (report) put(fn("report", "The user's history.", JSONObject()
                     .put("about", str("Id, tag, habits, tasks or everything"))
                     .put("measure", str("times, amount, consistency, streak, days, log, tasks_done, sessions, plan, sleep, meals or notes"))
                     .put("range", str("today, yesterday, this_week, last_week, last_7_days, this_month, last_month, last_30_days, this_year or all_time"))
@@ -48,10 +51,10 @@ internal object ActionCatalogue {
                 else put(fn("get_stats", "How habits went, as Meru's Effort page shows it.", JSONObject().put("span", str("week, month or year")).put("habit", str("Habit id, for one"))))
             }
             .put(fn("find", "Find habits or tasks by words.", JSONObject().put("query", str()), listOf("query")))
-            .put(fn("check_habit", "Mark a habit done or not.", JSONObject().put("habit", habit).put("said", said).put("done", off).put("at", str("If said")), listOf("habit", "said")))
-            .put(fn("add_count", "Add to a count habit; negative corrects.", JSONObject().put("habit", habit).put("said", said).put("amount", num()).put("at", str("If said")), listOf("habit", "said", "amount")))
-            .put(fn("log_minutes", "Log minutes done on a time habit.", JSONObject().put("habit", habit).put("said", said).put("minutes", num()).put("at", str("If said")), listOf("habit", "said", "minutes")))
-            .put(fn("tick", "Tick or untick a habit's step or a task's checklist item.", JSONObject().put("in", str("Habit or task id")).put("item", str("Number or words")).put("said", said).put("done", off), listOf("in", "item", "said")))
+            .put(fn("check_habit", "Mark a habit done or not.", JSONObject().put("habit", habit).put("said", said).put("done", off).put("date", date).put("at", at), listOf("habit", "said")))
+            .put(fn("add_count", "Add to a count habit; negative corrects.", JSONObject().put("habit", habit).put("said", said).put("amount", num()).put("date", date).put("at", at), listOf("habit", "said", "amount")))
+            .put(fn("log_minutes", "Log minutes done on a time habit.", JSONObject().put("habit", habit).put("said", said).put("minutes", num()).put("date", date).put("at", at), listOf("habit", "said", "minutes")))
+            .put(fn("tick", "Tick a habit's step or a task's checklist item.", JSONObject().put("in", str("Habit or task id")).put("item", str("Number or words")).put("said", said).put("done", off).put("date", date), listOf("in", "item", "said")))
             .put(
                 fn(
                     "add_habit", "Only if find has no match.",
@@ -65,7 +68,7 @@ internal object ActionCatalogue {
             )
             .put(
                 fn(
-                    "update_habit", "Change a habit's fields, schedule, plan, reminder or steps.",
+                    "update_habit", "Change a habit.",
                     JSONObject().put("habit", habit).put("said", said).put("title", str()).put("target", num())
                         .put("unit", str()).put("how_often", str()).put("when", str())
                         .put("remind_at", str("HH:MM or none")).put("add_steps", strs())
@@ -79,7 +82,7 @@ internal object ActionCatalogue {
                 if (states.isNotEmpty()) put(fn("habit_state", "A habit's state. Paused: off Today, streak safe.", JSONObject().put("habit", habit).put("do", str(either(states)))
                     .put("until", str("Pause: the day it comes back, if said")).put("said", said), listOf("habit", "do")))
                 val timer = listOf("start", "stop", "pause", "resume").filter { has("${it}_timer") }
-                if ("start" in timer && "stop" in timer) put(fn("timer", "Focus timer for a time habit.", JSONObject().put("do", str(either(timer)))
+                if ("start" in timer && "stop" in timer) put(fn("timer", "Focus timer.", JSONObject().put("do", str(either(timer)))
                     .put("habit", str("To start: habit id")).put("minutes", num("Only if they say how long")).put("said", said), listOf("do")))
             }
             .put(
@@ -108,7 +111,7 @@ internal object ActionCatalogue {
             .apply { if (has("delete_task")) put(fn("delete_task", "Delete a task.", JSONObject().put("task", task).put("said", said), listOf("task"))) }
             .put(
                 fn(
-                    "add_events", "Add events: from_list for looked-up ones; events only for up to 3 the user told you. Told a day but no time: add them as told, without start_time; never ask for a time.",
+                    "add_events", "Add events: from_list for looked-up ones; events only for up to 3 the user told you. A day but no time: add without start_time; never ask for a time.",
                     JSONObject()
                         .put("from_list", str())
                         .put("pick", str("all, first N, or row numbers"))
@@ -158,7 +161,7 @@ internal object ActionCatalogue {
                     put(fn("log", "Day log. Good night = sleep now. Do not infer meals.", JSONObject()
                         .put("kind", str("sleep, wake, meal, snack, drink, note, reply")).put("label", str("breakfast, lunch or dinner"))
                         .put("choice", str("check, log, create, convert, cancel, correct, ask")).put("which", num("Option number"))
-                        .put("what", str("Food, drink or note")).put("at", str()).put("said", said), listOf("kind", "said")))
+                        .put("what", str("Food, drink or note")).put("date", date).put("at", str()).put("said", said), listOf("kind", "said")))
                 }
             }
             .put(fn("undo", "Undo your last change."))

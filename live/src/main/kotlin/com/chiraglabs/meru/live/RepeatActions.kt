@@ -21,9 +21,7 @@ internal class RepeatActions(
     private fun signature(name: String, args: JSONObject): String? {
         if (name !in Brain.WRITES || name == "log") return null
         if (name == "undo" && SEVERAL.containsMatchIn(heard().lastOrNull().orEmpty().lowercase())) return null
-        // "A glass yesterday and a glass today": the same action twice, for two days.
-        val twoDays = heard().lastOrNull().orEmpty().lowercase().let { TODAY.containsMatchIn(it) && BEFORE.containsMatchIn(it) }
-        return name + (if (twoDays) args.optString("said").lowercase() else "") + args.keys().asSequence().filter { it != "said" }.sorted().joinToString { k ->
+        return name + args.keys().asSequence().filter { it != "said" }.sorted().joinToString { k ->
             val v = args.opt(k)
             "$k=" + if (v is Number) v.toDouble().toString() else v.toString().trim().lowercase()
         }
@@ -51,8 +49,6 @@ internal class RepeatActions(
     private companion object {
         /** Actions that add something each time, so a repeat does harm. */
         private val ADDS = setOf("add_count", "log_minutes", "add_task", "add_habit", "add_events")
-        private val TODAY = Regex("""\b(today|this (morning|afternoon|evening))\b""")
-        private val BEFORE = Regex("""\b(yesterday|last (night|evening))\b""")
         /** "Undo both", "undo the last two things". */
         private val SEVERAL = Regex("""\b(both|all|everything|two|three|four|five|twice|last \d+|[2-9])\b""")
     }

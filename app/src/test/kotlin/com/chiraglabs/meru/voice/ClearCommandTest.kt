@@ -155,7 +155,7 @@ class ClearCommandTest {
     @Test fun yesterdaysMealTicksYesterday() {
         add("Dinner")
         says("I had dinner at 9 pm yesterday")
-        saved("log", call("log", "kind" to "meal", "label" to "dinner", "at" to "21:00"))
+        saved("log", call("log", "kind" to "meal", "label" to "dinner", "at" to "21:00", "date" to today.minusDays(1).toString()))
         assertEquals(at(today.minusDays(1), 0, 0), ticks().single().day)
         assertEquals(at(today.minusDays(1), 21, 0), entries().single().at)
     }

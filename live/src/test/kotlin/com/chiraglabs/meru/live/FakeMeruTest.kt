@@ -357,6 +357,12 @@ class FakeMeruTest {
         assertTrue(call("update_habit", "habit" to pages.id, "target" to 10).getString("error").contains("no daily target"))
     }
 
+    @Test fun anotherDayIsNotPutOnToday() {
+        val before = meru.snapshot()
+        assertTrue(call("check_habit", "habit" to before.habits.first().id, "date" to clock.toLocalDate().minusDays(1).toString()).has("error"))
+        assertEquals(before, meru.snapshot())
+    }
+
     @Test fun aRuleSaidOnItsOwnLogsNoMeal() {
         val m = FakeMeru(now = { clock }, zone = ZoneId.of("Asia/Kolkata"), existingLunch = true)
         fun log(said: String) = m.call("log_day", JSONObject().put("kind", "meal").put("label", "lunch").put("said", said))

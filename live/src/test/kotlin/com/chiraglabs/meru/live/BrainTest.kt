@@ -284,6 +284,16 @@ class BrainTest {
         assertTrue("instructions ${instructions.length} + tools ${tools.length} chars", instructions.length + tools.length < 15_000)
     }
 
+    @Test fun whatWasDoneCanBeGivenItsDay() {
+        val tools = Brain.tools()
+        for (name in listOf("check_habit", "add_count", "log_minutes", "tick", "log")) {
+            val tool = (0 until tools.length()).map { tools.getJSONObject(it) }.single { it.getString("name") == name }
+            val date = tool.getJSONObject("parameters").getJSONObject("properties").optJSONObject("date")
+            assertEquals(name, "STRING", date?.optString("type"))
+        }
+        assertTrue(Brain.instructions("English", Evals.NOW, Evals.ZONE, meru()).contains("date only if that part wasn't today"))
+    }
+
     @Test fun aTaskCanBeGivenALength() {
         val tools = Brain.tools()
         for (name in listOf("add_task", "update_task")) {
