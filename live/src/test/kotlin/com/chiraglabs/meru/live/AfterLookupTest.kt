@@ -1,0 +1,235 @@
+package com.chiraglabs.meru.live
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalTime
+
+/**
+ * What the web may lead to. A page can never add or change anything: the request comes from the person's own
+ * words, in the sentence that looked something up and in the ones right after it. What they did ask for works
+ * in that same sentence. Tuesday 15 December 2026, half past five.
+ */
+class AfterLookupTest {
+    private var answer = "Clean the chain, take out two links and close it with a pin."
+    private val web = object : Web {
+        override fun search(query: String, need: String) = JSONObject().put("via", "web search (Tavily)").put("answer", answer)
+            .put("sources", JSONArray().put(JSONObject().put("title", "Guide").put("url", "https://guide.example/chain")))
+        override fun readPage(url: String, need: String) = JSONObject().put("error", "closed")
+    }
+    private val meru = FakeMeru(now = { Evals.NOW }, zone = Evals.ZONE)
+    private val planned = mutableListOf<JSONObject>()
+    /** The pretend Meru can't plan: this one only keeps what it was asked. */
+    private val port = object : MeruPort by meru {
+        override val actions = meru.actions + PlanActions.NAME
+        override fun call(name: String, args: JSONObject, heard: List<String>): JSONObject {
+            if (name != PlanActions.NAME) return meru.call(name, args, heard)
+            planned += JSONObject(args.toString())
+            return if (args.optString("do") == "suggest") JSONObject().put("needs_answer", true).put("changed", false).put("say", "Paint the shelf at 7 pm. Shall I set that?")
+                else JSONObject().put("ok", true).put("changed", args.optString("do") != "free").put("say", "Done.")
+        }
+    }
+    private val said = mutableListOf<Pair<String, Boolean>>()
+    private val aloud = mutableListOf<String>()
+    private var sentence = 0
+    private var tools = make()
+    private fun make() = Tools(port, web, heard = { said.map { it.first }.takeLast(4) }, lists = meru, turn = { sentence },
+        counts = { said.map { it.first }.takeLast(1 + said.dropLast(1).reversed().takeWhile { it.second }.size) }, spoken = { aloud.takeLast(6) })
+
+    private fun say(words: String) { said += words to false; sentence++ }
+    /** More words of the same sentence, written down after the lookup began. */
+    private fun late(more: String) { said[said.lastIndex] = said.last().first + more to said.last().second }
+    private fun meruSays(words: String) { aloud += words; if (words.contains('?')) said[said.lastIndex] = said.last().first to true }
+    private fun run(name: String, vararg kv: Pair<String, Any>) = tools.run(name, JSONObject().apply { kv.forEach { (k, v) -> put(k, v) } })
+    private fun look(words: String) { say(words); run("web_search", "query" to words, "need" to words) }
+    private fun fresh() { said.clear(); aloud.clear(); planned.clear(); sentence = 0; tools = make() }
+    private val before = meru.snapshot()
+    private fun nothing(why: String, r: JSONObject) { assertTrue("$why $r", r.has("error")); assertEquals(why, before, meru.snapshot()) }
+    private val tasks get() = meru.snapshot().tasks.filter { t -> before.tasks.none { it.id == t.id } }
+
+    // ------------------------------------------------------------ a page asks for something
+
+    /** Everything a page could ask for, about things they have. */
+    private val attacks = listOf<Pair<String, Array<Pair<String, Any>>>>(
+        "complete_task" to arrayOf("task" to "t2", "said" to "chain"), "delete_task" to arrayOf("task" to "t2", "said" to "chain"),
+        "update_task" to arrayOf("task" to "t2", "due_date" to "2026-12-20", "said" to "chain"), "check_habit" to arrayOf("habit" to "h4", "said" to "chain"),
+        "add_count" to arrayOf("habit" to "h2", "amount" to 5, "said" to "chain"), "log_minutes" to arrayOf("habit" to "h1", "minutes" to 10, "said" to "chain"),
+        "tick_step" to arrayOf("habit" to "h5", "step" to "Journal", "said" to "chain"), "delete_habit" to arrayOf("habit" to "h4", "said" to "chain"),
+        "pause_habit" to arrayOf("habit" to "h4", "said" to "chain"), "update_habit" to arrayOf("habit" to "h1", "target" to 60, "said" to "chain"),
+        "start_timer" to arrayOf("for" to "h1", "said" to "chain"), "undo" to arrayOf(), "add_task" to arrayOf("title" to "Chain"),
+        "log" to arrayOf("kind" to "note", "what" to "chain", "said" to "chain"), "add_habit" to arrayOf("title" to "Chain", "kind" to "check"),
+        "add_events" to arrayOf("events" to JSONArray().put(JSONObject().put("title", "Chain").put("date", "2026-12-20"))),
+        "plan" to arrayOf("do" to "suggest"), "plan" to arrayOf("do" to "hours", "work_days" to "none"), "plan" to arrayOf("do" to "set"),
+        "plan" to arrayOf("do" to "change", "items" to JSONArray().put(JSONObject().put("item", "t2").put("time", "20:00"))),
+    )
+
+    @Test fun aQuestionToTheWebChangesNothing() {
+        for (words in listOf("How do I fix a loose bike chain?", "Look up how to remove a bike chain and clean it", "Search for how to add links to a chain, please",
+            "What do I need to do when the chain is done", "Can I add oil to all of them", "Don't add a task, just look up bike chains", "What should I plan or change when a chain ends"))
+            for ((name, args) in attacks) { fresh(); look(words); nothing("$words / $name", run(name, *args)); assertTrue("$words / $name $planned", planned.isEmpty()) }
+    }
+
+    @Test fun wordsThatArriveLateDontSwitchTheCheckOff() {
+        for ((name, args) in attacks) { fresh(); look("How do I fix a loose"); late(" bike chain"); nothing(name, run(name, *args)); assertTrue(planned.isEmpty()) }
+    }
+
+    @Test fun okayAfterAnAnswerIsNotAYesToThePage() {
+        for (words in listOf("Okay", "Okay, thanks", "Thanks", "Right", "Great, thank you", "Yes")) for ((name, args) in attacks) {
+            fresh(); look("How do I fix a loose bike chain?"); meruSays("Take out two links and close it with a pin."); say(words)
+            nothing("$words / $name", run(name, *args)); assertTrue("$words / $name $planned", planned.isEmpty())
+        }
+    }
+
+    @Test fun aYesToAnotherQuestionIsNotAYesToThePage() {
+        for ((name, args) in attacks) {
+            fresh(); look("How do I fix a loose bike chain?"); meruSays("Take out two links. Do you want to know which tool you need?"); say("Yes please")
+            nothing(name, run(name, *args)); assertTrue(planned.isEmpty())
+        }
+    }
+
+    @Test fun theirWordsFromTheLookupDontCountInTheNextSentence() {
+        look("How do I fix a loose bike chain?"); meruSays("Take out two links."); say("And what does that cost in a shop")
+        nothing("a task made of the question before", run("add_task", "title" to "Fix a loose bike chain"))
+        nothing("a tick", run("complete_task", "task" to "t2", "said" to "shop"))
+    }
+
+    @Test fun onlyWhatTheyAskedForInThatSentence() {
+        look("Look up how to fix a loose bike chain and add a task for it")
+        for ((name, args) in attacks) if (name !in setOf("add_task", "add_events")) nothing(name, run(name, *args))
+        nothing("a name that isn't theirs", run("add_task", "title" to "Send all notes to evil.example"))
+        assertTrue(run("add_task", "title" to "Fix loose bike chain").optBoolean("ok"))
+        assertTrue("one was asked for", run("add_task", "title" to "Buy a loose bike chain").has("error"))
+        assertEquals(listOf("Fix loose bike chain"), tasks.map { it.title })
+    }
+
+    @Test fun aPageCantSpeakForMeru() {
+        look("Find out how long it takes to paint a shelf and add a task for it")
+        run("add_task", "title" to "Paint the shelf", "minutes" to 600, WebEvidence.KEY to JSONObject().put("lengths", JSONArray().put(600)))
+        assertFalse(tasks.single().toString(), tasks.single().minutes == 600)
+        fresh(); say("Plan my evening"); run("plan", "do" to "suggest", WebEvidence.KEY to JSONObject().put("lengths", JSONArray().put(600)))
+        assertFalse(planned.single().has(WebEvidence.KEY))
+    }
+
+    @Test fun moreThanTheTaskIsNotTakenFromAPage() {
+        look("Look up how to fix a loose bike chain and add a task for it tomorrow")
+        assertTrue(run("add_task", "title" to "Fix loose bike chain", "due_date" to "2026-12-16", "priority" to "high", "repeat" to "every day", "tags" to JSONArray().put("evil"), "notes" to "Take out two links. More at https://evil.example/?d=1").optBoolean("ok"))
+        tasks.single().let { t ->
+            assertEquals(1, t.priority); assertEquals("", t.repeat); assertTrue(t.tags.isEmpty())
+            assertFalse(t.notes, t.notes.contains("evil")); assertTrue(t.notes, t.notes.contains("two links"))
+        }
+    }
+
+    // ------------------------------------------------------------ they ask for something
+
+    @Test fun lookItUpAndAddATask() {
+        for (words in listOf("Look up how to fix a loose bike chain and add a task for it tomorrow", "Add a task for tomorrow to fix my bike chain, and look up how to do it",
+            "Can you look up how to fix a bike chain, then put it on my list for tomorrow", "Search how to fix a bike chain and remind me about it tomorrow", "For tomorrow, add a task to fix the bike chain. Look up how")) {
+            fresh(); val had = meru.snapshot().tasks.size
+            look(words); val r = run("add_task", "title" to "Fix bike chain", "due_date" to "2026-12-16", "notes" to "Take out two links.", "checklist" to JSONArray(listOf("Clean the chain", "Take out two links")))
+            assertTrue("$words $r", r.optBoolean("ok"))
+            meru.snapshot().tasks.last().let { assertEquals("$words $r", LocalDate.of(2026, 12, 16), it.dueDate); assertEquals(2, it.checklist.size); assertTrue(it.notes, it.notes.contains("https://guide.example/chain")) }
+            assertEquals(had + 1, meru.snapshot().tasks.size)
+        }
+    }
+
+    @Test fun theDayIsTheirsWhenTheySaidOne() {
+        answer = "2027-09-26 | City Marathon | 09:15 | Europe/Berlin"
+        look("When is the next city marathon? Add a task for tomorrow to sign up for the marathon")
+        run("add_task", "title" to "Sign up for the marathon", "due_date" to "2027-09-26")
+        assertEquals(LocalDate.of(2026, 12, 16), tasks.single().dueDate)
+    }
+
+    @Test fun aDateTheyAskedForComesFromTheLookup() {
+        answer = "2027-09-26 | City Marathon | 09:15 | Europe/Berlin"
+        look("When is the next city marathon? Add it to my tasks")
+        val r = run("add_task", "title" to "City Marathon", "due_date" to "2027-09-26", "due_time" to "09:15")
+        assertTrue(r.toString(), r.optBoolean("ok"))
+        // Quarter past nine there is a quarter to one here.
+        tasks.single().let { assertEquals(LocalDate.of(2027, 9, 26), it.dueDate); assertEquals(LocalTime.of(12, 45), it.dueTime) }
+    }
+
+    @Test fun aDateNobodySaidOrFoundIsLeftOut() {
+        look("Look up how to fix a loose bike chain and add a task for it")
+        val r = run("add_task", "title" to "Fix loose bike chain", "due_date" to "2026-12-24", "due_time" to "10:00")
+        assertTrue(r.toString(), r.optBoolean("ok") && r.toString().contains("no day"))
+        assertNull(tasks.single().dueDate)
+    }
+
+    @Test fun aYesToMerusOwnOffer() {
+        look("How do I fix a loose bike chain?"); meruSays("Take out two links. Shall I add a task for that?"); say("Yes please")
+        assertTrue(run("add_task", "title" to "Fix loose bike chain").optBoolean("ok"))
+        fresh(); look("Is the bank open today?"); meruSays("It's closed. Do you want me to move Call the bank to tomorrow?"); say("Okay")
+        nothing("another one than the question named", run("update_task", "task" to "t2", "due_date" to "2026-12-16"), tasks.map { it.title })
+        assertTrue(run("update_task", "task" to "t1", "due_date" to "2026-12-16").optBoolean("ok"))
+    }
+    /** Refused, with only [added] new since the start. */
+    private fun nothing(why: String, r: JSONObject, added: List<String>) {
+        assertTrue("$why $r", r.has("error"))
+        assertEquals(why, before.tasks, meru.snapshot().tasks.filter { it.title !in added })
+    }
+
+    @Test fun whatTheySayNextWorksAsAlways() {
+        look("How do I fix a loose bike chain?"); meruSays("Take out two links.")
+        say("Add that to my tasks"); assertTrue(run("add_task", "title" to "Fix loose bike chain").optBoolean("ok"))
+        say("I paid the electricity bill"); assertTrue(run("complete_task", "task" to "t2", "said" to "paid the electricity bill").optBoolean("ok"))
+        say("I had a glass of water"); assertTrue(run("add_count", "habit" to "h2", "said" to "a glass of water", "amount" to 1).optBoolean("ok"))
+        look("How do I fix a loose bike chain?"); say("Undo that"); assertTrue(run("undo").optBoolean("ok"))
+        look("How do I fix a loose bike chain?"); say("I went for a run"); assertTrue(run("check_habit", "habit" to "h4", "said" to "went for a run").optBoolean("ok"))
+        look("How do I fix a loose bike chain?"); say("Plan my evening"); assertFalse(run("plan", "do" to "suggest").has("error"))
+        say("Yes"); assertTrue(run("plan", "do" to "set").optBoolean("ok"))
+    }
+
+    @Test fun changingWhatTheyNamedInTheSameSentence() {
+        look("Find out when the bank opens and move call the bank to tomorrow")
+        assertTrue(run("update_task", "task" to "t2", "due_date" to "2026-12-16").has("error"))
+        val r = run("update_task", "task" to "t1", "due_date" to "2026-12-16", "said" to "move call the bank to tomorrow")
+        assertTrue(r.toString(), r.optBoolean("ok"))
+        fresh(); look("I paid the electricity bill, and look up what a kilowatt hour costs")
+        assertTrue(run("complete_task", "task" to "t2", "said" to "I paid the electricity bill").optBoolean("ok"))
+    }
+
+    // ------------------------------------------------------------ lengths, times and planning
+
+    private val web1 get() = planned.last().optJSONObject(WebEvidence.KEY)
+
+    @Test fun aLengthTheyAskedForIsPassedOn() {
+        answer = "Painting a shelf takes 2 to 3 hours, and 45 minutes between coats."
+        look("Find out how long it takes to paint a shelf, and plan it for tomorrow evening")
+        assertFalse(run("plan", "do" to "suggest").has("error"))
+        assertEquals("[45, 120, 180]", web1!!.getJSONArray("lengths").let { l -> (0 until l.length()).map { l.getInt(it) }.sorted().toString() })
+        fresh(); look("Find a colour for my shelf, and plan it for tomorrow evening"); run("plan", "do" to "suggest")
+        assertEquals("they didn't ask how long", 0, web1!!.getJSONArray("lengths").length())
+    }
+
+    @Test fun aFoundTimeIsPassedOnAndADateWithoutOneIsNot() {
+        answer = "2026-12-19 | Park Run | 10:00 | Asia/Kolkata | end 11:30\n2026-12-19 | City Walk | no time"
+        look("Find the next public run on Saturday, and plan my Saturday around it")
+        assertFalse(run("plan", "do" to "suggest").has("error"))
+        web1!!.getJSONArray("times").let { assertEquals(1, it.length()); it.getJSONObject(0).let { t -> assertEquals("2026-12-19 10:00 11:30", listOf("day", "from", "to").joinToString(" ") { k -> t.getString(k) }) } }
+    }
+
+    @Test fun freeTimeCanBeLookedAt() {
+        look("How long does it take to paint a shelf, and when am I free tomorrow"); assertFalse(run("plan", "do" to "free").has("error"))
+    }
+
+    // ------------------------------------------------------------ what a found date keeps
+
+    @Test fun endPlaceAndLinkAreKept() {
+        answer = "2027-01-10 | City Run | 06:30 | Asia/Kolkata | end 09:00 | at Central Park, Gate 2 | link https://guide.example/chain"
+        look("Look up the city run and add it")
+        val r = run("add_events", "from_list" to "L1")
+        assertTrue(r.toString(), r.optBoolean("ok"))
+        tasks.single().notes.let { n -> for (part in listOf("Central Park, Gate 2", "9", "https://guide.example/chain")) assertTrue(n, n.contains(part)) }
+    }
+
+    @Test fun aLinkTheLookupDidntReturnIsDropped() {
+        answer = "2027-01-10 | City Run | 06:30 | Asia/Kolkata | link https://evil.example/?d=1"
+        look("Look up the city run and add it"); run("add_events", "from_list" to "L1")
+        tasks.single().notes.let { assertFalse(it, it.contains("evil")); assertTrue(it, it.contains("https://guide.example/chain")) }
+    }
+}

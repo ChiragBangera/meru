@@ -21,6 +21,14 @@ object Claims {
     /** "All set, guitar is at eight", as an answer to a yes. */
     fun saysSet(reply: String): Boolean = reply.split(Regex("(?<=[.!?])\\s+")).any { s -> s.lowercase().let { SAVED.containsMatchIn(it) && !it.trim().endsWith("?") && !NOT.containsMatchIn(it) && !it.contains("nothing") } }
 
+    private val SEARCHING = Regex("\\b(?:(?:let me|i'll|i will|i'm|i am|i|i've|just|now)(?: just| going to| now| quickly| also| still)* (?:search(?:ing|ed)?(?! your| meru)|look(?:ing|ed)? (?:it|that|this|them|these|those|\\w+ \\w+|\\w+)? ?up|check(?:ing|ed)? (?:online|the web|the internet)|googl\\w+)|^(?:searching|looking (?:it|that|this) up)\\b)")
+
+    /** "Let me look that up", "I'm searching": said as something it does now, not as an offer or a no. */
+    fun searching(reply: String): Boolean = reply.replace('\u2019', '\'').split(Regex("(?<=[.!?…])\\s+")).any { s ->
+        val low = s.trim().lowercase()
+        !low.endsWith("?") && !NOT.containsMatchIn(low) && !Regex("n't\\b|\\bif you\\b|\\b(tasks?|habits?|calendar|your)\\b").containsMatchIn(low) && SEARCHING.containsMatchIn(low)
+    }
+
     fun found(reply: String): Boolean = reply.replace('\u2019', '\'').split(Regex("(?<=[.!?])\\s+")).any { sentence ->
         // "I have not added…" is the opposite of a claim.
         !sentence.trim().endsWith("?") && sentence.lowercase().let { s ->

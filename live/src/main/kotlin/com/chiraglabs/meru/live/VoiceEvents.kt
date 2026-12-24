@@ -284,9 +284,10 @@ class VoiceEvents(
         val start = e.optString("start_time").trim().ifEmpty { null }?.let { VoiceNames.clock(it) ?: return no("start_time must be HH:MM") }
         val remindAt = a.optString("remind_at").trim().ifEmpty { null }?.takeIf { it != "none" }?.let { VoiceNames.clock(it) ?: return no("remind_at must be HH:MM or none") }
         val place = e.optString("place").trim()
+        val note = e.optString("note").split(", ").filter { it.isNotBlank() && it != "time TBC" }.joinToString("\n")
         if (start == null) {
             val last = runCatching { LocalDate.parse(e.optString("end_date").trim()) }.getOrNull()?.takeIf { it >= date } ?: date
-            return Asked(BookDraft(title, utc(date), utc(last.plusDays(1)), true, place, yearly = yearly), remindAt)
+            return Asked(BookDraft(title, utc(date), utc(last.plusDays(1)), true, place, yearly = yearly, note = note), remindAt)
         }
         if (single && !listed && !e.optBoolean("converted") && !allows(said, start)) return no("they didn't say $start. Use the time they said, or ask.")
         val begin = moment(date, start)
@@ -299,7 +300,7 @@ class VoiceEvents(
             else -> begin + (minutes ?: LENGTH) * 60_000L
         }
         val lead = if (a.has("remind_before")) a.optInt("remind_before").coerceIn(NO_REMINDER, 28 * 24 * 60) else usual() ?: SUGGESTED
-        return Asked(BookDraft(title, begin, until, false, place, ringable(lead, begin, now()), yearly), null)
+        return Asked(BookDraft(title, begin, until, false, place, ringable(lead, begin, now()), yearly, note), null)
     }
 
     /** Any time in the sentences that count. A sum ("in an hour") or no time at all isn't held against it. */

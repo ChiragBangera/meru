@@ -15,7 +15,7 @@ import com.chiraglabs.meru.data.Lead
 import java.time.ZoneId
 
 /** A new event. An all-day one runs from midnight to midnight UTC, as Android stores it. */
-data class EventDraft(val title: String, val begin: Long, val end: Long, val allDay: Boolean = false, val place: String = "", val lead: Int = Lead.NONE, val yearly: Boolean = false)
+data class EventDraft(val title: String, val begin: Long, val end: Long, val allDay: Boolean = false, val place: String = "", val lead: Int = Lead.NONE, val yearly: Boolean = false, val note: String = "")
 
 /** One reminder stored with an event. Meru changes only pop-ups with a time of their own, never emails or the calendar's usual one. */
 data class Alert(val id: Long, val minutes: Int, val method: Int) {
@@ -125,6 +125,7 @@ class CalendarEditor(private val context: Context, private val google: GoogleCal
                 put(Events.CALENDAR_ID, place.id)
                 put(Events.TITLE, draft.title)
                 if (draft.place.isNotBlank()) put(Events.EVENT_LOCATION, draft.place)
+                if (draft.note.isNotBlank()) put(Events.DESCRIPTION, draft.note)
                 put(Events.DTSTART, draft.begin)
                 // Android keeps a repeating event's length, never its end.
                 if (draft.yearly) { put(Events.RRULE, YEARLY); put(Events.DURATION, draft.duration) } else put(Events.DTEND, draft.end)
@@ -217,7 +218,7 @@ class CalendarEditor(private val context: Context, private val google: GoogleCal
     /** Undo for [add]: removes the event unless someone has changed it since, or added guests, notes or a repeat. */
     fun remove(id: Long, draft: EventDraft): Undone {
         val row = (read(id) ?: return Undone.NO_ANSWER).firstOrNull() ?: return Undone.GONE
-        if (row.title != draft.title || row.place != draft.place || row.begin != draft.begin || row.end != draft.end || row.repeats != draft.yearly || row.notes) return Undone.CHANGED
+        if (row.title != draft.title || row.place != draft.place || row.begin != draft.begin || row.end != draft.end || row.repeats != draft.yearly || row.notes.trim() != draft.note.trim()) return Undone.CHANGED
         val source = google.sources().firstOrNull { it.id == row.calendar } ?: return Undone.NO_ANSWER
         if ((people(id, source) ?: return Undone.NO_ANSWER).any) return Undone.CHANGED
         runCatching { phone.delete(ContentUris.withAppendedId(Events.CONTENT_URI, id), null, null) }
@@ -232,7 +233,7 @@ class CalendarEditor(private val context: Context, private val google: GoogleCal
         return stored() == true
     }
 
-    private class Row(val calendar: Long, val title: String, val place: String, val begin: Long, val end: Long, val allDay: Boolean, val repeats: Boolean, val organizer: String, val notes: Boolean)
+    private class Row(val calendar: Long, val title: String, val place: String, val begin: Long, val end: Long, val allDay: Boolean, val repeats: Boolean, val organizer: String, val notes: String)
 
     /** Empty once it's deleted; null when the phone couldn't say. */
     private fun read(id: Long): List<Row>? = rows(
@@ -245,7 +246,7 @@ class CalendarEditor(private val context: Context, private val google: GoogleCal
     ) { c ->
         if (c.getInt(6) == 1) null else Row(
             c.getLong(0), c.getString(1).orEmpty(), c.getString(2).orEmpty(), c.getLong(3), if (c.isNull(4)) c.getLong(3) + (length(c.getString(12)) ?: 0) else c.getLong(4), c.getInt(5) == 1,
-            repeats = (7..10).any { !c.getString(it).isNullOrBlank() }, organizer = c.getString(11).orEmpty(), notes = !c.getString(13).isNullOrBlank(),
+            repeats = (7..10).any { !c.getString(it).isNullOrBlank() }, organizer = c.getString(11).orEmpty(), notes = c.getString(13).orEmpty(),
         )
     }
 

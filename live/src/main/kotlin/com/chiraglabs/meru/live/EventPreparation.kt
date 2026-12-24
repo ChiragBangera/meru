@@ -160,11 +160,13 @@ internal class EventPreparation(
         }
         // Whole days: yearly occasions and things spanning several days. Otherwise a missing time is "time TBC".
         val allDay = time == null && (yearly || r.endDate != null)
+        val until = r.until?.takeIf { time != null && r.time != null }?.let { time!!.plusSeconds(Math.floorMod(it.toSecondOfDay() - r.time!!.toSecondOfDay(), 86_400).toLong()) }
         if (time == null && !allDay && n.isBlank()) n = "time TBC"
+        if (r.link.isNotEmpty()) n = listOf(n, r.link).filter { it.isNotBlank() }.joinToString(", ")
         return Event(
             "e${nextEvent++}", r.title, date, time, yearly, n, r.endDate, allDay,
             remindAt = if (time == null) remind else null,
-            converted = converted,
+            end = until, place = r.place, converted = converted,
         )
     }
 

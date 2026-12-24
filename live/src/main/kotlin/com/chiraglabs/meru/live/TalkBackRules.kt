@@ -60,6 +60,16 @@ internal object TalkBackRules {
     fun isSilent(talkBack: Boolean, wrote: Boolean, queried: Boolean, needsSpeech: Boolean): Boolean =
         !talkBack && wrote && !queried && !needsSpeech
 
+    /** Whether [text] says nothing that [before] didn't: no question, no other number, and mostly the same words. */
+    fun repeats(text: String, before: String): Boolean {
+        if (text.isBlank()) return true
+        if (text.contains('?')) return false
+        fun words(t: String) = t.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() && (it.length > 2 || it[0].isDigit()) && it !in FILLER }
+        val has = words(before).toSet()
+        val now = words(text).ifEmpty { return false }
+        return now.none { it[0].isDigit() && it !in has } && now.count { it in has } * 4 >= now.size * 3
+    }
+
     /** Hold a command's reply while a tool decides whether it was a save, a question or just chatter. */
     fun holds(talkBack: Boolean, wrote: Boolean, queried: Boolean, needsSpeech: Boolean, command: Boolean): Boolean =
         !talkBack && !wrote && !queried && !needsSpeech && command

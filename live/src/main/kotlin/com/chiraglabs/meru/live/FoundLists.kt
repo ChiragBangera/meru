@@ -7,7 +7,8 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 
 /** One dated result. No time means the source didn't give one; endDate when it spans several days. */
-data class Row(val date: LocalDate, val title: String, val time: LocalTime?, val zone: String, val endDate: LocalDate? = null)
+data class Row(val date: LocalDate, val title: String, val time: LocalTime?, val zone: String, val endDate: LocalDate? = null,
+    val until: LocalTime? = null, val place: String = "", val link: String = "")
 /** looked: a page was read after this list came back, so missing start times were looked for once. */
 data class FoundList(val id: String, val what: String, val rows: List<Row>, val looked: Boolean = false,
     /** The one site they came from; empty when it was several. [sought]: found while looking for a calendar to follow. */
@@ -25,7 +26,11 @@ internal class FoundLists(private val now: () -> LocalDateTime, private val lock
         var missing = ""
         answer.lines().map { it.trim() }.forEach { line ->
             if (line.startsWith("MISSING", true)) { missing = line.substringAfter(":").trim(); return@forEach }
-            val parts = line.split("|").map { it.trim() }
+            // After the first four, each part says what it is.
+            val all = line.split("|").map { it.trim() }
+            val extra = all.filterIndexed { i, p -> i > 1 && EXTRA.containsMatchIn(p) }
+            val parts = all - extra.toSet()
+            fun more(key: String) = extra.firstOrNull { it.startsWith("$key ", true) }?.substring(key.length + 1)?.trim().orEmpty()
             val date = parts.getOrNull(0)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return@forEach
             // "Bahrain Grand Prix Grand Prix" -> "Bahrain Grand Prix": sources and the extractor repeat words.
             val title = parts.getOrNull(1).orEmpty().replace(Regex("\\b((?:\\w+\\s+)*\\w+)\\s+\\1\\b"), "$1")
@@ -33,7 +38,7 @@ internal class FoundLists(private val now: () -> LocalDateTime, private val lock
             val time = parts.getOrNull(2)?.let { VoiceNames.clock(it) }
             val end = if (time == null) parts.getOrNull(3)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.takeIf { it > date } else null
             if ((end ?: date) < today) { past++; return@forEach }
-            rows += Row(date, title, time, if (time != null) parts.getOrNull(3).orEmpty() else "", end)
+            rows += Row(date, title, time, if (time != null) parts.getOrNull(3).orEmpty() else "", end, more("end").takeIf { time != null }?.let { VoiceNames.clock(it) }, more("at").take(120), more("link"))
         }
         val out = JSONObject()
         if (rows.isEmpty()) {
@@ -60,7 +65,7 @@ internal class FoundLists(private val now: () -> LocalDateTime, private val lock
         r.time != null -> " | ${r.time} ${r.zone}"
         r.endDate != null -> " | no time, to ${r.endDate}"
         else -> " | no time"
-    }
+    } + (r.until?.let { " | end $it" } ?: "") + (if (r.place.isNotEmpty()) " | at ${r.place}" else "")
 
     /** A page was read: lists that came back before it have had their one look for missing times. */
     fun pageRead() = synchronized(lock) { lists.replaceAll { _, l -> l.copy(looked = true) } }
@@ -75,4 +80,5 @@ internal class FoundLists(private val now: () -> LocalDateTime, private val lock
         return nums.mapNotNull { rows.getOrNull(it - 1) }.takeIf { it.isNotEmpty() }
     }
 
+    private companion object { val EXTRA = Regex("^(end|at|link) ", RegexOption.IGNORE_CASE) }
 }

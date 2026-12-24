@@ -266,7 +266,7 @@ class LiveSession internal constructor(
     } ?: answer
 
     private fun perform(event: ProviderEvent.Actions) {
-        val alone = results.startBatch()
+        val alone = results.startBatch(media.spoken())
         // Decided here, in the order Google sent it: the end of this turn can overtake the thread below.
         val wordsDueAfter = synchronized(this) { words.actionRequested() }
         // Off the socket thread: a web search can take seconds, and audio must keep flowing.

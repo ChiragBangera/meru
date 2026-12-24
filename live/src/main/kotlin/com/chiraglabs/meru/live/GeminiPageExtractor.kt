@@ -35,6 +35,8 @@ internal class GeminiPageExtractor(
             - Dated items, one per line, exactly:  YYYY-MM-DD | full title | HH:MM | Area/City
               With no start time in the source:   YYYY-MM-DD | full title | no time
               Spanning several days:              YYYY-MM-DD | full title | no time | YYYY-MM-DD (the last day)
+              When there are at most five, add at the end what the source gives for that same item:
+              | end HH:MM | at Place and address | from N (the number of the ### part it stands in)
               A title says in full what the item is, with every name the source gives for it and what it belongs to,
               not just one name or a time. Each item once, even if the source repeats it.
             - Times as HH:MM 24-hour with the time zone the source states, as an IANA zone or UTC. Look for where the source

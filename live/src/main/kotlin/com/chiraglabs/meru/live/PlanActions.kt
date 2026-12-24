@@ -15,6 +15,8 @@ internal class PlanActions(
     private val onScreen: () -> Boolean,
     /** What was said aloud in this conversation. */
     private val spoken: (() -> List<String>)? = null,
+    /** What a lookup gave for this sentence. */
+    private val web: () -> JSONObject? = { null },
 ) {
     /** The last thing Meru asked is whether to set a plan. */
     var open = false
@@ -26,6 +28,7 @@ internal class PlanActions(
         val sent = JSONObject(args.toString()).put("seen", onScreen()).apply { remove("told") }
         // They can only say yes to what they heard. What was really said is known here, not by the model.
         spoken?.let { sent.put("told", JSONObject().put("replies", JSONArray(it()))) }
+        web()?.let { sent.put(WebEvidence.KEY, it) }
         return asked(meru.call(NAME, sent, heard()))
     }
 

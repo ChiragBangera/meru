@@ -28,6 +28,8 @@ class Tools(
     onScreen: () -> Boolean = { true },
     /** What Meru said aloud ([LiveSession.spoken]): a yes to a plan is held against it. Null: not known here. */
     spoken: (() -> List<String>)? = null,
+    /** Milliseconds a sentence's lookups may take. */
+    patience: Long = WebActions.PATIENCE,
 ) {
     /** Looked-up lists, and events checked before they are saved. */
     private val desk = lists?.desk ?: EventPreparation(LocalDateTime::now, ZoneId.systemDefault())
@@ -39,17 +41,19 @@ class Tools(
     /** The app asked about a looked-up list (no start times, or whether to add so many): their short reply is its answer. */
     private var awaitingListAnswer = false
 
-    private val evidence = ActionEvidence(heard)
+    private val looked = WebEvidence(heard, { if (turn() < 0 && spoken == null) counts().takeLast(1) else counts() }, turn, spoken, meru::title, desk)
+    private val evidence = ActionEvidence(heard, looked)
     private val repeats = RepeatActions(turn, clock, heard)
-    private val lookups = WebActions(web, note, heard, desk.found, evidence)
+    private val lookups = WebActions(web, note, heard, desk.found, evidence, patience)
     private val history = ActionUndo(meru, repeats)
     private val events = EventActions(meru, desk, heard, counts, turn, history)
-    private val plan = PlanActions(meru, heard, history, onScreen, spoken)
+    private val plan = PlanActions(meru, heard, history, onScreen, spoken, looked::facts)
     private val follows = FollowActions(meru, desk, lookups, heard, counts, events::asked)
     private val said = counts
 
     fun run(name: String, args: JSONObject): JSONObject =
-        repeats.run(name, args, { route(name, args) }, { result -> after(name, result) }).also { giveUp(name, it) }
+        // Only the app says what a lookup gave.
+        args.remove(WebEvidence.KEY).let { repeats }.run(name, args, { route(name, args) }, { result -> after(name, result) }).also { giveUp(name, it) }
 
     /** The sentence, the action and the reason it was refused for, and how often. */
     private var refused: Pair<List<Any>, Int>? = null
@@ -114,7 +118,7 @@ class Tools(
             if (plan.open && TalkBackRules.isRefusal(words)) return plan.no()
             if (plan.open && TalkBackRules.isNod(words)) return plan.yes()
             // Meru holds a plan against their words itself.
-            if (name == PlanActions.NAME) return plan.run(args)
+            if (name == PlanActions.NAME) return evidence.fromUser(name, args, awaitingListAnswer) ?: plan.run(args).also(looked::planned)
             val normalized = when {
                 meal != null -> JSONObject().put("kind", "meal").put("label", meal).putOpt("date", args.opt("date"))
                 aboutLog && EXISTING_CHECK.matches(words) ->
@@ -191,7 +195,14 @@ class Tools(
         if (name == "add_task" && events.calendar && Where.notATask(said())) {
             return JSONObject().put("error", "they asked for their calendar, not a task: use add_events with events, its date and start_time.")
         }
-        return dispatch(name, args)
+        val (wrong, left) = if (name == "add_task" || name == "update_task") looked.task(args) else null to null
+        if (wrong != null) return wrong
+        looked.facts()?.takeIf { name == "add_task" || name == "update_task" }?.let { args.put(WebEvidence.KEY, it) }
+        return dispatch(name, args).also { r ->
+            args.remove(WebEvidence.KEY)
+            looked.saved(name, args, r)
+            if (left != null && r.optBoolean("ok")) r.put("left_out", left)
+        }
     }
 
     private fun noReminder() = SAYS_NO_REMINDER.containsMatchIn(heard().lastOrNull().orEmpty().lowercase())

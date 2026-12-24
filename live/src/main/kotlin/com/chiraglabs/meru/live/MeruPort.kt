@@ -18,6 +18,8 @@ interface MeruPort {
     fun brief(): String
     /** What it suggested and is still waiting to hear about, for a conversation that starts anew. Blank: nothing. */
     fun open(): String = ""
+    /** What the habit or task with this id is called. Null: there is none, or this Meru doesn't say. */
+    fun title(id: String): String? = null
     /** For the screen: which Meru this is. */
     val label: String
     /** The actions this Meru answers (an older Meru has no report): Meru Live only offers what's here. */

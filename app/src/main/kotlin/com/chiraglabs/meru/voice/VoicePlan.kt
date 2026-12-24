@@ -113,6 +113,10 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
     private var replies = 0
     /** The sentences before this one. */
     private var earlier = ""
+    /** What a lookup gave for this sentence, or null. */
+    private var web: WebFacts? = null
+    /** A length that was taken from it: Meru says where it is from. */
+    private val sized = linkedMapOf<String, Int>()
     /** The sentence Live was told it had missed a part of. Once is enough. */
     private var nudged = ""
 
@@ -127,6 +131,18 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
     }.orEmpty()
 
     suspend fun run(sent: JSONObject, heard: List<String>): Outcome {
+        web = WebFacts.of(sent)
+        sized.clear()
+        return ran(sent, heard).also { o ->
+            if (sized.isNotEmpty() && !o.json.has("error")) {
+                // Said first, so that a question stays last.
+                val from = sized.entries.joinToString(" ") { (title, m) -> "$title takes ${Reports.duration(m.toDouble())}, from the web." }
+                for (k in listOf("say", "brief")) if (o.json.optString(k).isNotBlank()) o.json.put(k, "$from ${o.json.getString(k)}")
+            }
+        }
+    }
+
+    private suspend fun ran(sent: JSONObject, heard: List<String>): Outcome {
         val now = desk.now()
         if (open?.let { old(it.at, now) } == true) open = null
         if (done?.let { old(it.at, now) } == true) done = null
@@ -672,6 +688,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val sent = if (i.has("minutes")) i.optInt("minutes").takeIf { it in 5..720 } ?: return "minutes must be 5 to 720" else null
         val known = length(key, seen, own)
         val minutes = when {
+            sent != null && sent in web?.lengths.orEmpty() -> sent.also { if (it != known && Tools.numbers(low).none { n -> n.toInt() == it }) sized[title] = it }
             sent == null || lengthSaid(low) && (sent != known || TIMED.containsMatchIn(low)) -> sent
             // It has a length already, and they said nothing about another.
             known != null -> null
@@ -908,12 +925,21 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         for (n in 0 until l.length()) {
             val b = l.optJSONObject(n) ?: continue
             val day = date(b, "day") ?: today
+            // Something found on the web that day, with no time given: the day isn't taken by it.
+            if (web != null && b.optString("from").isBlank() && b.optString("to").isBlank() && !b.optBoolean("out") && !TAKEN.containsMatchIn(said.text.lowercase())) continue
             // Left out means from now, or until midnight. Something else than a time doesn't.
             for (key in listOf("from", "to")) if (b.optString(key).isNotBlank() && clock(b, key) == null) return fail("$key must be HH:MM or +minutes")
+            var found = false
             val from = clock(b, "from") ?: if (day == today) desk.now().let { it.hour * 60 + it.minute } else 0
             val to = clock(b, "to")?.let { if (it == 0) DAY else it } ?: DAY
+            web?.takeUnless { b.optBoolean("out") || said.whole.relative }?.let { w ->
+                val theirs = listOf("from" to from, "to" to to).filter { b.optString(it.first).isNotBlank() }.all { heard(said, it.second) }
+                if (w.holds(day, from, to)) found = true
+                else if (w.endless(day, from) && !(theirs && b.optString("to").isNotBlank())) return fail("the lookup doesn't say when it ends. Ask how long they'll be there")
+                else if (!theirs) return fail("neither they nor the lookup gave those times. Pass the times that were found, or leave busy out")
+            }
             if (to <= from || day < today) return fail("that stretch has passed, or ends before it starts")
-            if (times.isNotEmpty() && listOf(from, to).none { heard(said, it) } && !said.whole.relative) return fail("those aren't the times they said")
+            if (!found && times.isNotEmpty() && listOf(from, to).none { heard(said, it) } && !said.whole.relative) return fail("those aren't the times they said")
             busy = if (b.optBoolean("out")) busy.filterNot { it.day == day && it.from < to && it.to > from } else (busy + Busy(day, from, to)).distinct()
         }
         return null
@@ -1179,6 +1205,8 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
     private fun fail(why: String) = Outcome(JSONObject().put("error", why))
 
     private companion object {
+        /** They say themselves that the day, or a part of it, is taken. */
+        val TAKEN = Regex("""\b(busy|out|away|gone|travel\w*|off|taken|unavailable|not (?:here|home|free|there)|all day|whole day|i(?:'m| am|'ll be) (?:at|in|on|with)|block)\b""")
         /** A call can be paused for hours and gone on with. What was asked meanwhile decides whether a yes is for it, not the clock. */
         const val OPEN_MINUTES = 12 * 60L
         val TAP = Regex("""p\d+""")

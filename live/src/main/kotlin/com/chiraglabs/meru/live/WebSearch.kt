@@ -35,7 +35,10 @@ class WebSearch internal constructor(
     override val finds get() = tavilyKey.isNotBlank()
 
     override fun search(query: String, need: String): JSONObject =
-        if (tavilyKey.isNotBlank()) tavily(query, need) ?: wikipedia(query, need) else wikipedia(query, need)
+        if (tavilyKey.isBlank()) wikipedia(query, need) else {
+            var why = "failed"
+            tavily(query, need) { why = it } ?: if (Thread.currentThread().isInterrupted) JSONObject().put("error", "stopped") else wikipedia(query, need).put("search_down", why)
+        }
 
     /** One page, usually one of the sources a search returned. */
     override fun readPage(url: String, need: String): JSONObject {
@@ -50,7 +53,7 @@ class WebSearch internal constructor(
         return JSONObject().put("via", url).put("answer", answer).put("calendars", JSONArray(FeedLink.onPage(html, url).map { it.address }))
     }
 
-    private fun tavily(query: String, need: String): JSONObject? {
+    private fun tavily(query: String, need: String, down: (String) -> Unit): JSONObject? {
         val t0 = System.currentTimeMillis()
         val body = JSONObject()
             .put("query", query)
@@ -67,6 +70,8 @@ class WebSearch internal constructor(
                 val text = r.body?.string().orEmpty()
                 if (!r.isSuccessful) {
                     TestLog.d("tavily: HTTP ${r.code} ${text.take(160)}")
+                    // 432 and 433 are Tavily's own: the plan's searches, or the spending limit, are used up.
+                    down(when (r.code) { 429, 432, 433 -> "allowance"; 401, 403 -> "key"; else -> "failed" })
                     return@use null
                 }
                 val results = JSONObject(text).optJSONArray("results") ?: JSONArray()
@@ -76,12 +81,12 @@ class WebSearch internal constructor(
                     val x = results.optJSONObject(i) ?: continue
                     sources.put(JSONObject().put("title", x.optString("title").take(90)).put("url", x.optString("url")))
                     val content = x.optString("raw_content").ifBlank { x.optString("content") }
-                    sb.append("### ").append(x.optString("title")).append(" (").append(x.optString("url")).append(")\n")
+                    sb.append("### ").append(sources.length()).append(". ").append(x.optString("title")).append(" (").append(x.optString("url")).append(")\n")
                         .append(content.take(16_000)).append("\n\n")
                 }
                 TestLog.d("tavily: ${results.length()} results, ${sb.length} chars in ${System.currentTimeMillis() - t0} ms: $sources")
                 if (sb.isEmpty()) return@use null
-                val answer = extractor.extract(need, "web results for '$query'", sb.toString().take(80_000))?.let { grounded(it, sb.toString()) } ?: return@use null
+                val answer = extractor.extract(need, "web results for '$query'", sb.toString().take(80_000))?.let { grounded(numbered(it, sources), sb.toString()) } ?: return@use null
                 JSONObject().put("via", "web search (Tavily)").put("answer", answer).put("sources", sources)
             }
         }.getOrElse {
@@ -119,6 +124,11 @@ class WebSearch internal constructor(
             JSONObject().put("via", "Wikipedia").put("page", title).put("answer", answer)
         }.getOrElse { JSONObject().put("error", "search failed: ${it.message}") }
     }
+    /** "from 2" becomes that result's address: a number can't lead anywhere else. */
+    private fun numbered(answer: String, sources: JSONArray): String = FROM.replace(answer) { m ->
+        sources.optJSONObject(m.groupValues[1].toInt() - 1)?.optString("url")?.takeIf { it.isNotBlank() }?.let { "| link $it" }.orEmpty()
+    }
+
     /** Drops dated lines whose date or time isn't written in what was read. */
     private fun grounded(answer: String, source: String): String {
         val g = Grounding.check(answer, source)
@@ -147,4 +157,6 @@ class WebSearch internal constructor(
         .replace(Regex("[ \\t]+"), " ")
         .replace(Regex("\\n\\s*\\n+"), "\n")
         .trim()
+
+    private companion object { val FROM = Regex("""\|\s*from (\d{1,2})\b""") }
 }

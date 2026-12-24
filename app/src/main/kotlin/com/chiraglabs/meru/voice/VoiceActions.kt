@@ -306,6 +306,9 @@ class VoiceActions(
         return o
     }
 
+    /** What the habit or task with this id is called. */
+    suspend fun title(id: String): String? = id.trim().drop(1).toLongOrNull()?.let { n -> if (id.trim().startsWith("t", true)) db.taskDao().getById(n)?.title else db.habitDao().observeAllIncludingDeleted().first().firstOrNull { it.id == n }?.title }
+
     private suspend fun find(query: String): JSONObject {
         val q = query.trim()
         if (q.isEmpty()) return err("say what to look for")
@@ -954,7 +957,7 @@ class VoiceActions(
         val lines = heard.ifEmpty { listOf(spoken) }
         fun time(ms: Long?) = ms?.let { LocalTime.ofInstant(Instant.ofEpochMilli(it), zone) }
         val at = time(due)
-        val said = TaskLength.said(sent, lines, at, today)
+        val said = TaskLength.said(sent, lines, at, today) || sent in WebFacts.of(a)?.lengths.orEmpty()
         if (!said && at != null && a.optString("due_time").isNotBlank() && TaskLength.isEnd(at, time(was), lines, today)) {
             miss = err("due_time is when it starts, and $at is when they said it ends. Nothing was saved. Send the start and the minutes")
             return null

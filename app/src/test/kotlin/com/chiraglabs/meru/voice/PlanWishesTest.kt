@@ -1144,4 +1144,48 @@ class PlanWishesTest {
             assertTrue("$day $key $other $r", r.optBoolean("needs_answer") && r.all().size == 17 && r.plan().getValue("2026-12-27").none { it.contains("Guitar") })
         }
     }
+
+    // ── What a lookup gave ───────────────────────────────────────────────
+
+    private fun JSONObject.web(lengths: List<Int> = emptyList(), vararg times: JSONObject) = put("from_web", JSONObject().put("same", true).put("lengths", JSONArray(lengths)).put("times", JSONArray(times.toList())))
+    private fun busy(from: String? = null, to: String? = null, day: LocalDate = date) = JSONObject().put("day", day.toString()).apply { from?.let { put("from", it) }; to?.let { put("to", it) } }
+
+    @Test fun `a length from the web is used when it was found, and Meru says so`() = runBlocking<Unit> {
+        val id = task("Paint the shelf", null)
+        val words = "Find out how long it takes to paint the shelf, and plan it for this evening"
+        val no = say(words, "suggest") { items(item("t$id") { put("minutes", 60) }).web(listOf(90)) }
+        assertFalse("not what was found: $no", no.toString().contains("60 min"))
+        val r = say(words, "suggest") { items(item("t$id") { put("minutes", 90) }).web(listOf(90)) }
+        assertTrue(r.toString(), r.getString("say").contains("from the web") && r.getBoolean("needs_answer"))
+        assertTrue(r.toString(), r.getString("say").trim().endsWith("?"))
+        assertTrue(say("Yes", "set") { told(r.getString("say")) }.optBoolean("changed"))
+        assertEquals(90, row(id).plannedMinutes)
+    }
+
+    @Test fun `a found date without a time keeps the day free`() = runBlocking<Unit> {
+        three()
+        val r = say("Look up when the parade is, and plan my evening around it", "suggest") { put("busy", JSONArray(listOf(busy()))).web() }
+        assertEquals(r.toString(), 3, r.all().size)
+    }
+
+    @Test fun `a found time is kept free, and one nobody gave is not`() = runBlocking<Unit> {
+        three()
+        val words = "Look up when the parade is, and plan my evening around it"
+        val found = JSONObject().put("day", date.toString()).put("from", "20:00").put("to", "21:30")
+        assertTrue(say(words, "suggest") { put("busy", JSONArray(listOf(busy("19:00", "23:00")))).web(emptyList(), found) }.has("error"))
+        val r = say(words, "suggest") { put("busy", JSONArray(listOf(busy("20:00", "21:30")))).web(emptyList(), found) }
+        assertTrue(r.toString(), r.all().isNotEmpty() && r.all().none { it.take(5) in "20:00".."21:29" })
+    }
+
+    @Test fun `their own busy time still counts beside a lookup`() = runBlocking<Unit> {
+        three()
+        val r = say("Look up the weather and plan my evening, I'm out from eight to nine", "suggest") { put("busy", JSONArray(listOf(busy("20:00", "21:00")))).web() }
+        assertTrue(r.toString(), !r.has("error") && r.all().none { it.take(5) in "20:00".."20:59" })
+    }
+
+    @Test fun `a task keeps a length that was found`() = runBlocking<Unit> {
+        heard += "Find out how long it takes to paint the shelf and add a task for it"
+        suspend fun add(name: String, minutes: Int) = voice.call(VoiceContract.ADD_TASK, JSONObject().put("title", name).put("minutes", minutes).web(listOf(90)), heard).let { db.taskDao().getById(it.getString("id").drop(1).toLong())!!.durationMinutes }
+        assertEquals(90, add("Paint the shelf", 90)); assertNull(add("Paint the door", 60))
+    }
 }

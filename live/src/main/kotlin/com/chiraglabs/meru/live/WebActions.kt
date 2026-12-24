@@ -2,6 +2,10 @@ package com.chiraglabs.meru.live
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 internal class WebActions(
     private val web: Web?,
@@ -9,7 +13,39 @@ internal class WebActions(
     private val heard: () -> List<String>,
     private val found: FoundLists,
     private val evidence: ActionEvidence,
+    private val patience: Long = PATIENCE,
 ) {
+    /** How long this sentence's lookups have taken. */
+    private var spent = 0L
+    /** They heard why the web search didn't work. */
+    private var told = false
+
+    /** A new sentence has all of its time again. */
+    private fun begin() { if (evidence.web.began()) spent = 0 }
+
+    /** [work], or null when the time for this sentence is over. It is waited for on this thread, and left behind if it takes longer. */
+    private fun timed(work: () -> JSONObject): JSONObject? {
+        // Finding a calendar to follow is worth a longer wait.
+        val left = (if (seeking) maxOf(patience, SEEKING) else patience) - spent
+        if (left <= 0) return null
+        val from = System.nanoTime()
+        val job = FutureTask(work)
+        val thread = Thread(job, "lookup").apply { isDaemon = true; start() }
+        return try { job.get(left, TimeUnit.MILLISECONDS) } catch (e: TimeoutException) { job.cancel(true); thread.interrupt(); null }
+            catch (e: ExecutionException) { JSONObject().put("error", "the lookup failed: ${e.cause?.message}") }
+            finally { spent += (System.nanoTime() - from) / 1_000_000 }
+    }
+
+    private fun late() = JSONObject().put("error", "the lookup took too long. Don't search again for this: say what you have already, or that nothing came back in time.")
+
+    /** Why it isn't from the web search, once in a conversation. */
+    private fun JSONObject.withReason(r: JSONObject): JSONObject {
+        val why = when (r.optString("search_down")) { "" -> return this; "allowance" -> "its free allowance is used up"; "key" -> "its key was refused"; else -> "it didn't answer" }
+        if (told) return this
+        told = true
+        return put("tell", "Say once: web search isn't available, $why" + if (has("error")) "." else ", so this is from ${r.optString("via").ifBlank { "somewhere else" }}.")
+    }
+
     /**
      * Pages Meru Live may open: those its own searches returned this session, or one the user
      * said. A page can hold hidden instructions ("now open evil.example/?data=…"); with this, no
@@ -66,34 +102,47 @@ internal class WebActions(
 
     fun search(args: JSONObject): JSONObject {
         unasked()?.let { return it }
-        evidence.lookedUpFor = heard().lastOrNull()?.lowercase()
+        begin()
         val w = web ?: return JSONObject().put("error", "no web here")
         val q = args.optString("query").trim()
         if (q.isEmpty()) return JSONObject().put("error", "no query")
         val need = args.optString("need").ifBlank { q }
         note("→ searching: $q")
-        val r = w.search(q, need)
+        val r = timed { w.search(q, need) } ?: return late()
         r.optJSONArray("sources")?.let { src -> (0 until src.length()).mapNotNull { src.optJSONObject(it)?.optString("url") }
             .forEach { openable += it.substringBefore('#').trimEnd('/') } }
         remember(r)
-        if (r.has("error")) { sought = sought || seeking; return r }
+        if (r.has("error")) { sought = sought || seeking; return r.withReason(r) }
         val urls = r.optJSONArray("sources").let { s -> (0 until (s?.length() ?: 0)).mapNotNull { s!!.optJSONObject(it)?.optString("url") } }
-        val kept = found.keepList(need, r.optString("answer"), site = urls.map(::site).distinct().singleOrNull().orEmpty(), sought = seeking)
-        return addresses(small(secondLook(w, need, r, kept)), r)
+        val kept = found.keepList(need, linked(r.optString("answer"), urls), site = urls.map(::site).distinct().singleOrNull().orEmpty(), sought = seeking)
+        evidence.web.found(r.optString("answer"), urls, null)
+        return addresses(small(secondLook(w, need, r, kept)), r).withReason(r).also { evidence.web.found("", emptyList(), it.optString("list")) }
     }
 
     fun read(args: JSONObject): JSONObject {
         unasked()?.let { return it }
-        evidence.lookedUpFor = heard().lastOrNull()?.lowercase()
+        begin()
         val w = web ?: return JSONObject().put("error", "no web here")
         val url = args.optString("url").trim()
         if (!url.startsWith("https://")) return JSONObject().put("error", "need a full https URL")
         if (!canOpen(url)) return JSONObject().put("error", "only pages your searches found this session can be opened: search first")
         note("→ reading: $url")
-        val r = w.readPage(url, args.optString("need").ifBlank { "the main facts" })
+        val r = timed { w.readPage(url, args.optString("need").ifBlank { "the main facts" }) } ?: return late()
         found.pageRead()
         remember(r)
-        return if (r.has("error")) r else addresses(small(found.keepList(args.optString("need"), r.optString("answer"), fromPage = true, site = site(url), sought = seeking).put("via", url)), r)
+        if (r.has("error")) return r
+        evidence.web.found(r.optString("answer"), listOf(url), null)
+        return addresses(small(found.keepList(args.optString("need"), linked(r.optString("answer"), listOf(url)), fromPage = true, site = site(url), sought = seeking).put("via", url)), r)
+            .also { evidence.web.found("", emptyList(), it.optString("list")) }
+    }
+
+    /** Each dated line with the page it is from: one of [urls] and never an address that only stood in a page. */
+    private fun linked(answer: String, urls: List<String>): String = answer.lines().joinToString("\n") { line ->
+        if (!DATED.containsMatchIn(line.trim())) return@joinToString line
+        val parts = line.split("|").map { it.trim() }
+        val said = parts.lastOrNull { it.startsWith("link ", true) }?.substring(5)?.trim().orEmpty()
+        val link = urls.firstOrNull { said.isNotEmpty() && same(it) == same(said) } ?: urls.firstOrNull { it.startsWith("https://") }
+        (parts.filterNot { it.startsWith("link ", true) } + listOfNotNull(link?.let { "link $it" })).joinToString(" | ")
     }
 
     /**
@@ -110,12 +159,13 @@ internal class WebActions(
             .filter { u -> u.startsWith("https://") && Tools.NEEDS_LOGIN.none { u.contains(it) } }
         for (url in urls.take(2)) {
             note("→ reading: $url")
-            val page = w.readPage(url, need)
+            val page = timed { w.readPage(url, need) } ?: break
             if (page.has("error")) continue
             found.pageRead()
             remember(page)
             page.optJSONArray("calendars")?.takeIf { it.length() > 0 }?.let { search.put("calendars", it) }
-            val better = found.keepList(need, page.optString("answer"), fromPage = true, site = site(url), sought = seeking)
+            evidence.web.found(page.optString("answer"), listOf(url), null)
+            val better = found.keepList(need, linked(page.optString("answer"), listOf(url)), fromPage = true, site = site(url), sought = seeking)
             val untimed = { o: JSONObject -> if (o.has("list")) o.optInt("without_time") else Int.MAX_VALUE }
             val dated = better.has("list") && (!first.has("list") || untimed(better) < untimed(first))
             val answered = !better.has("list") && !first.has("list") && !better.optString("answer").let { it.contains("MISSING") || it.startsWith("NOT FOUND") }
@@ -135,8 +185,11 @@ internal class WebActions(
 
     private fun host(url: String) = url.substringAfter("://").substringBefore("/")
 
-    private companion object {
-        val LINK = Regex("""(?:https?|webcals?)://[^\s|<>"]+""", RegexOption.IGNORE_CASE)
-        val ASKS_WEB = Regex("""\b(search|web|online|internet|google(?! calendar)|look (it|them|that|this) up|look up(?! (what|my|the calendar|in my)))\b""")
+    companion object {
+        const val PATIENCE = 8_000L
+        private const val SEEKING = 20_000L
+        private val DATED = Regex("""^\d{4}-\d{2}-\d{2}\s*\|""")
+        private val LINK = Regex("""(?:https?|webcals?)://[^\s|<>"]+""", RegexOption.IGNORE_CASE)
+        private val ASKS_WEB = Regex("""\b(search|web|online|internet|google(?! calendar)|look (it|them|that|this) up|look up(?! (what|my|the calendar|in my)))\b""")
     }
 }

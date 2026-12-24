@@ -27,6 +27,8 @@ class LocalMeru(app: MeruApp) : MeruPort {
 
     override fun open(): String = voice.openPlan()
 
+    override fun title(id: String): String? = runBlocking { voice.title(id) }
+
     override fun brief(): String = runBlocking { voice.brief() }
 }
 
