@@ -224,8 +224,9 @@ fun TodayScreen(
         onOpenTimer(h.id, h.title, h.icon, left, h.colorKey)
     }
 
-    fun tick(h: com.chiraglabs.meru.data.HabitEntity, step: Int) = habitsVm.tapStep(h, step) { on ->
-        // Today's steps are on the screen, yesterday's aren't: say it, and offer the way back.
+    fun tick(h: com.chiraglabs.meru.data.HabitEntity, step: Int, close: () -> Unit) = habitsVm.tapStep(h, step) { on ->
+        // Today's steps are on the screen, yesterday's aren't: say it, and offer the way back. The menu would cover it.
+        if (on.lastNight) close()
         if (on.already) snackbar.offerNote(on.said("Already ticked"))
         else if (on.lastNight) snackbar.offerUndo(on.said("Step ticked")) { habitsVm.undoStep(h, step, on.day) }
     }
@@ -311,7 +312,7 @@ fun TodayScreen(
                     item(key = "allDayLabel") { TodayLabel("ALL DAY", null, partColor(null)) }
                     ui.allDay.forEach { it ->
                         item(key = it.key) {
-                            StandaloneCard(it, timer, onTap = { open(it, onOpenHistory) }, onDial = { act(it) }, onHold = { hold(it) }, onStep = { i -> it.habit?.let { h -> tick(h, i) } }, swipe = swipeFor(it))
+                            StandaloneCard(it, timer, onTap = { open(it, onOpenHistory) }, onDial = { act(it) }, onHold = { hold(it) }, onStep = { i, close -> it.habit?.let { h -> tick(h, i, close) } }, swipe = swipeFor(it))
                             Spacer(Modifier.height(8.dp))
                         }
                     }
@@ -331,7 +332,7 @@ fun TodayScreen(
                     item(key = "stillLabel") { TodayLabel("STILL OPEN", "· past its window, still counts today", lateColor()) }
                     ui.stillOpen.forEach { it ->
                         item(key = it.key) {
-                            StandaloneCard(it, timer, onTap = { open(it, onOpenHistory) }, onDial = { act(it) }, onHold = { hold(it) }, onStep = { i -> it.habit?.let { h -> tick(h, i) } }, swipe = swipeFor(it))
+                            StandaloneCard(it, timer, onTap = { open(it, onOpenHistory) }, onDial = { act(it) }, onHold = { hold(it) }, onStep = { i, close -> it.habit?.let { h -> tick(h, i, close) } }, swipe = swipeFor(it))
                             Spacer(Modifier.height(8.dp))
                         }
                     }
@@ -351,7 +352,7 @@ fun TodayScreen(
                                     onTap = { open(entry.item, onOpenHistory) },
                                     onDial = { act(entry.item) },
                                     onHold = { hold(entry.item) },
-                                    onStep = { i -> entry.item.habit?.let { h -> tick(h, i) } },
+                                    onStep = { i, close -> entry.item.habit?.let { h -> tick(h, i, close) } },
                                     onStart = { entry.item.habit?.let { rowsById[it.id] }?.let(::startTimer) },
                                     onOptions = { optionsFor = entry.item.habit?.id },
                                     swipe = swipeFor(entry.item),
@@ -823,7 +824,7 @@ private fun runningLine(item: TodayItem, timer: TimerStateHolder.TimerState?): S
 
 /** All day and Still open: a card of its own, off the rail. */
 @Composable
-private fun StandaloneCard(item: TodayItem, timer: TimerStateHolder.TimerState?, onTap: () -> Unit, onDial: () -> Unit, onHold: () -> Unit, onStep: (Int) -> Unit, swipe: Swipe? = null) {
+private fun StandaloneCard(item: TodayItem, timer: TimerStateHolder.TimerState?, onTap: () -> Unit, onDial: () -> Unit, onHold: () -> Unit, onStep: (Int, () -> Unit) -> Unit, swipe: Swipe? = null) {
     val bg by animateColorAsState(if (item.done) settledBg() else MaterialTheme.colorScheme.surface, MotionTokens.standard(), label = "card.bg")
     if (swipe?.ghost == true) {
         Box(Modifier.padding(horizontal = 16.dp)) { WasHere(item.title) }
@@ -889,7 +890,7 @@ private fun RailRow(
     onTap: () -> Unit,
     onDial: (() -> Unit)?,
     onHold: () -> Unit = {},
-    onStep: (Int) -> Unit = {},
+    onStep: (Int, () -> Unit) -> Unit = { _, _ -> },
     onStart: () -> Unit = {},
     onOptions: () -> Unit = {},
     swipe: Swipe? = null,
@@ -1196,7 +1197,7 @@ private fun TodayDial(item: TodayItem, timer: TimerStateHolder.TimerState?, onTa
 
 /** A check-off habit with steps gets the steps dropdown pill; everything else the dial. */
 @Composable
-private fun DialOrSteps(item: TodayItem, timer: TimerStateHolder.TimerState?, onDial: () -> Unit, onHold: () -> Unit, onStep: (Int) -> Unit) {
+private fun DialOrSteps(item: TodayItem, timer: TimerStateHolder.TimerState?, onDial: () -> Unit, onHold: () -> Unit, onStep: (Int, () -> Unit) -> Unit) {
     val h = item.habit
     if (item.kind == ItemKind.CHECK && h != null && com.chiraglabs.meru.data.stepsFor(h.stepsJson, com.chiraglabs.meru.data.Schedule.startOfDayMillis(System.currentTimeMillis())).isNotEmpty()) {
         com.chiraglabs.meru.ui.habits.StepsPill(h, onToggleStep = onStep, onToggleAll = onDial)

@@ -270,7 +270,7 @@ fun LibraryRow(
     onEdit: () -> Unit,
     onDial: () -> Unit,
     onDialLong: () -> Unit,
-    onStep: (index: Int) -> Unit = {},
+    onStep: (index: Int, close: () -> Unit) -> Unit = { _, _ -> },
 ) {
     val h = row.habit
     val accent = habitAccent(h)

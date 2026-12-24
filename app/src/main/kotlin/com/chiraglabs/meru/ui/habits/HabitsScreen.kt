@@ -284,8 +284,9 @@ fun HabitsScreen(
                         onEdit = { editingId = habit.id },
                         onDial = { onDial(row) },
                         onDialLong = { onDialLong(row) },
-                        onStep = { i ->
+                        onStep = { i, close ->
                             vm.tapStep(row.habit, i) { on ->
+                                if (on.lastNight) close()
                                 if (on.already) snackbar.offerNote(on.said("Already ticked"))
                                 else undoable(on.said("Step changed · ${row.habit.title}")) { vm.undoStep(row.habit, i, on.day) }
                             }
