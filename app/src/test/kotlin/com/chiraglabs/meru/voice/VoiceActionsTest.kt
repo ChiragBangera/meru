@@ -574,6 +574,7 @@ class VoiceActionsTest {
 
     @Test fun whatIsFinishedJustNowIsSimplyDone() {
         call("complete_task", "task" to "groceries", heard = listOf("I bought the groceries, all of it"))
+        runBlocking { db.taskDao().getById(groceries)!!.let { db.taskDao().upsert(it.copy(completedAt = clock)) } }
         runBlocking { repo.saveTask(TaskEntity(title = "Plan groceries for the party")) }
         assertTrue(say(call("complete_task", "task" to "t$groceries", heard = listOf("I bought the groceries"))).contains("already done"))
     }

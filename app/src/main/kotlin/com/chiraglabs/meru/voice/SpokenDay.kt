@@ -46,6 +46,9 @@ internal object SpokenDay {
     /** Whether they name the day themselves. "Tonight" and "last night" don't settle which side of midnight it was. */
     fun isNamed(said: String) = THIS_DAY.containsMatchIn(said) || ANOTHER.findAll(said).any { !NIGHT.matches(it.value) }
 
+    /** Whether they say it was today. */
+    fun namesToday(said: String) = THIS_DAY.containsMatchIn(said)
+
     /** The words without the day, which name nothing. */
     fun without(text: String) = text.replace(ANOTHER, " ")
 

@@ -1268,6 +1268,13 @@ class Repository(
         return LogDay(yesterday, lastNight = true, already = full, amount = amount)
     }
 
+    /** [logDay] for one step: a step yesterday didn't ask for is today's. */
+    suspend fun stepDay(habit: HabitEntity, index: Int, now: Long = System.currentTimeMillis()): LogDay {
+        val on = logDay(habit, now)
+        val step = decodeSteps(habit.stepsJson).getOrNull(index)
+        return if (on.lastNight && step?.appliesOn(on.day) == false) LogDay(Schedule.startOfDayMillis(now)) else on
+    }
+
     /** The day a timer started at [startedAt] counts for. */
     suspend fun timerDay(habitId: Long, startedAt: Long): Long =
         habitDao.getById(habitId)?.let { logDay(it, startedAt).day } ?: Schedule.startOfDayMillis(startedAt)
@@ -1292,10 +1299,7 @@ class Repository(
 
     /** A tap on one step, by the same rule. */
     suspend fun tapStep(habit: HabitEntity, index: Int, now: Long = System.currentTimeMillis()): LogDay {
-        var on = logDay(habit, now)
-        val step = decodeSteps(habit.stepsJson).getOrNull(index)
-        // A step yesterday didn't ask for is today's.
-        if (on.lastNight && step?.appliesOn(on.day) == false) on = LogDay(Schedule.startOfDayMillis(now))
+        val on = stepDay(habit, index, now)
         if (on.already) return on
         if (!on.lastNight) toggleStep(habit, index, on.day)
         else {

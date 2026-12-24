@@ -85,6 +85,17 @@ internal fun logRows(
     }
 }.sortedByDescending { it.at }
 
+/** [minutes] of the clock for something at [at], on its own date, or on the day it is kept for ([day]) and the night after it. */
+internal fun retimed(at: Long, day: Long?, minutes: Int, now: Long, zone: ZoneId): Long {
+    val was = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+    val kept = day?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+    fun on(date: LocalDate) = date.atTime(minutes / 60, minutes % 60).atZone(zone).toInstant().toEpochMilli()
+    if (kept == null) return on(was)
+    if (minutes >= com.chiraglabs.meru.data.DAY_STARTS_MINUTE) return on(kept)
+    // A small hour is that day's own morning or the night after it: the one nearer to the time it had.
+    return listOf(on(kept), on(kept.plusDays(1))).filter { it <= now }.minByOrNull { kotlin.math.abs(it - at) } ?: on(was)
+}
+
 @Composable
 internal fun DayLogScreen(repo: Repository, onReports: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -160,10 +171,7 @@ internal fun DayLogScreen(repo: Repository, onReports: () -> Unit, onBack: () ->
     rows?.firstOrNull { it.key == editing && it.editable }?.let { row ->
         val local = Instant.ofEpochMilli(row.at).atZone(zone)
         TimeOfDayDialog("${row.title} time", local.hour * 60 + local.minute, onConfirm = { minutes ->
-            // Kept for the evening before: an evening time is that evening, a small hour the night after it.
-            val kept = row.day?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
-            val date = local.toLocalDate().let { if (kept != null && kept < it && minutes >= com.chiraglabs.meru.data.DAY_STARTS_MINUTE) kept else it }
-            val at = date.atTime(minutes / 60, minutes % 60).atZone(zone).toInstant().toEpochMilli()
+            val at = retimed(row.at, row.day, minutes, System.currentTimeMillis(), zone)
             val id = row.key.drop(1).toLong()
             scope.launch {
                 try {

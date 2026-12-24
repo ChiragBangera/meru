@@ -359,6 +359,10 @@ class VoiceActions(
         fun on(d: LocalDate) = t?.let { d.atTime(it).atZone(zone).toInstant().toEpochMilli() }
         val words = said.lastOrNull().orEmpty()
         if (SpokenDay.isNamed(words)) return null
+        // "I read this morning." "How long?" "Twenty minutes": the day was in the sentence that named the habit.
+        fun about(s: String) = words(h.title).filter { it !in STOP }.any { n -> words(s).any { same(it, n) } }
+        val before = said.dropLast(1).lastOrNull().orEmpty()
+        if (!about(words) && about(before) && SpokenDay.namesToday(before)) return null
         // "Last night at one" was after midnight.
         if (sent != today && (t == null || SpokenDay.notThatNight(words, sent, t, today) == null)) return null
         val at = on(today)?.takeIf { it <= now() }
@@ -579,7 +583,9 @@ class VoiceActions(
         if (decodeSteps(h.stepsJson).isEmpty()) return err("${h.title} has no steps; use check_habit")
         // Meru keeps which steps are done for the day being lived only.
         val on = doneOn(h, a) ?: return miss!!
-        val d = on.day
+        // A step last night didn't ask for is today's.
+        val asked = pick(stepRef, decodeSteps(h.stepsJson).map { it.title })?.let { decodeSteps(h.stepsJson)[it].appliesOn(on.day) } != false
+        val d = if (on.lastNight && !asked) day else on.day
         val steps = decodeSteps(h.stepsJson, forDay = d)
         if (on.named) {
             return err("a step can only be ticked for today. Nothing was saved; tell them. If they did all of ${h.title} yesterday, use check_habit.")

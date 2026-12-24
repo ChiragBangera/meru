@@ -544,9 +544,12 @@ internal class LiveLog(
         val extra = e.what.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()
         return db.withTransaction {
             val all = db.dayLogDao().getAll()
+            // After midnight, last evening's entry can be the one now ticked: from when that day started.
+            val evening = day + com.chiraglabs.meru.data.DAY_STARTS_MINUTE * 60_000L
             val candidates = all.filter { it.kind == e.kind && it.label == e.label &&
-                // After midnight, last evening's entry can be the one now ticked.
-                (date(it.at) == date(e.at) || tick && !e.timeGiven && date(it.at) == date(day)) }
+                (date(it.at) == date(e.at) || tick && !e.timeGiven && date(it.at) == date(day) && it.at >= evening) }
+                // One that already ticks another day is that day's meal, not this one.
+                .filter { !tick || it.sessionId?.let { s -> db.effortSessionDao().getById(s)?.day }.let { d -> d == null || d == day } }
             // "Lunch done" can link an earlier meal, including one saved by a previous release.
             val same = if (tick && !e.timeGiven && e.kind == DayLogKind.MEAL.ordinal) {
                 if (candidates.size > 1 && habit != null && !completed(habit, day)) return@withTransaction choose(Selection(e, candidates, habit, always))

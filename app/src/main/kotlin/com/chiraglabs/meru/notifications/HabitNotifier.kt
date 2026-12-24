@@ -517,7 +517,7 @@ object HabitNotifier {
             ACT_DONE -> {
                 val h = habit ?: return
                 val now = System.currentTimeMillis()
-                val on = d.repo.logDay(h, now)
+                val on = if (step != null) d.repo.stepDay(h, step, now) else d.repo.logDay(h, now)
                 if (on.already) {
                     // Kept earlier tonight: nothing new, so nothing to undo.
                     post(context, kind, notifId, Card(NotifWords.kept(h.title, false, lastNight = true), emptyList(), timeoutMs = UNDO_MS), silent = true)

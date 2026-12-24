@@ -679,4 +679,64 @@ class YesterdayTest {
         assertEquals(at(yesterday, 20), sessions().single().startedAt)
         assertEquals(1, runBlocking { db.habitDao().observeAllCompletions().first() }.size)
     }
+
+    // ---------------------------------------------------------------- one night after another
+
+    @Test fun aSecondLateNightIsItsOwnDinner() {
+        add("Dinner", planned = 20 * 60)
+        clock = at(yesterday, 1)
+        says("I had dinner"); saved("log", call("log", "kind" to "meal", "label" to "dinner")); writtenNow()
+        clock = at(today, 1)
+        says("I had dinner"); saved("log", call("log", "kind" to "meal", "label" to "dinner"))
+        assertEquals(listOf(at(yesterday, 1), at(today, 1)), entries().map { it.at }.sorted())
+        assertEquals(listOf(at(yesterday, 1), at(today, 1)), sessions().map { it.startedAt }.sorted())
+        assertEquals(listOf("other 1.0", "yesterday 1.0"), days().sorted())
+    }
+
+    @Test fun dinnerTheNextEveningIsNotTheOneFromTheNight() {
+        add("Dinner", planned = 20 * 60)
+        clock = at(today, 1)
+        says("I had dinner"); saved("log", call("log", "kind" to "meal", "label" to "dinner")); writtenNow()
+        clock = at(today, 20, 30)
+        says("I had dinner"); saved("log", call("log", "kind" to "meal", "label" to "dinner"))
+        assertEquals(listOf(at(today, 1), at(today, 20, 30)), entries().map { it.at }.sorted())
+        assertEquals(listOf("today 1.0", "yesterday 1.0"), days().sorted())
+    }
+
+    @Test fun aMealOnlyLoggedTheNightBeforeIsNotTonights() {
+        add("Dinner", planned = 20 * 60)
+        clock = at(yesterday, 1)
+        says("Just log dinner"); saved("log", call("log", "kind" to "meal", "label" to "dinner", "choice" to "log"))
+        clock = at(today, 1)
+        says("I had dinner"); saved("log", call("log", "kind" to "meal", "label" to "dinner"))
+        assertEquals(listOf(at(yesterday, 1), at(today, 1)), entries().map { it.at }.sorted())
+    }
+
+    @Test fun thisMorningSaidBeforeTheQuestionIsToday() {
+        val read = add("Read", TrackingMode.MINUTES, 20.0, planned = 21 * 60)
+        clock = at(today, 5)
+        says("I read this morning"); says("Twenty minutes")
+        saved("log_minutes", call("log_minutes", "habit" to read, "minutes" to 20, "said" to "I read twenty minutes"))
+        assertEquals(listOf("today 20.0"), days())
+    }
+
+    @Test fun aDaySaidAboutSomethingElseBeforeDoesNotCarryOver() {
+        add("Run"); val read = add("Read", TrackingMode.MINUTES, 20.0, planned = 21 * 60)
+        clock = at(today, 0, 30)
+        says("I went for a run today"); says("I read twenty minutes")
+        saved("log_minutes", call("log_minutes", "habit" to read, "minutes" to 20))
+        assertEquals(listOf("yesterday 20.0"), days())
+    }
+
+    @Test fun aStepYesterdayDidNotAskForIsTodaysByVoiceToo() {
+        val sunday = LocalDate.of(2026, 12, 13)
+        val h = add("Evening routine", steps = listOf("Lights", "Pack bag"), planned = 22 * 60, made = sunday.minusDays(9))
+        val id = h.drop(1).toLong()
+        runBlocking { db.habitDao().upsert(db.habitDao().getById(id)!!.copy(stepsJson = encodeSteps(listOf(HabitStep("Lights"), HabitStep("Pack bag", weekdaysOnly = true))))) }
+        clock = at(sunday.plusDays(1), 0, 30)
+        says("I packed my bag for the evening routine"); val say = saved("tick_step", call("tick_step", "habit" to h, "step" to "Pack bag"))
+        assertTrue(say, "yesterday" !in say)
+        val steps = runBlocking { com.chiraglabs.meru.data.decodeSteps(db.habitDao().getById(id)!!.stepsJson, forDay = at(sunday.plusDays(1))) }
+        assertEquals(listOf(false, true), steps.map { it.done })
+    }
 }

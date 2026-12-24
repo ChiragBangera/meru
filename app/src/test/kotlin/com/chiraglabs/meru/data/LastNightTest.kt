@@ -215,4 +215,15 @@ class LastNightTest {
         val others = listOf(b, c, d)
         assertEquals(listOf(d), others.filter { com.chiraglabs.meru.ui.habits.canFollow(it, a.id, others) })
     }
+
+    @Test fun aTimeInTheDayLogStaysWithItsNight() {
+        val night = date; val evening = date.minusDays(1); val now = at(12)
+        fun moved(from: Long, minutes: Int, kept: Long? = yesterday) = com.chiraglabs.meru.ui.today.retimed(from, kept, minutes, now, zone)
+        assertEquals(at(21, 0, evening), moved(at(0, 40), 21 * 60))
+        assertEquals("and back again", at(0, 40, night), moved(at(21, 0, evening), 40))
+        assertEquals(at(1, 30, night), moved(at(0, 40), 90))
+        assertEquals("a morning stays that morning", at(0, 40, evening), moved(at(7, 0, evening), 40))
+        assertEquals("tonight isn't over yet", at(0, 40, night), moved(at(11, 0, night), 40, today))
+        assertEquals("only logged: its own date", at(21, 0, evening), moved(at(0, 40, evening), 21 * 60, null))
+    }
 }
