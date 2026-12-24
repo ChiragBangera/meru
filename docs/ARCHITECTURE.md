@@ -120,7 +120,10 @@ The diagram shows a typical write. A refusal can dismiss a pending question befo
 
 ## Threading and failure handling
 
-- OkHttp callbacks enter `GeminiConnection`. Superseded sockets are ignored and a reply closure retains its original socket. A resumption handle allows up to five consecutive retries. A successful setup resets the count.
+- OkHttp callbacks enter `GeminiConnection`. Superseded sockets are ignored and a reply closure retains its original socket. A connection that broke is tried again for 30 seconds with growing waits, with the resumption handle if there is one. A handle Google no longer accepts starts a new conversation, which gets the open suggestion and the time. The first connection of a call is not retried.
+- A call has three states: on, paused, ended. Only the red button, the notification or a goodbye ends it. Ten minutes with nothing for Meru, 90 seconds with the microphone switched off, or another app taking the microphone pause it: the microphone and the connection close, and `LiveCall` keeps the session, its tools and the conversation. A paused call holds no service, so Android may close Meru, and then that conversation is over.
+- Gemini says when a sentence is unfinished or was not for Meru (`stay_silent`), and when it was a goodbye (`end_call`). `TurnEvidence` then joins the next words to the sentence or forgets them, so a television never backs a save. Both actions stop in `LiveSession` and never reach Meru.
+- Gemini gets the time with every answer. Times counted from now arrive as minutes, and `RelativeTime` works them out from the phone's clock.
 - Tool batches run off the audio path. `LiveCall` serializes access to its action engine. The main thread receives UI updates. The standalone door runs storage calls on a Binder thread. The in-app path runs them on the action thread.
 - Session stop blocks new provider events and late UI receipts. An operation already dispatched can finish. Check the saved state before retrying an uncertain write. The existing shared-thread model still needs care when editing held audio or typed input.
 - Preserve the existing failure messages for credentials, quota, model and network errors. Do not log secrets or enable development traces in production.

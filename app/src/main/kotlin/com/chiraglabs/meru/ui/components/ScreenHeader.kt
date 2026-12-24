@@ -76,7 +76,6 @@ fun MeruScreenHeader(
                 if (tools != null) {
                     // Tools are 44 dp targets; pull the last one onto the gutter.
                     Row(Modifier.offset(x = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        LiveButton()
                         tools()
                     }
                 }

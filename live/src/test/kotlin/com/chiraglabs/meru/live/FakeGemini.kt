@@ -22,6 +22,8 @@ internal class Recorder : LiveEvents {
     @Volatile var silentSaves = 0
     @Volatile var nothingDone = 0
     @Volatile var ready = false
+    val quiets = mutableListOf<Boolean>()
+    @Volatile var goodbyes = 0
 
     override fun status(text: String) { synchronized(this) { statuses += text } }
     override fun you(text: String, newTurn: Boolean) { synchronized(this) { yours += text to newTurn } }
@@ -36,6 +38,8 @@ internal class Recorder : LiveEvents {
     override fun idle(reply: String) { synchronized(this) { idles += reply } }
     override fun silentSaved() { silentSaves++ }
     override fun nothingDone() { nothingDone++ }
+    override fun hushed(unfinished: Boolean) { synchronized(this) { quiets += unfinished } }
+    override fun goodbye() { goodbyes++ }
     override fun claimCaught(reply: String) { synchronized(this) { claims += reply } }
 }
 
@@ -45,16 +49,41 @@ internal class FakeGemini {
     @Volatile private var ws: WebSocket? = null
     private val incoming = mutableListOf<String>()
 
+    /** Every setup the phone sent, one for each connection. */
+    val setups = java.util.concurrent.CopyOnWriteArrayList<JSONObject>()
+    /** What happens to the connections still to come: null answers, anything else closes with that reason before setup is done. */
+    private val answers = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    @Volatile private var unreachable = false
+
     init {
-        server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) { ws = webSocket }
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                synchronized(incoming) { incoming += text }
-                if (text.contains("\"setup\"")) webSocket.send("{\"setupComplete\":{}}")
-            }
-        }))
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
+                if (unreachable) MockResponse().setResponseCode(503) else MockResponse().withWebSocketUpgrade(listener())
+        }
         server.start()
     }
+
+    private fun listener() = object : WebSocketListener() {
+        override fun onOpen(webSocket: WebSocket, response: Response) { ws = webSocket }
+        override fun onMessage(webSocket: WebSocket, text: String) {
+            synchronized(incoming) { incoming += text }
+            if (text.contains("\"setup\"")) {
+                setups += JSONObject(text).getJSONObject("setup")
+                val refusal = answers.poll()
+                if (refusal != null) webSocket.close(1008, refusal) else webSocket.send("{\"setupComplete\":{}}")
+            }
+        }
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { closed += reason; webSocket.close(1000, null) }
+    }
+
+    /** What the phone said when it closed a connection. */
+    val closed = java.util.concurrent.CopyOnWriteArrayList<String>()
+    fun refuseNext(reason: String) { answers += reason }
+    fun reachable(yes: Boolean) { unreachable = !yes }
+    /** The connection breaks, as when the network goes. */
+    fun drop() { requireNotNull(ws).close(1011, "broken") }
+    fun handle(name: String) = send(JSONObject().put("sessionResumptionUpdate", JSONObject().put("resumable", true).put("newHandle", name)))
+    fun goAway() = send(JSONObject().put("goAway", JSONObject().put("timeLeft", "10s")))
 
     val url: String get() = server.url("/").toString().replaceFirst("http", "ws")
 
@@ -100,5 +129,9 @@ internal class FakeGemini {
         send(JSONObject().put("serverContent", JSONObject().put("turnComplete", true)))
     }
 
-    fun close() { ws?.close(1000, "done"); server.shutdown() }
+    /** What Gemini does when no reply is due. */
+    fun sendSilence(why: String) = sendToolCall("stay_silent", JSONObject().put("reason", why))
+    fun turnEnds() = send(JSONObject().put("serverContent", JSONObject().put("turnComplete", true)))
+
+    fun close() { ws?.close(1000, "done"); runCatching { server.shutdown() } }
 }

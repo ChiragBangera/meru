@@ -44,6 +44,7 @@ internal class EventPreparation(
     private val lists get() = found.lists
     private var nextEvent = 1
     fun currentDate(): LocalDate = now().toLocalDate()
+    fun current(): LocalDateTime = now()
 
     /** What to save, or the [reply] that has to come first. */
     class Ready(val events: List<Event>, val problems: List<String> = emptyList(), val listed: Boolean = false, val reply: JSONObject? = null, val site: String = "")

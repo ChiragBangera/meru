@@ -84,6 +84,11 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
     /** A new conversation: nothing from the last one counts. */
     fun end() { open = null; done = null; asked = null; busy = emptyList(); turnOn = null }
 
+    /** The suggestion that still waits for a yes or a no, for a conversation that starts anew. */
+    fun waiting(): String = open?.takeIf { !old(it.at, desk.now()) }?.let {
+        "Open suggestion, not set yet, waiting for their yes, a change or a no: ${words.brief(it.draft, today)}"
+    }.orEmpty()
+
     suspend fun run(a: JSONObject, heard: List<String>): Outcome {
         val now = desk.now()
         if (open?.let { old(it.at, now) } == true) open = null
@@ -532,6 +537,8 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         for (n in 0 until l.length()) {
             val b = l.optJSONObject(n) ?: continue
             val day = date(b, "day") ?: today
+            // Left out means from now, or until midnight. Something else than a time doesn't.
+            for (key in listOf("from", "to")) if (b.optString(key).isNotBlank() && clock(b, key) == null) return fail("$key must be HH:MM or +minutes")
             val from = clock(b, "from") ?: if (day == today) desk.now().let { it.hour * 60 + it.minute } else 0
             val to = clock(b, "to")?.let { if (it == 0) DAY else it } ?: DAY
             if (to <= from || day < today) return fail("that stretch has passed, or ends before it starts")
@@ -706,7 +713,8 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
     private fun fail(why: String) = Outcome(JSONObject().put("error", why))
 
     private companion object {
-        const val OPEN_MINUTES = 10L
+        /** A call can be paused for hours and gone on with. What was asked meanwhile decides whether a yes is for it, not the clock. */
+        const val OPEN_MINUTES = 12 * 60L
         val TAP = Regex("""p\d+""")
         /** What a yes or a no can come in as. */
         val ANSWERS = setOf("set", "suggest", "change", "drop")

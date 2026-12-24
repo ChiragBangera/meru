@@ -138,9 +138,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        // Proximity blanking the display on an earpiece call must not hang up.
-        // A session started from the widget carries on without the app.
-        if (!call.fromWidget && (call.options.route != "earpiece" || getSystemService(android.os.PowerManager::class.java).isInteractive)) call.end()
         // Setup or the mic permission may have changed: the widget's tap follows.
         if (!call.active) Thread { runCatching { LiveWidget.refresh(applicationContext) } }.start()
         super.onStop()
@@ -148,19 +145,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         call.screen = null
-        if (!call.fromWidget && !isChangingConfigurations) call.end()
         super.onDestroy()
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun Content() {
-        BackHandler(sheet != null || call.typing || call.active) {
+        BackHandler(sheet != null || call.typing) {
             when {
                 sheet != null -> dismiss()
                 call.typing && call.active -> talk()
-                call.typing -> call.showVoice()
-                else -> call.end()
+                else -> call.showVoice()
             }
         }
         Box(Modifier.fillMaxSize().background(Ink).safeDrawingPadding().imePadding()) {

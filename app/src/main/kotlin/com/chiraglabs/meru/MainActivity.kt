@@ -185,12 +185,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        val voice = com.chiraglabs.meru.live.Voice.of(this)
-        val showing = voice.leftBy(keepAwake)
-        // Leaving Meru ends a session it started. Not one from the widget, and not when the
-        // screen only went dark against your ear or Meru is being redrawn.
-        val atEar = voice.sound == "earpiece" && !getSystemService(android.os.PowerManager::class.java).isInteractive
-        if (showing && voice.on && !voice.fromWidget && !atEar && !isChangingConfigurations) voice.end()
+        // A call goes on without this screen.
+        com.chiraglabs.meru.live.Voice.of(this).leftBy(keepAwake)
         super.onStop()
     }
 

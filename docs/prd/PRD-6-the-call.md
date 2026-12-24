@@ -1,6 +1,6 @@
 # PRD 6: the call
 
-**Approved by the owner on 24 Dec 2026.** Written 23 Dec 2026. Phase A is being built.
+**Approved by the owner on 24 Dec 2026.** Written 23 Dec 2026. Phase A is merged. Phase B is built.
 
 On 23 Dec 2026 the owner asked for four things: a voice widget that reacts at once and shows that it is listening, no automatic hang-up, a mic at the bottom of the app that suits both hands, and a check of how well Meru Live plans and uses what it finds on the web. The owner asked for a plan first.
 
@@ -206,7 +206,7 @@ Each phase has its own branch and pull request. Tests are written first. Each co
 
 ### Limits to respect
 
-- Instructions and actions for Gemini stay under 15,000 characters, and almost all of it is used. Phase B starts by shortening older text by about 1,000 characters, and the count is written down after each phase.
+- Instructions and actions for Gemini stay under 15,000 characters, and almost all of it is used. Phase B starts by shortening older text by about 1,000 characters, and the count is written down after each phase: 14,965 after phase B.
 - The tests against hidden instructions in web pages must all still pass, unchanged. Phase D starts with new tests for the rules in WEB-R02, before anything is loosened.
 - Calendar privacy stays as it is: planning sends only “busy”, and event text is never an instruction.
 - Red means overdue or danger elsewhere. Hanging up is a named exception, asked for by the owner.
@@ -244,6 +244,15 @@ Each phase has its own branch and pull request. Tests are written first. Each co
 
 Made without asking: no sound after a save, only the buzz and the picture. No new setting for any of this.
 
+Made while building phase B:
+
+- Android may close Meru during a pause, since nothing holds it open. The conversation is then over, and a tap starts a new call.
+- Words from a television may show for a moment in the app's card before they are taken back, because Gemini judges them only after hearing them.
+- An unfinished sentence waits two minutes for its other half.
+- A pause has two short buzzes in the light style, the end of a call keeps its own double buzz.
+- The red button stays while a list scrolls. Only the mic at rest hides.
+- An open suggestion is kept for 12 hours instead of 10 minutes. Whether a yes is meant for it is still decided by what was asked last.
+
 ## Not included
 
 - Listening for a wake word.
@@ -257,3 +266,6 @@ Made without asking: no sound after a save, only the buzz and the picture. No ne
 | 23 Dec 2026 | Drafted from the owner's request, a reading of the code and nineteen conversations with the real Gemini. Changed the same day after the owner saw the drawings, and after three checks against the code and the documentation. The last one changed how long words are kept, what a pause does to the connection, and what happens when another app takes the microphone |
 | 24 Dec 2026 | The owner approved the plan and all three picks. Phase A, the widget, started |
 | 24 Dec 2026 | Phase A done: built, reviewed, tried on the owner's phone and merged. The trial also found an older mistake: one sentence with “tomorrow” and another day saved both tasks for tomorrow. Fixed. Phase B started |
+| 24 Dec 2026 | Phase B built: the call stays open until it is ended, paused or forgotten, and the app's mic sits above New. Two rounds of review found 24 problems, among them a goodbye that didn't hang up, a "yes" after a thinking sound, and requests lost after a cough. All fixed, each with a test that failed first |
+| 24 Dec 2026 | The owner noticed that "hello" takes long. Two causes, measured on the phone. Meru waits 2.5 seconds for more, about 3.4 with Google's own part. And it held the answer to a greeting back until all of it had arrived, another 3.4 seconds, and dropped it if it asked nothing. The second is fixed: the answer now starts within 0.1 seconds. The wait stays at 2.5, and Settings can shorten it. With 1.5 a thinking pause of 1.6 seconds still held, with 1.0 it didn't |
+| 24 Dec 2026 | Phase B tried on the owner's phone with the real Gemini: the mic above New, a television, goodbye, undo and the time. A wrong time is now corrected with the phone's own. **TALK-R06 is met only in part:** in none of five tries did Gemini stay silent after a sentence that broke off. It asked for the rest or answered, and used what came next. A request that already sounds complete, like "add a task to call", is saved as it stands. Other wording didn't change that. Not tried on the phone: a call that pauses after 10 minutes, an incoming phone call, and switching the microphone off. Those passed in the automatic tests |

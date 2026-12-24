@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chiraglabs.meru.ui.components.AppPanel
+import com.chiraglabs.meru.ui.components.BottomButtons
 import com.chiraglabs.meru.ui.habits.CappedFont
 import com.chiraglabs.meru.ui.theme.MeruMono
 import com.chiraglabs.meru.ui.theme.Roles
@@ -140,7 +141,7 @@ fun MonthView(
         ui.cells.firstOrNull { it.inMonth && it.day == selected }?.let { c ->
             DayList(c, is24, Modifier.bringIntoViewRequester(list).padding(top = 16.dp), onOpenDay, onOpenItem)
         }
-        Spacer(Modifier.height(120.dp))
+        Spacer(Modifier.height(BottomButtons.Clear))
     }
 }
 

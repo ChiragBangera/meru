@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.contentDescription
+import com.chiraglabs.meru.ui.components.BottomButtons
 import com.chiraglabs.meru.ui.components.HabitIcon
 import com.chiraglabs.meru.ui.components.MeruAlertDialog
 import com.chiraglabs.meru.ui.components.MeruConfirmDialog
@@ -297,7 +298,7 @@ fun HabitsScreen(
                 LazyColumn(
                     state = lazyListState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 0.dp, bottom = 120.dp),
+                    contentPadding = PaddingValues(top = 0.dp, bottom = BottomButtons.Clear),
                 ) {
                     item(key = "chips") { TypeChips(filter.kind, counts) { vm.setKind(it) } }
                     if (filter.order == com.chiraglabs.meru.settings.HabitSortMode.MOMENT) {
@@ -375,12 +376,12 @@ fun HabitsScreen(
             expanded = !listScrolled,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 16.dp),
+                .padding(end = BottomButtons.Side, bottom = BottomButtons.NewBottom),
         )
-        // Habits keeps its own snackbar 12 dp above the FAB (Habits board), so Undo never covers it.
+        // Habits keeps its own snackbar 12 dp above the mic, so Undo never covers it.
         com.chiraglabs.meru.ui.components.MeruSnackbarHost(
             snackbar,
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp + 56.dp + 12.dp),
+            Modifier.align(Alignment.BottomCenter).padding(bottom = BottomButtons.Clear),
         )
     }
 

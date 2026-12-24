@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.chiraglabs.meru.ui.components.BottomButtons
 import com.chiraglabs.meru.ui.theme.Elevation
 import com.chiraglabs.meru.ui.theme.Roles
 import com.chiraglabs.meru.ui.theme.MeruMono
@@ -71,11 +72,11 @@ private val RowShape = RoundedCornerShape(12.dp)
 private val SquareGap = 8.dp
 private val MinSquare = 200.dp
 
-/** The squares run to just above the dock; the FAB floats over Let go's foot. */
+/** The squares run to just above the dock; the mic and the FAB float over Let go's foot. */
 private val BottomClear = 12.dp
 
-/** Let go's list ends this far down, so its last row scrolls clear of the FAB (16 + 56 dp). */
-private val FabClear = 80.dp
+/** Let go's list ends this far down, so its last row scrolls clear of both buttons. */
+private val ButtonsClear = BottomButtons.Clear - BottomClear
 
 /**
  * The Matrix (TasksMatrix board): urgent × important in four squares that
@@ -298,7 +299,7 @@ private fun Square(
                 .weight(1f)
                 .fadeBottom(scroll.canScrollForward)
                 .verticalScroll(scroll)
-                .padding(start = 10.dp, end = 10.dp, bottom = if (q == Quadrant.LET_GO) FabClear else 8.dp),
+                .padding(start = 10.dp, end = 10.dp, bottom = if (q == Quadrant.LET_GO) ButtonsClear else 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
         rows.forEach { row ->

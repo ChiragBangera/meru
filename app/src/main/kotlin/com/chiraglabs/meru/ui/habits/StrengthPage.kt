@@ -1,5 +1,6 @@
 package com.chiraglabs.meru.ui.habits
 
+import com.chiraglabs.meru.ui.components.BottomButtons
 import com.chiraglabs.meru.ui.components.LiveButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -81,9 +82,12 @@ internal fun strengthDemo(missed: Set<Int>): Pair<List<Double>, List<Int>> {
     return vals to streaks
 }
 
-/** How strength works (board Strength): a page off the habit page, with a 30-day sandbox to try. */
+/**
+ * How strength works (board Strength): a page off the habit page, with a 30-day sandbox to try.
+ * [tab]: shown on a tab, which has the bottom mic, so the header has none.
+ */
 @Composable
-internal fun StrengthPage(onBack: () -> Unit) {
+internal fun StrengthPage(onBack: () -> Unit, tab: Boolean = false) {
     BackHandler(onBack = onBack)
     var missed by rememberSaveable { mutableStateOf(STRENGTH_DEMO_MISSES.toList()) }
     val (vals, streaks) = remember(missed) { strengthDemo(missed.toSet()) }
@@ -100,12 +104,12 @@ internal fun StrengthPage(onBack: () -> Unit) {
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
-            .padding(bottom = 32.dp),
+            .padding(bottom = if (tab) BottomButtons.Clear else 32.dp),
     ) {
         Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
             IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
             Spacer(Modifier.weight(1f))
-            LiveButton()
+            if (!tab) LiveButton()
         }
         Text(
             "How strength works",

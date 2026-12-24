@@ -38,12 +38,18 @@ class LiveService : Service() {
         private const val SAVING = 8_000L
         private val CALLING = WidgetFace.of(Seen(active = true, phase = Phase.Connecting))
 
+        /** A paused call was closed: its notification and its place on the widget go. */
+        internal fun clear(context: Context) {
+            context.getSystemService(NotificationManager::class.java).cancel(ID)
+            Thread { runCatching { LiveWidget.rest(context) } }.start()
+        }
+
         fun intent(context: Context, action: String): Intent = Intent(context, LiveService::class.java).setAction(action)
     }
 
     private val scope = MainScope()
     private var watching: Job? = null
-    private var watched: Conversation? = null
+    private var watched = 0
     private var startedAt = -Tap.TOO_SOON
     private var lastStart = 0
 
@@ -68,7 +74,7 @@ class LiveService : Service() {
                 if (call.demo) call.reset()
                 if (call.configured && micAllowed()) {
                     call.showVoice()
-                    call.start(widget = true)
+                    call.start()
                 } else {
                     // Setup isn't done: open the app if Android allows it, and the widget opens it from now on.
                     runCatching { startActivity(LiveHost.open(this, LiveWidget.TALK).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -94,7 +100,7 @@ class LiveService : Service() {
 
     /** What the call looks like now. [sinceSave]: milliseconds since the last thing was saved. */
     private fun face(call: LiveCall, sinceSave: Long) = WidgetFace.of(Seen(
-        active = call.active, phase = call.phase, heard = call.heard, lost = call.lost, again = call.again, overflow = call.overflow,
+        active = call.active, phase = call.phase, paused = call.paused, heard = call.heard, lost = call.lost, again = call.again, overflow = call.overflow,
         doing = call.doing, question = call.chat.caption, done = call.doneLine, sinceSave = sinceSave, error = call.chat.error, locked = locked,
     ))
 
@@ -103,10 +109,10 @@ class LiveService : Service() {
     /** Follows the call: the widget and the notification change with it, and end with it. */
     private fun watch(call: LiveCall) {
         // The same one also shows how the call ended: what was saved just before a hang-up stays its moment.
-        if (watched === call.chat && watching?.isActive == true) return
+        if (watched == call.run && watching?.isActive == true) return
         watching?.cancel()
         val chat = call.chat
-        watched = chat
+        watched = call.run
         watching = scope.launch {
             val screen = getSystemService(PowerManager::class.java)
             val guard = getSystemService(KeyguardManager::class.java)
@@ -150,15 +156,22 @@ class LiveService : Service() {
                 delay(next - now)
             }
             // One job owns what is left to show, and the way back to rest. A new call cancels both.
-            if (call.phase == Phase.Done) {
+            if (call.phase == Phase.Done || call.paused) {
                 follow()
                 // Hung up in the middle of a save: it finishes, and is shown.
                 withTimeoutOrNull(SAVING) { while (call.saving) delay(50) }
                 follow()
                 if (shown?.look == WidgetLook.Saved) { delay((WidgetFace.TICK - sinceSave()).coerceAtLeast(0)); follow() }
-                if (shown?.look == WidgetLook.Failed) delay(5_000)
+                if (shown?.look == WidgetLook.Failed && !call.paused) delay(5_000)
+                follow()
             }
-            if (!call.active) {
+            if (call.paused) {
+                // The widget keeps its "Tap to go on". Nothing listens, so nothing has to be held open.
+                if (stopSelfResult(lastStart)) {
+                    stopForeground(STOP_FOREGROUND_DETACH)
+                    shown?.let { getSystemService(NotificationManager::class.java).notify(ID, notification(it, paused = true)) }
+                }
+            } else if (!call.active) {
                 withContext(Dispatchers.Default) { LiveWidget.rest(this@LiveService) }
                 // Not if a tap is already on its way: its start is still to come.
                 if (!call.active && stopSelfResult(lastStart)) stopForeground(STOP_FOREGROUND_REMOVE)
@@ -172,7 +185,21 @@ class LiveService : Service() {
         withContext(Dispatchers.Default) { LiveWidget.show(this@LiveService, face, levels) }
     }
 
-    private fun notification(face: WidgetFace): Notification {
+    /** Typing without the microphone: Android lets that run for about three minutes. */
+    override fun onTimeout(startId: Int) {
+        val call = Live.call(this)
+        call.pause()
+        // Said here and not by the job that follows the call: that one ends with this service.
+        watching?.cancel()
+        val face = face(call, Long.MAX_VALUE)
+        stopForeground(STOP_FOREGROUND_DETACH)
+        getSystemService(NotificationManager::class.java).notify(ID, notification(face, paused = true))
+        val app = applicationContext
+        Thread { runCatching { LiveWidget.show(app, face, emptyList()) } }.start()
+        stopSelf()
+    }
+
+    private fun notification(face: WidgetFace, paused: Boolean = false): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "${getString(R.string.live_name)} session", NotificationManager.IMPORTANCE_LOW).apply {
@@ -183,6 +210,7 @@ class LiveService : Service() {
         val open = PendingIntent.getActivity(this, 3, LiveHost.open(this, null).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val end = PendingIntent.getService(this, 1, intent(this, END), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val goOn = PendingIntent.getForegroundService(this, 2, intent(this, CALL), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         fun says(text: String) = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.live_icon)
             .setContentTitle(getString(R.string.live_name))
@@ -193,10 +221,11 @@ class LiveService : Service() {
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(says(label).build())
             .setContentIntent(open)
-            .setOngoing(true)
+            .setOngoing(!paused)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(Notification.Action.Builder(null, getString(R.string.end_call), end).build())
+            .addAction(if (paused) Notification.Action.Builder(null, getString(R.string.go_on), goOn).build()
+                else Notification.Action.Builder(null, getString(R.string.end_call), end).build())
             .build()
     }
 

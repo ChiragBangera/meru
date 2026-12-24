@@ -247,6 +247,8 @@ class VoiceActions(
     }
 
     /** The short start-of-session picture: ids, names, progress, steps, open items. Re-read every turn, so small. */
+    fun openPlan(): String = plan?.waiting().orEmpty()
+
     suspend fun brief(): String {
         val hs = rows().joinToString("; ") { r ->
             val h = r.habit

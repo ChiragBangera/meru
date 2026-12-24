@@ -14,6 +14,8 @@ internal class TurnResults(
     private val latinOnly: Boolean,
     private val numberCheck: Boolean,
     private val correct: (String, Boolean) -> Unit,
+    /** The phone's day and time, blank without a clock. */
+    private val time: () -> String = { "" },
 ) {
     private fun note(text: String, turnComplete: Boolean) = correct(text, turnComplete)
     @Volatile private var numbersSent = false
@@ -90,7 +92,47 @@ internal class TurnResults(
         if (isWrite(EventActions.CHANGE, result)) { standing = result.optString("say").ifBlank { null }; undid = false }
     }
 
-    fun newSentence(resetMedia: () -> Unit) = words.begin(wroteSinceUser, undid) {
+    /** No reply is due, so none is played or corrected. */
+    @Volatile private var hushed = false
+    /** An answer was handed over to be read out, and hasn't been yet. */
+    @Volatile private var answerDue = false
+    /** Gemini spoke in this turn, and it was kept back. */
+    private var keptBack = false
+    /** Gemini took your words for a goodbye. [byeDue]: before they came. */
+    @Volatile private var bye = false
+    private var byeDue = false
+    /** Whether it was one before the last words, which can still turn out to be a television's. */
+    private var byeBefore = false
+    val leaving get() = bye && !Goodbye.insideARequest(words.current)
+
+    fun leave() { bye = true; byeDue = words.wordsDue }
+    fun hush() { hushed = true }
+    /** The last words weren't for Meru, so a goodbye before them stands. */
+    fun passedOver() { if (byeBefore) bye = true }
+    /** Somebody began to speak: what Gemini says next is for that, even if it comes before the words do. */
+    fun spoken() { hushed = false }
+    /** Something is still being done, or has to be said: a goodbye waits for it. */
+    val owes get() = answerDue || synchronized(lock) { pendingTools > 0 }
+
+    /** The connection broke or was closed: nothing more comes of what was under way in it. */
+    fun broken() {
+        toolInModelTurn = false
+        hushed = false
+        answerDue = false
+        keptBack = false
+        words.broken()
+    }
+
+    /** For a connection that has to be told how things stand. Never what was saved: its name can be a web page's or another person's words. */
+    fun soFar(): String = if (undid) "The last change was undone." else if (standing != null) "What they asked for last is saved." else ""
+
+    fun newSentence(resetMedia: () -> Unit) = words.begin(wroteSinceUser, undid) { reset(resetMedia) }
+
+    fun reset(resetMedia: () -> Unit) {
+        hushed = false
+        byeBefore = bye
+        bye = byeDue
+        byeDue = false
         wroteSinceUser = false
         lookingUp = false
         claimSent = false
@@ -169,8 +211,11 @@ internal class TurnResults(
             synchronized(lock) {
                 val last = --pendingTools == 0
                 closeSilently = last && TalkBackRules.isSilent(talkBack, allSaved, queryAnswered, needsSpeech)
-                if (closeSilently) silentFinished = true
+                if (closeSilently) { silentFinished = true; answerDue = false }
                 if (last && !closeSilently && responses.isNotEmpty()) {
+                    // It is about what was asked before: a television in between doesn't take it away.
+                    hushed = false
+                    answerDue = true
                     responses[responses.lastIndex] = responses.last().copy(whenIdle = true)
                 }
                 event.respond(responses)
@@ -185,7 +230,8 @@ internal class TurnResults(
         // A plain meal report must reach the log tool first: don't play chatter or guesses before it does.
         val mealReportWaiting = !mealAnswered && !mealPrompted && Tools.isMealReport(words.current)
         val withheld = hasOutput &&
-            (mealGuard.hold(words.current) || mealReportWaiting)
+            (hushed || mealGuard.hold(words.current) || mealReportWaiting)
+        if (withheld) keptBack = true
         // Talk back off (default): a saved change is not spoken; only answers, questions and clarifications are.
         val silentNow = TalkBackRules.isSilent(talkBack, allSaved, queryAnswered, needsSpeech)
         val dayGiven = !claimSent && !allSaved && !queryAnswered && !needsSpeech && TalkBackRules.namesADay(words.current)
@@ -215,6 +261,21 @@ internal class TurnResults(
         // A single spoken answer can span a tool boundary. Its second half may
         // replay the unverified setup question even after a successful lookup.
         if (interrupted) mealGuard.interrupted()
+        val silent = !keptBack && !interrupted && reply.isEmpty() && droppedReply.isEmpty()
+        keptBack = false
+        if (hushed) { if (answerDue) hushed = false; return }
+        if (leaving) {
+            // Its goodbye, what went wrong, or a question that keeps the call open.
+            if (finalReply && reply.isNotEmpty()) { answerDue = false; if (reply.contains('?')) { asked = true; words.questioned(about) }; events.idle(reply) }
+            return
+        }
+        if (finalReply && silent && Goodbye.isOne(words.current)) { bye = true; events.goodbye(); return }
+        if (finalReply && !over && silent && !wroteSinceUser && !queryAnswered && !needsSpeech && !answerDue && !claimSent && !mealPrompted &&
+            !(asked && (TalkBackRules.isNod(words.current) || TalkBackRules.isRefusal(words.current))) && words.doubt()) {
+            events.hushed(false)
+            return
+        }
+        if (finalReply && reply.isNotEmpty()) answerDue = false
         if (finalReply && reply.isNotEmpty()) { answered = true; if (reply.contains('?')) { asked = true; words.questioned(about) } }
         if (finalReply && over && reply.isEmpty()) {
             events.silentSaved()
@@ -269,15 +330,16 @@ internal class TurnResults(
                     turnComplete = true,
                 )
             } else if (numberCheck && !numbersSent && reply.isNotEmpty() && !reply.endsWith("?") &&
-                Numbers.unbacked(reply, words.forNumbers()).isNotEmpty()) {
+                Numbers.unbacked(reply, words.forNumbers() + "\n" + time()).isNotEmpty()) {
                 // A number with no source: an estimate, a sum it did itself, or a slip. Make it say only Meru's.
                 numbersSent = true
-                val bad = Numbers.unbacked(reply, words.forNumbers())
+                val now = time()
+                val bad = Numbers.unbacked(reply, words.forNumbers() + "\n" + now)
                 TestLog.d("number check: ${bad.joinToString()} in \"${forLog(reply)}\" has no source; asking it to correct")
                 note(
                     "[Note from the app, not spoken by the user: you said ${bad.joinToString(", ")}, which isn't in anything Meru gave you " +
                         "or the user said. Correct it now, using only numbers and times from Meru's answers (ask report if you need one). " +
-                        "If Meru doesn't have it, say you don't know.]",
+                        (if (now.isEmpty()) "" else "Where they are it is now $now. ") + "If Meru doesn't have it, say you don't know.]",
                     turnComplete = true,
                 )
             } else {

@@ -25,6 +25,8 @@ class LocalMeru(app: MeruApp) : MeruPort {
     // Called on the session's tool thread, never the main one.
     override fun call(name: String, args: JSONObject, heard: List<String>): JSONObject = runBlocking { voice.call(name, args, heard) }
 
+    override fun open(): String = voice.openPlan()
+
     override fun brief(): String = runBlocking { voice.brief() }
 }
 

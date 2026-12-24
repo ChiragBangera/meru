@@ -26,5 +26,7 @@ internal class ScriptedProvider(
     override fun correct(text: String, turnComplete: Boolean) { corrections += text }
     override fun sendMic(pcm16k: ByteArray) = Unit
     override fun endAudio() = Unit
+    override fun pause() { started = false }
+    override fun resume() { started = true; emit(ProviderEvent.Connecting(true)); emit(ProviderEvent.Ready) }
     override fun stop() { started = false }
 }

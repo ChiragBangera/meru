@@ -7,11 +7,14 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -36,6 +39,8 @@ class CallAudio(
     private val wantRoute: String = "auto",
     /** Lift a quiet voice (phone a foot or two away) before it goes to Gemini. */
     private val boost: Boolean = false,
+    /** A phone call began, or another app took the microphone. */
+    private val onTaken: () -> Unit = {},
 ) {
     // While Gemini talks: what's left of its echo in the mic, and how loud you are over it.
     private var echo = 300.0
@@ -80,6 +85,8 @@ class CallAudio(
     @SuppressLint("MissingPermission")
     fun start() {
         if (running) return
+        // Asked before Meru sets its own: a phone call that is on or ringing goes first.
+        if (Taken.by(am.mode)) return onTaken()
         running = true
         am.mode = AudioManager.MODE_IN_COMMUNICATION
         pickRoute()
@@ -106,6 +113,7 @@ class CallAudio(
         rec.startRecording()
         micThread = Thread({ micLoop(rec) }, "mic").also { it.start() }
         TestLog.d("mic on")
+        listenForOthers(rec)
 
         val outRate = 24_000
         val minOut = AudioTrack.getMinBufferSize(outRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -134,6 +142,22 @@ class CallAudio(
 
         playThread = Thread({ playLoop(tr) }, "speaker").also { it.start() }
         TestLog.d("audio started aec=$aecOn ns=${ns?.enabled} agc=${agc?.enabled} boost=$boost route=$route")
+    }
+
+    private val modes = AudioManager.OnModeChangedListener { mode -> if (running && Taken.by(mode)) onTaken() }
+    private val silenced = object : AudioManager.AudioRecordingCallback() {
+        override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
+            // Android can silence the microphone for a moment while the call is still starting.
+            if (isSilenced()) main.postDelayed({ if (running && isSilenced()) onTaken() }, 1_000)
+        }
+    }
+    private val main = Handler(Looper.getMainLooper())
+    private fun isSilenced() = runCatching { record?.activeRecordingConfiguration?.isClientSilenced }.getOrNull() == true
+
+    /** No permission is needed for either: the phone's sound mode, and Android's word that this microphone gets silence. */
+    private fun listenForOthers(rec: AudioRecord) {
+        runCatching { am.addOnModeChangedListener(main::post, modes) }
+        runCatching { rec.registerAudioRecordingCallback(main::post, silenced) }
     }
 
     /** Auto: headset if one is in, else the loudspeaker. Or the loudspeaker / earpiece, as chosen. */
@@ -165,7 +189,8 @@ class CallAudio(
             var got = 0
             while (got < frame.size && running) {
                 val n = rec.read(frame, got, frame.size - got)
-                if (n <= 0) break
+                // A microphone that was taken away answers at once, over and over.
+                if (n <= 0) { Thread.sleep(20); break }
                 got += n
             }
             if (!running || got < frame.size) continue
@@ -270,6 +295,8 @@ class CallAudio(
     fun stop() {
         if (!running) return
         running = false
+        runCatching { am.removeOnModeChangedListener(modes) }
+        runCatching { record?.unregisterAudioRecordingCallback(silenced) }
         micThread?.join(300)
         playThread?.join(300)
         runCatching { record?.stop() }
@@ -281,7 +308,14 @@ class CallAudio(
         track?.release(); track = null
         queue.clear()
         am.clearCommunicationDevice()
-        am.mode = AudioManager.MODE_NORMAL
+        // A phone call that took over has set its own.
+        if (!Taken.by(am.mode)) am.mode = AudioManager.MODE_NORMAL
         TestLog.d("audio stopped")
     }
+}
+
+/** Whether the phone is busy with a call of its own. Meru's own mode, and an internet call's, is IN_COMMUNICATION. */
+internal object Taken {
+    fun by(mode: Int) = mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_CALL_SCREENING ||
+        mode == AudioManager.MODE_CALL_REDIRECT || mode == AudioManager.MODE_COMMUNICATION_REDIRECT
 }

@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.chiraglabs.meru.data.clockRange
 import com.chiraglabs.meru.data.clockWords
+import com.chiraglabs.meru.ui.components.BottomButtons
 import com.chiraglabs.meru.ui.theme.Roles
 import com.chiraglabs.meru.ui.theme.habitAccent
 import com.chiraglabs.meru.ui.theme.isDarkScheme
@@ -329,7 +330,7 @@ fun DayView(
             }
         }
         // Room to scroll a late ghost block above the Add sheet.
-        Spacer(Modifier.height(if (adding != null) 460.dp else 96.dp))
+        Spacer(Modifier.height(if (adding != null) 460.dp else BottomButtons.Clear))
     }
     if (dragKey != null && ui.blocks.any { it.key == dragKey }) {
         DragHint(dragMinute, is24, Modifier.align(Alignment.BottomCenter), habit = ui.blocks.any { it.key == dragKey && it.habit != null })

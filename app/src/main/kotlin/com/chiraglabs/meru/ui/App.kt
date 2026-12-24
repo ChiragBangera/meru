@@ -15,7 +15,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Settings
@@ -24,15 +26,18 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import com.chiraglabs.meru.ui.calendar.openInBrowser
+import com.chiraglabs.meru.ui.components.BottomButtons
 import com.chiraglabs.meru.ui.components.LocalSnackbarHost
 import com.chiraglabs.meru.ui.components.MeruSnackbarHost
 import com.chiraglabs.meru.ui.components.showNote
 import com.chiraglabs.meru.ui.components.offerUndo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,7 +46,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -72,8 +79,18 @@ import com.chiraglabs.meru.ui.tasks.TasksViewModelFactory
 import com.chiraglabs.meru.settings.AppFont
 import com.chiraglabs.meru.ui.theme.MeruTheme
 import com.chiraglabs.meru.ui.theme.MotionTokens
+import com.chiraglabs.meru.ui.voice.CallButton
+import com.chiraglabs.meru.ui.voice.CallFace
+import com.chiraglabs.meru.ui.voice.HeaderCall
+import com.chiraglabs.meru.ui.voice.LocalHeaderCall
+import com.chiraglabs.meru.ui.voice.ScrollAway
+import com.chiraglabs.meru.ui.voice.callFace
+import com.chiraglabs.meru.ui.voice.micPlace
 
 private val TAB_ORDER = AppTabs.routes
+
+/** What the dock takes at the bottom of a page. */
+private val DockRoom = 104.dp
 
 private data class ThemeChoice(val dark: Boolean, val font: AppFont)
 
@@ -317,7 +334,6 @@ fun MeruApp(
 
         // Voice: one session for the whole app, drawn over whatever page is open.
         val voice = remember { com.chiraglabs.meru.live.Voice.of(context) }
-        var micAt by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
         var talkOnceReady by rememberSaveable { mutableStateOf(false) }
         val startVoice = com.chiraglabs.meru.ui.voice.rememberVoiceStart(voice) {
             talkOnceReady = true
@@ -326,7 +342,31 @@ fun MeruApp(
         LaunchedEffect(talk) {
             if (talk) {
                 onTalkShown()
-                if (!voice.on || ask != null) startVoice(ask)
+                startVoice(ask)
+            }
+        }
+        val callNow by rememberUpdatedState { startVoice(null) }
+        val headerCall = remember(voice) {
+            HeaderCall(face = { callFace(voice.on, voice.paused) }) {
+                if (callFace(voice.on, voice.paused) == CallFace.END) voice.hangUp() else { voice.tapFeel(strong = true); callNow() }
+            }
+        }
+        // Selecting tasks: the batch bar takes the dock's place (TaskBatch board).
+        var tasksSelecting by remember { mutableStateOf(false) }
+        var calendarDragging by remember { mutableStateOf(false) }
+        val scrollAway = remember { ScrollAway() }
+        val keyboard = WindowInsets.ime
+        val density = LocalDensity.current
+        val route by rememberUpdatedState(currentDestination?.route)
+        // Read by the button and the card, so the keyboard redraws them and not the pages.
+        val hasMic = remember(voice, keyboard, density) {
+            derivedStateOf {
+                micPlace(
+                    route,
+                    selecting = tasksSelecting,
+                    typing = keyboard.getBottom(density) > 0 || voice.on && voice.typing,
+                    dragging = calendarDragging,
+                )
             }
         }
 
@@ -338,30 +378,30 @@ fun MeruApp(
             modifier = Modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = {
+                // On a tab, above the mic and the New button.
+                val overButtons = route in TAB_ORDER && !(tasksSelecting && route == "tasks")
                 MeruSnackbarHost(
                     hostState = snackbarHostState,
-                    modifier = Modifier.padding(bottom = 100.dp),
+                    modifier = Modifier.padding(bottom = if (overButtons) DockRoom + BottomButtons.Clear else 100.dp),
                 )
             },
         ) { innerPadding ->
             CompositionLocalProvider(
                 LocalSnackbarHost provides snackbarHostState,
-                com.chiraglabs.meru.ui.voice.LocalVoiceTap provides { at -> micAt = at; startVoice(null) },
-                com.chiraglabs.meru.ui.voice.LocalAskMeru provides if (voice.ready) ({ words -> micAt = null; startVoice(words) }) else null,
+                LocalHeaderCall provides headerCall,
+                com.chiraglabs.meru.ui.voice.LocalAskMeru provides if (voice.ready) ({ words -> startVoice(words) }) else null,
             ) {
             Box(Modifier.fillMaxSize()) {
             val isOnTimerScreen = currentDestination?.route?.startsWith("timer/") == true
             // The focus screen is dark edge to edge and pads itself for the system bars.
             Box(Modifier.padding(if (isOnTimerScreen) PaddingValues(0.dp) else innerPadding)) {
             val isSettingsRoute = currentDestination?.route?.startsWith("settings") == true
-            // Selecting tasks: the batch bar takes the dock's place (TaskBatch board).
-            var tasksSelecting by remember { mutableStateOf(false) }
             val hidesDock = currentDestination?.route?.startsWith("logReports/") == true || currentDestination?.route == "dayLog" || isSettingsRoute || isOnTimerScreen || (tasksSelecting && currentDestination?.route == "tasks")
             val ground = MaterialTheme.colorScheme.background
             Column(
                 Modifier
                     .fillMaxSize()
-                    .padding(bottom = if (hidesDock) 0.dp else 104.dp)
+                    .padding(bottom = if (hidesDock) 0.dp else DockRoom)
                     // Above the floating dock rows leave through a short fade to the ground;
                     // the straight cut sliced cards in half. 12 dp: the FAB sits just above it.
                     .then(
@@ -443,7 +483,7 @@ fun MeruApp(
                         )
                     }
                 }
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f).nestedScroll(scrollAway)) {
                     val reduceMotion = com.chiraglabs.meru.ui.theme.rememberReduceMotion()
                     NavHost(
                         navController = navController,
@@ -515,6 +555,7 @@ fun MeruApp(
                                 openDay = openCalendarDay,
                                 openItem = openCalendarItem,
                                 onOpenDayShown = onOpenCalendarDayShown,
+                                onDragging = { calendarDragging = it },
                             )
                         }
                         composable("habits") {
@@ -762,6 +803,16 @@ fun MeruApp(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                 )
             }
+
+            // One mic for all tabs, outside the pages, so it stays put while they change.
+            LaunchedEffect(route) { scrollAway.stopped() }
+            CallButton(
+                voice,
+                place = { hasMic.value },
+                scroll = scrollAway,
+                start = { startVoice(null) },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = BottomButtons.Side, bottom = DockRoom + BottomButtons.MicBottom),
+            )
         }
             // The card's buttons that need one of Meru's own sheets. The sheet can outlast the card.
             var waiting by remember { mutableStateOf<com.chiraglabs.meru.live.EventCard.Button?>(null) }
@@ -772,9 +823,9 @@ fun MeruApp(
             val letVoice = com.chiraglabs.meru.ui.voice.rememberVoiceCalendar { on ->
                 if (on && app.googleCalendar.choices.state.value.calendars.isEmpty()) chooseCalendars() else carryOn(on)
             }
-            com.chiraglabs.meru.ui.calendar.FollowHost(app, com.chiraglabs.meru.ui.components.rememberIs24Hour(), onVoice = { if (!voice.on) startVoice(null) })
+            com.chiraglabs.meru.ui.calendar.FollowHost(app, com.chiraglabs.meru.ui.components.rememberIs24Hour(), onVoice = { startVoice(null) })
             val showCalendar = com.chiraglabs.meru.ui.calendar.rememberShowCalendar(app) { voice.shownNow() }
-            com.chiraglabs.meru.ui.voice.VoiceCard(voice, micAt) { button ->
+            com.chiraglabs.meru.ui.voice.VoiceCard(voice, place = { hasMic.value }, goOn = { startVoice(null) }) { button ->
                 when (button.act) {
                     com.chiraglabs.meru.live.EventCard.Act.TURN_ON -> { waiting = button; letVoice() }
                     com.chiraglabs.meru.live.EventCard.Act.CHOOSE_CALENDARS -> { waiting = button; chooseCalendars() }

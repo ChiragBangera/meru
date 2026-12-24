@@ -7,7 +7,7 @@ import org.junit.Test
 import java.security.MessageDigest
 import java.util.Locale
 
-/** Regression oracle for what Live is given (last changed when what was done got its day). Only use a fixed, synthetic brief. */
+/** Regression oracle for what Live is given (last changed when the call stayed open). Only use a fixed, synthetic brief. */
 class VoiceBaselineTest {
     private fun fingerprint(text: String) = MessageDigest.getInstance("SHA-256")
         .digest(text.toByteArray()).joinToString("") { "%02x".format(Locale.ROOT, it) }
@@ -48,13 +48,13 @@ class VoiceBaselineTest {
 
     private companion object {
         val REFERENCE = listOf(
-            "135e272283a43b7f52b873015fbc54ad9bafd1f1dcf6fe7ad767682c1e6d4968",
-            "07ed1e2f1ddb8a8db13eb69774b9a827e72242b57a9f8364749bb810f7ac2660",
-            "835f647399ac39fc809886aa836cb8b8e1283664641c32952b8347eb66b869f0",
-            "9ca13124e96a40621f2b6516e9a1fbd44f3de0f5c8234473c1d5de8367cff35a",
-            "4cbdbaa75e5d91f33e4b2e6a35843806e8d76bbf888685a0df9cd458adc54d00",
-            "c72ad83dd4cae18ad4fc813daa603e9d47568d1e0745406e997eafa666d5289f",
-            "3ab1b1dccac984786df93620f9de7468bdcee44ea4957910bf6b0ba5cc7f764a",
+            "747218c4f6475b2571ec473d66488265e5ad144bfb267cfe30d7792e350b4711",
+            "e6106c75b3b371d8313d1c63098a68c1556aa513b779e5979f4c4730242a9ff9",
+            "c95c9937e94a5c579a08e8bbcb7e9a29460e144da77c9c472a891573eba3a524",
+            "67117203708e57e053b3cd693c8e9ef07434025e40640b16f3a94769e418a061",
+            "61a2aa17554e863dff8a6e2ab16daabb03a38c0b6155513cc6e2dc17f8493ae0",
+            "7733a08d4186485d65be86fc7e1996ff0d702d01ab5cbfdf4d6d570e6f7157f1",
+            "b8155f3f77f5312b5b476b3d9486dcf2de5848c36dda5dd4ae45c378e789046d",
         )
     }
 }

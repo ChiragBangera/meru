@@ -16,6 +16,8 @@ interface MeruPort {
     fun call(name: String, args: JSONObject, heard: List<String> = emptyList()): JSONObject
     /** The short start-of-session picture of the day, with ids. */
     fun brief(): String
+    /** What it suggested and is still waiting to hear about, for a conversation that starts anew. Blank: nothing. */
+    fun open(): String = ""
     /** For the screen: which Meru this is. */
     val label: String
     /** The actions this Meru answers (an older Meru has no report): Meru Live only offers what's here. */

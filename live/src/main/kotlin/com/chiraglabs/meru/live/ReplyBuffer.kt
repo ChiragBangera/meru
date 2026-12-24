@@ -36,6 +36,14 @@ internal class ReplyBuffer(
         heldNewTurn = false
     }
 
+    /** Gemini chose to stay silent: whatever it says beside that isn't heard. An answer from before may play on. */
+    fun hush() {
+        newSentence()
+        if (awaitingFirstAudio) return
+        muteTurn = true
+        audio()?.flush()
+    }
+
     fun cut(): String? {
         if (muteTurn) return null
         muteTurn = true

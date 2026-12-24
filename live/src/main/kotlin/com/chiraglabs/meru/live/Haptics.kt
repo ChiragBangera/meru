@@ -49,6 +49,9 @@ internal class LiveHaptics(context: Context) {
                 now.saved > was.saved -> play(VibrationEffect.EFFECT_CLICK)
                 now.phase == was.phase -> Unit
                 now.phase == Phase.Asking -> play(VibrationEffect.EFFECT_TICK)
+                // Two short ones: it has stopped listening.
+                now.phase == Phase.Paused && now.error == null -> play(VibrationEffect.EFFECT_DOUBLE_CLICK)
+                was.phase == Phase.Paused -> Unit
                 now.phase == Phase.Done && now.error == null -> play(VibrationEffect.EFFECT_DOUBLE_CLICK)
             }
         }

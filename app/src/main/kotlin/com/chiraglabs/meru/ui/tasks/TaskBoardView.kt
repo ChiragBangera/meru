@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.chiraglabs.meru.data.StageEntity
 import com.chiraglabs.meru.settings.TaskBoardMode
+import com.chiraglabs.meru.ui.components.BottomButtons
 import com.chiraglabs.meru.ui.theme.Elevation
 import com.chiraglabs.meru.ui.theme.InkSaffron
 import com.chiraglabs.meru.ui.theme.Roles
@@ -195,7 +196,7 @@ internal fun TaskBoardView(
                     item(key = "add_stage") { AddStageButton(onAddStage) }
                 }
             }
-            Spacer(Modifier.height(120.dp))
+            Spacer(Modifier.height(BottomButtons.Clear))
         }
 
         // The card in the air: lifted to e3 under the finger.

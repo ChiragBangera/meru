@@ -18,6 +18,8 @@ internal enum class WidgetLook(val label: String) {
     Muted("Mic off"),
     /** The green ring, a tick and what was saved. */
     Saved("Done"),
+    /** A still ring. A tap goes on. */
+    Paused("Paused"),
     Failed("Stopped");
 
     val yours get() = this == Calling || this == Hearing || this == Working || this == Asking
@@ -27,6 +29,8 @@ internal enum class WidgetLook(val label: String) {
 internal data class Seen(
     val active: Boolean,
     val phase: Phase,
+    /** The microphone and the connection are off until the next tap. */
+    val paused: Boolean = false,
     /** You have been heard since the tap. */
     val heard: Boolean = false,
     /** What you said never reached Gemini. */
@@ -64,6 +68,7 @@ internal data class WidgetFace(val look: WidgetLook, val label: String = look.la
                 saved -> WidgetFace(WidgetLook.Saved, hint = private(s.done), live = false)
                 s.error != null && ("network" in s.error) -> WidgetFace(WidgetLook.Failed, "No connection", if (s.lost) "Tap and say it again" else "Tap to try again", live = false)
                 s.error != null -> WidgetFace(WidgetLook.Failed, hint = s.error.trimEnd('.'), live = false)
+                s.paused -> WidgetFace(WidgetLook.Paused, hint = "Tap to go on", live = false, told = true)
                 else -> WidgetFace(WidgetLook.Idle, live = false)
             }
             if (s.error != null) return WidgetFace(WidgetLook.Asking, hint = s.error.trimEnd('.'), told = true)
@@ -79,7 +84,7 @@ internal data class WidgetFace(val look: WidgetLook, val label: String = look.la
                 Phase.Speaking -> WidgetFace(WidgetLook.Speaking)
                 Phase.Asking -> WidgetFace(WidgetLook.Asking, hint = private(s.question?.let(::asked)))
                 Phase.Muted -> WidgetFace(WidgetLook.Muted)
-                Phase.Listening, Phase.Ready, Phase.Done -> WidgetFace(WidgetLook.Hearing)
+                Phase.Listening, Phase.Ready, Phase.Paused, Phase.Done -> WidgetFace(WidgetLook.Hearing)
             }
         }
 

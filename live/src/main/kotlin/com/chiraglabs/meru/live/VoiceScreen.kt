@@ -71,7 +71,7 @@ internal fun VoiceScreen(call: LiveCall, talk: () -> Unit, panel: (Sheet) -> Uni
     val accent = when (phase) {
         Phase.Done -> Color(0xff86dabb)
         Phase.Asking -> Color(0xffdaaaff)
-        Phase.Muted -> Dim
+        Phase.Muted, Phase.Paused -> Dim
         Phase.Speaking -> Color(0xffffda89)
         else -> Gold
     }

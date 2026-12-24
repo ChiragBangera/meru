@@ -4,6 +4,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object ActionCatalogue {
+    /** No reply is due, and nothing is done. */
+    const val SILENT = "stay_silent"
+    /** A goodbye. Both are for the call itself and never reach Meru. */
+    const val END = "end_call"
+
     /**
      * The actions. [actions]: what the connected Meru answers. Empty means all (tests); when
      * given, actions added after voice version 2 are offered only if that Meru has them.
@@ -34,7 +39,7 @@ internal object ActionCatalogue {
         val remindBefore = num("Minutes before; 0 = at the time, -1 = none")
         val alike = num("As in add_task")
         val end = str("Only if said")
-        val length = num("Its length, only if said")
+        val length = num("Only if said")
         val place = str("Only if said")
         val howOften = str("every day, weekdays, weekends, days like Mon,Wed, N times a week/month, every N days")
         fun either(xs: List<String>) = if (xs.size < 2) xs.joinToString() else xs.dropLast(1).joinToString() + " or " + xs.last()
@@ -60,7 +65,7 @@ internal object ActionCatalogue {
                     "add_habit", "Only if find has no match.",
                     JSONObject().put("title", str()).put("kind", str("check, count, minutes or total (running count, no goal)"))
                         .put("target", num("Counts or minutes only")).put("unit", str("What it counts")).put("how_often", howOften)
-                        .put("when", whenDesc).put("remind_at", str("HH:MM or none; defaults to the plan's time or 9:00"))
+                        .put("when", whenDesc).put("remind_at", str("HH:MM or none; else the plan's time or 9:00"))
                         .put("steps", strs("Check habits only")).put("done_today", num())
                         .put("not_a_step", bool("Not the step of that name")),
                     listOf("title", "kind"),
@@ -79,7 +84,7 @@ internal object ActionCatalogue {
             .apply {
                 val states = listOfNotNull("pause".takeIf { has("pause_habit") }, "resume".takeIf { has("resume_habit") },
                     "archive".takeIf { has("delete_habit") }, "delete_forever".takeIf { has("delete_habit") })
-                if (states.isNotEmpty()) put(fn("habit_state", "A habit's state. Paused: off Today, streak safe.", JSONObject().put("habit", habit).put("do", str(either(states)))
+                if (states.isNotEmpty()) put(fn("habit_state", "Paused: off Today, streak safe.", JSONObject().put("habit", habit).put("do", str(either(states)))
                     .put("until", str("Pause: the day it comes back, if said")).put("said", said), listOf("habit", "do")))
                 val timer = listOf("start", "stop", "pause", "resume").filter { has("${it}_timer") }
                 if ("start" in timer && "stop" in timer) put(fn("timer", "Focus timer.", JSONObject().put("do", str(either(timer)))
@@ -111,7 +116,7 @@ internal object ActionCatalogue {
             .apply { if (has("delete_task")) put(fn("delete_task", "Delete a task.", JSONObject().put("task", task).put("said", said), listOf("task"))) }
             .put(
                 fn(
-                    "add_events", "Add events: from_list for looked-up ones; events only for up to 3 the user told you. A day but no time: add without start_time; never ask for a time.",
+                    "add_events", "Add events: from_list for looked-up ones; events for up to 3 they told you. A day is enough: leave start_time out, never ask for a time.",
                     JSONObject()
                         .put("from_list", str())
                         .put("pick", str("all, first N, or row numbers"))
@@ -135,13 +140,13 @@ internal object ActionCatalogue {
                     put(fn(EventActions.FIND, "Look in their Google Calendar, by words or days.",
                         JSONObject().put("words", str("From its name or place")).put("from", str()).put("to", str())))
                     put(fn(EventActions.CHANGE, "Change one event: only what they said. Find it first.",
-                        JSONObject().put("event", str("From find_events")).put("title", str()).put("date", str())
+                        JSONObject().put("event", str()).put("title", str()).put("date", str())
                             .put("start_time", str()).put("end_time", str()).put("minutes", num()).put("place", str())
                             .put("remind_before", alike).put("delete", bool("Only if they want it gone")),
                         listOf("event")))
                 }
                 if (has(EventActions.FOLLOW)) put(fn(EventActions.FOLLOW, "Find a published calendar to follow. Call with want first, then as it says. Shows a card, adds nothing.",
-                    JSONObject().put("want", str()).put("links", strs("From your search, best first: address | whose site, 2 words | own, if they publish it | what it covers"))
+                    JSONObject().put("want", str()).put("links", strs("Best first: address | whose site, 2 words | own, if they publish it | what it covers"))
                         .put("from_list", str("If only dates")).put("by", str("Whose dates")), listOf("want")))
             }
             .apply {
@@ -149,7 +154,7 @@ internal object ActionCatalogue {
                 if (has(PlanActions.NAME)) put(fn(PlanActions.NAME, "Free time and plans. Meru picks the times.", JSONObject()
                     .put("do", str("suggest (a plan), free (their free time), change, set (a yes), drop (a no) or hours"))
                     .put("from", str()).put("to", str())
-                    .put("items", list("item" to str("Id"), "day" to str("YYYY-MM-DD"), "on" to str("Its day, if several"), "time" to str("HH:MM"), "after" to str(), "before" to str(),
+                    .put("items", list("item" to str("Id"), "day" to str(), "on" to str("Its day, if several"), "time" to str(), "after" to str(), "before" to str(),
                         "minutes" to num(), "out" to of("BOOLEAN", "Take it off"), "anyway" to of("BOOLEAN", "Despite a clash")))
                     .put("busy", list("day" to str(), "from" to str(), "to" to str(), "out" to of("BOOLEAN", "Free after all")))
                     .put("work_days", str("or none")).put("work_start", str()).put("work_end", str()).put("day_ends", str())
@@ -158,14 +163,16 @@ internal object ActionCatalogue {
             .apply {
                 // The day log and notes: only when this Meru keeps them (Meru 0.8 on).
                 if (report) {
-                    put(fn("log", "Day log. Good night = sleep now. Do not infer meals.", JSONObject()
+                    put(fn("log", "Day log. Good night = sleep now.", JSONObject()
                         .put("kind", str("sleep, wake, meal, snack, drink, note, reply")).put("label", str("breakfast, lunch or dinner"))
                         .put("choice", str("check, log, create, convert, cancel, correct, ask")).put("which", num("Option number"))
                         .put("what", str("Food, drink or note")).put("date", date).put("at", str()).put("said", said), listOf("kind", "said")))
                 }
             }
+            .put(fn(SILENT, "No reply is due. Changes nothing.", JSONObject().put("reason", str("unfinished or not_for_me")), listOf("reason")))
+            .put(fn(END, "They said goodbye to you. Do what else they asked first."))
             .put(fn("undo", "Undo your last change."))
-            .put(fn("web_search", "Look something up; dated results return a list id.", JSONObject().put("query", str("What and when")).put("need", str("What the answer must contain")), listOf("query", "need")))
-            .put(fn("read_page", "Read one web page.", JSONObject().put("url", str("https URL")).put("need", str("What to pick out")), listOf("url", "need")))
+            .put(fn("web_search", "Dated results return a list id.", JSONObject().put("query", str("What and when")).put("need", str("What the answer must contain")), listOf("query", "need")))
+            .put(fn("read_page", "Read one web page.", JSONObject().put("url", str()).put("need", str("What to pick out")), listOf("url", "need")))
     }
 }
