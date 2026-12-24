@@ -18,12 +18,17 @@ import java.time.LocalTime
 internal class ToldPlan(private val replies: List<String>, private val fresh: Int, val seen: Boolean) {
 
     private class Token(val word: String, val at: Int)
-    /** [key] was named, with the words that belong to it when the time follows the name, and when it comes before. [out]: said to be left out. */
-    private class Mention(val key: String, val behind: Clause, val ahead: Clause, val out: Boolean)
+    /** [key] was named, with the words that belong to it when the time follows the name, and when it comes before. [out]: said to be left out. [no]: something about it isn't so, or changes. */
+    private class Mention(val key: String, val behind: Clause, val ahead: Clause, val out: Boolean, val no: Boolean)
+    /** One reply: what it names, and its [text] without those names, so that a day or number in a name counts for nothing. */
+    private class Reply(val named: List<Mention>, val text: String)
     private class Clause(val times: List<SaidTime>, val days: Set<LocalDate>) {
         fun fits(minute: Int) = times.fit(minute)
         fun about(day: LocalDate) = days.isEmpty() || day in days
     }
+
+    /** Whether Live said [text], Meru's own wording, as it was given. */
+    fun says(text: String): Boolean = bare(text).let { it.isNotEmpty() && " ${bare(replies.lastOrNull { r -> r.isNotBlank() }.orEmpty())} ".contains(" $it ") }
 
     fun matches(w: WeekDraft, today: LocalDate): Boolean {
         // Nothing was said beside the card, and the card shows all of it.
@@ -32,20 +37,30 @@ internal class ToldPlan(private val replies: List<String>, private val fresh: In
         // Two with one name are told as one name with two times.
         val one = all.entries.groupBy { it.value.trim().lowercase() }.values.flatMap { l -> l.map { it.key to l.first().key } }.toMap()
         val told = replies.map { mentions(plain(it), all.filterKeys { k -> one[k] == k }, today) }
-        if (told.takeLast(fresh.coerceIn(0, told.size)).flatten().any { m -> strays(m, w, one) }) return false
+        if (told.takeLast(fresh.coerceIn(0, told.size)).flatMap { it.named }.any { m -> strays(m, w, one) }) return false
+        told.lastOrNull { it.text.isNotBlank() }?.let { if (narrows(it, w, one)) return false }
         return listOf(true, false).any { behind -> all(w, told, one, behind, today) }
     }
 
-    private fun all(w: WeekDraft, told: List<List<Mention>>, one: Map<String, String>, behind: Boolean, today: LocalDate): Boolean {
+    /** The newest reply offers less than there is: "just guitar at 7 then", "shall I set those two?". */
+    private fun narrows(r: Reply, w: WeekDraft, one: Map<String, String>): Boolean {
+        val named = r.named.map { it.key }.toSet()
+        val total = TOTAL.findAll(r.text).lastOrNull()?.let { m -> if (m.value.endsWith("both")) 2 else Tools.numbers(m.groupValues[1]).firstOrNull()?.toInt() }
+        return total != null && total != w.placed.size ||
+            JUST.containsMatchIn(r.text) && !REST.containsMatchIn(r.text) && COUNT.find(r.text) == null && r.named.any { it.behind.times.isNotEmpty() || it.ahead.times.isNotEmpty() } && w.placed.any { one[it.second.key] !in named }
+    }
+
+    private fun all(w: WeekDraft, told: List<Reply>, one: Map<String, String>, behind: Boolean, today: LocalDate): Boolean {
         val placed = w.placed
         fun Mention.clause() = (if (behind) this.behind to this.ahead else this.ahead to this.behind).let { (a, b) -> if (a.times.isEmpty()) b else a }
         // "Eight is taken, how about ten to seven?" needs no name when there is only one thing.
-        if (placed.size == 1 && told.all { it.isEmpty() }) return replies.lastOrNull { it.isNotBlank() }?.let { offer(plain(it), today) }.orEmpty().fit(placed[0].second.from)
+        if (placed.size == 1 && told.all { it.named.isEmpty() }) return replies.lastOrNull { it.isNotBlank() }?.let { offer(plain(it), today) }.orEmpty().fit(placed[0].second.from)
         var silent = 0
         for ((day, p) in placed) {
             val group = placed.filter { one[it.second.key] == one[p.key] }
-            val mine = told.map { l -> l.filter { it.key == one[p.key] } }
-            if (mine.lastOrNull { it.isNotEmpty() }?.last()?.out == true) return false
+            val mine = told.map { l -> l.named.filter { it.key == one[p.key] } }
+            // The last word about it was that it isn't in, or goes somewhere else.
+            mine.flatten().lastOrNull { it.clause().about(day) || it.clause().days.none { d -> group.any { g -> g.first == d } } }?.let { if (it.out || it.no && !(it.clause().fits(p.from) && it.clause().about(day))) return false }
             val timed = mine.map { l -> l.filter { !it.out }.map { it.clause() }.filter { it.times.isNotEmpty() } }.filter { it.isNotEmpty() }.asReversed()
             fun right(c: Clause) = c.fits(p.from) && c.about(day)
             // The one that was meant, when it isn't this one.
@@ -58,7 +73,7 @@ internal class ToldPlan(private val replies: List<String>, private val fresh: In
                 !garbled(p, placed, today) -> silent++
             }
         }
-        return silent == 0 || seen && counted(silent, placed.size)
+        return silent == 0 || seen && counted(told, silent, placed.size)
     }
 
     /** The name was written down wrong, "the shell at 8:45", but its time was said with it, and it is nobody else's. */
@@ -66,15 +81,15 @@ internal class ToldPlan(private val replies: List<String>, private val fresh: In
         if (p.from % 60 == 0 || all.any { it.second !== p && it.second.from % SaidTime.HALF == p.from % SaidTime.HALF }) return false
         return replies.lastOrNull { it.isNotBlank() }.orEmpty().let(::plain).split(PIECE).any { s ->
             val name = NAMED.find(starts(s))?.groupValues?.let { it[1] + it[2] }.orEmpty()
-            val words = WORD.findAll(name).map { it.value }.filter { it.length > 2 && it !in COMMON }.toList()
-            words.isNotEmpty() && words.none { it in NO_NAME } && times(s, today).fit(p.from)
+            val words = WORD.findAll(name).map { it.value }.toList()
+            words.any { it.length > 2 && it !in COMMON } && words.none { it in NO_NAME } && times(s, today).fit(p.from)
         }
     }
 
     /** "Two more", "all five": how many there are beside what was named. How many have no room or no length is something else. */
-    private fun counted(silent: Int, all: Int): Boolean {
-        val said = replies.asReversed().map { r ->
-            plain(r).split(END).flatMap { it.split(BUT) }.filterNot { BESIDE.containsMatchIn(it) }.flatMap { s -> COUNT.findAll(LENGTH.replace(s, " ")).flatMap { Tools.numbers(it.groupValues[1].ifEmpty { it.groupValues[2] }).ifEmpty { listOf(1.0) } } }.map { it.toInt() }
+    private fun counted(told: List<Reply>, silent: Int, all: Int): Boolean {
+        val said = told.asReversed().map { r ->
+            r.text.split(END).flatMap { it.split(BUT) }.filterNot { BESIDE.containsMatchIn(it) }.flatMap { s -> COUNT.findAll(LENGTH.replace(s, " ")).flatMap { Tools.numbers(it.groupValues[1].ifEmpty { it.groupValues[2] }).ifEmpty { listOf(1.0) } } }.map { it.toInt() }
         }
         return said.firstOrNull { it.isNotEmpty() }?.all { it == silent || it == all } == true
     }
@@ -84,10 +99,11 @@ internal class ToldPlan(private val replies: List<String>, private val fresh: In
         !m.out && m.behind.times.isNotEmpty() && w.placed.none { one[it.second.key] == m.key } && w.days.flatMap { it.things }.none { one[it.key] == m.key && it.at != null }
 
     /** Where the things of these days are named in [text], and the times and days said with each. */
-    private fun mentions(text: String, titles: Map<String, String>, today: LocalDate): List<Mention> {
+    private fun mentions(text: String, titles: Map<String, String>, today: LocalDate): Reply {
         val tokens = WORD.findAll(text).map { Token(it.value, it.range.first) }.toList()
-        val words = titles.mapValues { (_, t) -> WORD.findAll(t.lowercase()).map { it.value }.filter { it.length > 2 && it !in COMMON }.toList().ifEmpty { WORD.findAll(t.lowercase()).map { it.value }.toList() } }
+        val words = titles.mapValues { (_, t) -> WORD.findAll(t.lowercase()).map { it.value }.filter { it.length > 2 && it !in COMMON }.toList() }
         class Hit(val key: String, val from: Int, var until: Int)
+        val clean = StringBuilder(text)
         val hits = ArrayList<Hit>()
         // The whole name says which one it is, also when another one has some of the same words.
         val whole = HashMap<Int, String>()
@@ -96,18 +112,21 @@ internal class ToldPlan(private val replies: List<String>, private val fresh: In
             for (i in 0..tokens.size - name.size) if (name.indices.all { tokens[i + it].word == name[it] && i + it !in whole }) name.indices.forEach { whole[i + it] = k }
         }
         for ((i, t) in tokens.withIndex()) {
-            val keys = whole[i]?.let { setOf(it) } ?: words.filterValues { l -> l.any { close(it, t.word) } }.keys
+            val keys = whole[i]?.let { setOf(it) } ?: if (t.word in COMMON) continue else words.filterValues { l -> l.any { close(it, t.word) } }.keys
             // "Call" is in two names: the word beside it says which one it is.
             val key = keys.singleOrNull() ?: keys.firstOrNull { k -> words.getValue(k).let { l -> l.size > 1 && tokens.subList(maxOf(0, i - 3), minOf(tokens.size, i + 4)).count { x -> l.any { close(it, x.word) } } >= l.size } } ?: keys.firstOrNull { words.getValue(it).size == 1 } ?: continue
             val last = hits.lastOrNull()
-            if (last?.key == key && !text.substring(last.until, t.at).contains(END)) last.until = t.at + t.word.length else hits += Hit(key, t.at, t.at + t.word.length)
+            for (n in t.at until t.at + t.word.length) clean[n] = ' '
+            // Never over a time: that is the end of what is said about the one before.
+            if (last?.key == key && text.substring(last.until, t.at).let { b -> !b.contains(END) && b.none(Char::isDigit) && times(b, today).isEmpty() }) last.until = t.at + t.word.length else hits += Hit(key, t.at, t.at + t.word.length)
         }
-        return hits.mapIndexed { i, h ->
+        val said = clean.toString()
+        return Reply(hits.mapIndexed { i, h ->
             val next = hits.getOrNull(i + 1)
-            val rest = text.substring(h.until, next?.from ?: text.length).split(END)
+            val rest = said.substring(h.until, next?.from ?: said.length).split(END)
             // "Run at 8, in the afternoon yoga at 2": the afternoon is yoga's.
             val own = rest.first().let { if (next != null && rest.size == 1) it.replace(LEADS, " ") else it }
-            val ahead = text.substring(hits.getOrNull(i - 1)?.until ?: 0, h.from).split(END).last()
+            val ahead = said.substring(hits.getOrNull(i - 1)?.until ?: 0, h.from).split(END).last()
             val out = TAKEN_OUT.containsMatchIn(ahead) || IS_OUT.containsMatchIn(own)
             // Only what is said about this one: "at 7, but there's no room for…" isn't.
             val no = LEFT_OUT.containsMatchIn(own.split(BUT).first())
@@ -116,17 +135,19 @@ internal class ToldPlan(private val replies: List<String>, private val fresh: In
                 out -> emptyList()
                 !no && times(own, today).isNotEmpty() -> times(own, today)
                 next == null && rest.size > 1 && !LEFT_ALONE.containsMatchIn(own) && !LEFT_ALONE.containsMatchIn(ahead) -> offer(rest.drop(1).joinToString(". "), today)
-                no -> emptyList()
-                else -> ALL_AT.find(text.substring(h.until).split(END).first())?.let { times(it.value, today) }.orEmpty()
+                // "It can't go at 8, so how about ten to nine?"
+                no -> offer(own, today)
+                else -> ALL_AT.find(said.substring(h.until).split(END).first())?.let { times(it.value, today) }.orEmpty()
             }
             // "Thursday: run at 8, guitar at 9": the day said last before it holds, unless its own words name one.
-            val before = text.substring(0, h.from).split(PARTS).asReversed().firstNotNullOfOrNull { days(it, today).ifEmpty { null } }.orEmpty()
-            Mention(h.key, Clause(behind, days(own, today) + before), Clause(if (out || no) emptyList() else times(ahead, today), days(ahead, today) + before), out)
-        }
+            val before = said.substring(0, h.from).split(PARTS).asReversed().firstNotNullOfOrNull { days(it, today).ifEmpty { null } }.orEmpty()
+            val piece = said.substring(0, h.from).split(PIECE).last() + " " + said.substring(h.until).split(PIECE).first()
+            Mention(h.key, Clause(behind, days(own, today) + before), Clause(if (out || no) emptyList() else times(ahead, today), days(ahead, today) + before), out, NO.containsMatchIn(EASY.replace(piece, " ")))
+        }, said)
     }
 
     /** The last times in [s] that something could go to. */
-    private fun offer(s: String, today: LocalDate): List<SaidTime> = s.split(END).filterNot { REFUSED.containsMatchIn(it) }.map { times(it, today) }.lastOrNull { it.isNotEmpty() }.orEmpty()
+    private fun offer(s: String, today: LocalDate): List<SaidTime> = s.split(END).flatMap { it.split(BUT) }.filterNot { REFUSED.containsMatchIn(it) }.map { times(it, today) }.lastOrNull { it.isNotEmpty() }.orEmpty()
 
     /** Only where things start: not when they end, nor when the person is busy. "From 7 to 8" is where a move goes to, though. */
     private fun starts(s: String) = MOVED.replace(s, " at $1").let { BUSY.replace(it, " ") }.let { RANGE.replace(it, "$1") }.let { UNTIL.replace(it, " ") }
@@ -134,7 +155,13 @@ internal class ToldPlan(private val replies: List<String>, private val fresh: In
     /** "Due Friday" isn't when it goes. */
     private fun days(s: String, today: LocalDate) = SaidWords(DUE.replace(s, " "), today).whole.let { it.old.days + it.new.days }
     private fun plain(s: String) = s.lowercase().replace('’', '\'').replace(Regex("""\b([ap])\.\s?m\b\.?"""), "$1m")
-    private fun close(a: String, b: String) = a == b || a.length >= 3 && b.length >= 3 && (a.startsWith(b.take(5)) || b.startsWith(a.take(5)))
+    private fun bare(s: String) = WORD.findAll(plain(s).replace(":00", "").replace(Regex("""(\d)(?=[ap]m\b)"""), "$1 ")).joinToString(" ") { it.value }
+    /** The same word, or another form of it: "pack" and "packing", but not "plan" and "plants". */
+    private fun close(a: String, b: String) = a == b || stem(a).let { it.length > 2 && it == stem(b) } || a.length > 6 && b.length > 6 && a.take(6) == b.take(6)
+    private fun stem(w: String): String {
+        val s = ENDINGS.firstOrNull { w.endsWith(it) && w.length - it.length > 2 }?.let { w.dropLast(it.length) } ?: w
+        return if (s.length > 3 && s[s.length - 1] == s[s.length - 2]) s.dropLast(1) else s
+    }
 
     companion object {
         /** How much had been said when [a] was sent. */
@@ -148,6 +175,13 @@ internal class ToldPlan(private val replies: List<String>, private val fresh: In
 
         private fun List<SaidTime>.fit(minute: Int) = LocalTime.of(minute / 60 % 24, minute % 60).let { t -> any { it.fits(t) } }
 
+        private val ENDINGS = listOf("ing", "ed", "es", "s", "e", "y")
+        /** Beside a name: it isn't in, or it changes. */
+        private val NO = Regex("""\b(skip\w*|no|not|isn't|aren't|won't|doesn't|don't|can't|cannot|couldn't|without|drop\w*|remov\w*|leav\w+|left|out|off|another (day|time)|some other|later|earlier|instead|postpon\w+|mov(e|ed|ing)|tak(e|en|ing)\b.*\b(out|off)|took\b.*\b(out|off))\b""")
+        /** "It won't take long" is nothing against it. */
+        private val EASY = Regex("""\b(won't|doesn't|not|don't) (take|need|clash|overlap|be long|have to)\b""")
+        private val JUST = Regex("""\b(just|only)\b""")
+        private val REST = Regex("""\b(rest|as before|others?|same|everything else|screen)\b""")
         private val WORD = Regex("""[\p{L}\p{M}\p{N}]+""")
         private val COLON = Regex("""(?<!\d):|:(?!\d)""")
         private val END = Regex("""[.!?;](?=\s|$)|\n""")
@@ -164,7 +198,7 @@ internal class ToldPlan(private val replies: List<String>, private val fresh: In
         private val REFUSED = Regex("""\b(can't|cannot|couldn't|taken|passed|busy|gone)\b""")
         private val BUT = Regex(""",? \b(?:but|because|since|so|as)\b """)
         private val PIECE = Regex("""[,.;!?](?=\s|$)|\band\b|\bthen\b""")
-        private val BESIDE = Regex("""\b(no room|no space|(is|are)n't in|not in it|how long|(do|does|did|could|can|would)(n't| not) fit|won't fit|could go in|can go in)\b""")
+        private val BESIDE = Regex("""\b(no room|no space|no date|no length|no time|have no|has no|without|due|late|overdue|already|(is|are)n't in|not in it|how long|(do|does|did|could|can|would)(n't| not) fit|won't fit|could go in|can go in)\b""")
         private const val CLOCK = """\d{1,2}(?:[:.]\d{2})?(?: ?[ap]m)?"""
         private const val DAYNAME = """(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tomorrow"""
         private val RANGE = Regex("""\b($CLOCK) ?(?:to|until|till|–|-) ?$CLOCK(?![\d:])""")
@@ -179,8 +213,9 @@ internal class ToldPlan(private val replies: List<String>, private val fresh: In
         /** A piece with one of these is about a time, not about a thing with another name. */
         private val NO_NAME = setOf("how", "about", "what", "instead", "free", "busy", "until", "now", "start", "starts", "finish", "work", "ends", "end", "room", "open", "taken", "passed", "can", "could", "would", "okay", "how's", "you're", "your", "you", "it's", "there", "there's")
         private const val N = """(\d+|an?other|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)"""
-        private val COUNT = Regex("""\b$N (?:more|others?|things|tasks|of them|in all|in total)\b|\ball (?:of the )?$N\b""")
+        private val COUNT = Regex("""\b$N (?:more|in all|in total|others? on)\b|\bother $N\b|\ball (?:of the )?$N\b""")
+        private val TOTAL = Regex("""\bset (?:(?:the|those|these|all) )*(?:$N(?![\d:]| ?[ap]m|\.\d)|both)\b|\bthose $N\b""")
         /** Too common to tell one thing from another. */
-        private val COMMON = setOf("the", "and", "for", "with", "that", "this", "set", "put", "all", "one", "two", "more", "day", "today", "tomorrow", "morning", "afternoon", "evening", "tonight", "night", "time", "plan")
+        private val COMMON = setOf("the", "and", "for", "with", "that", "this", "set", "put", "all", "one", "two", "more", "day", "today", "tomorrow", "morning", "afternoon", "evening", "tonight", "night", "time", "plan", "you", "your", "can", "are", "but", "not", "how", "about", "let", "let's", "okay", "sure", "then", "now", "here", "there", "have", "has", "will", "would", "shall", "should", "could", "from", "until", "min", "mins", "minute", "minutes", "hour", "hours", "any", "some", "its", "was", "out", "just", "only", "rest", "other", "after", "before", "than", "also", "too", "next", "week", "due", "free", "busy", "what", "when", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
     }
 }

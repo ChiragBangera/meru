@@ -692,4 +692,153 @@ class PlanWishesTest {
         assertTrue(say("I finish work at four today", "hours") { put("work_end", "04:00") }.toString(), hours.state.value.on(date) == 1320 to 240)
         assertEquals(1320 to 360, hours.state.value.on(day(1)))
     }
+
+    // ── What a third look found ──────────────────────────────────────────
+
+    private suspend fun no() { voice.call(VoiceContract.PLAN, JSONObject().put("do", "drop"), listOf("No")); heard.clear() }
+
+    @Test fun `left out in any words is left out`() = runBlocking<Unit> {
+        three()
+        for (seen in listOf(true, false)) for (last in listOf<(String, String) -> String>(
+            { _, _ -> "No problem, I'll skip the shelf today. Shall I set guitar practice and pack?" }, { g, p -> "Okay, no shelf then. Guitar practice at $g and pack at $p. Shall I set that?" },
+            { g, p -> "Sure, just guitar practice at $g and pack at $p then. Shall I set that?" }, { g, p -> "Okay, paint the shelf is not in it. Guitar practice at $g and pack at $p. Shall I set that?" },
+            { _, _ -> "Sure, we'll do the shelf another day. Shall I set the rest?" }, { _, _ -> "Okay, paint the shelf an hour later. Shall I set that?" },
+            { g, p -> "Guitar practice at $g and pack at $p. Shall I set those two?" },
+            { g, p -> "Guitar practice at $g and pack at $p. There's no room for paint the shelf. Shall I set that?" }, { g, p -> "Guitar practice at $g and pack at $p. I've moved paint the shelf to tomorrow. Okay?" })) {
+            no(); val r = say("Plan my evening", "suggest") { told() }
+            val (g, p, s) = listOf(r.time("Guitar"), r.time("Pack"), r.time("Paint"))
+            heard += "Not the shelf"
+            val told = last(g, p)
+            assertFalse("$seen $told", say("Yes", "set") { told("Guitar practice at $g, pack at $p and paint the shelf at $s. Shall I set that?", told, seen = seen) }.optBoolean("changed"))
+        }
+        assertEquals(0, set())
+    }
+
+    @Test fun `little words are no names`() = runBlocking<Unit> {
+        for (title in listOf("Water the plants", "Write thesis", "Fill forms", "YouTube video", "Settle bills")) {
+            no(); val g = task("Guitar practice"); val t = task(title)
+            val r = say("Plan my evening", "suggest") { told() }
+            for (told in listOf("Guitar practice at ${r.time("Guitar")}. Shall I set the plan?", "Guitar practice at ${r.time("Guitar")}. Shall I set that for you?"))
+                assertFalse("$title: $told", say("Yes", "set") { told(told) }.optBoolean("changed").also { no(); say("Plan my evening", "suggest") { told() } })
+            listOf(g, t).forEach { repo.saveTask(row(it).copy(done = true)) }
+        }
+    }
+
+    @Test fun `Meru's own words are always enough`() = runBlocking<Unit> {
+        for (title in listOf("Mindfulness", "10 minute meditation", "Fill forms", "Forest walk", "Prepare for Monday", "Friday report", "Call Andrew", "Therapy", "Android course", "Out with the dog", "Two more pages", "Run", "Skip rope", "No spend day")) for (days in 1..2) {
+            no(); val a = task("Pack"); val t = task(title); val b = task("Swim laps", 45, day(1))
+            fun JSONObject.range() = if (days == 2) put("from", "2026-12-22").put("to", "2026-12-23") else this
+            val words = if (days == 2) "Plan today and tomorrow" else "Plan my evening"
+            for (seen in listOf(true, false)) for (key in listOf("say", "brief")) {
+                val r = say(words, "suggest") { range(); told(seen = seen) }
+                val text = r.optString(key)
+                if (text.isEmpty() || key == "brief" && !seen) continue
+                assertTrue("$title $seen: $text", say("Yes", "set") { told(text, seen = seen) }.optBoolean("changed"))
+                voice.call(VoiceContract.UNDO, JSONObject()); no()
+                // Said a second time, after a yes that came too early.
+                say(words, "suggest") { range(); told(seen = seen) }
+                val again = say("Yes", "set") { told("Shall I set the plan?", seen = seen) }
+                assertFalse(again.optBoolean("changed"))
+                assertTrue("$title $seen again: ${again.getString("say")}", say("Yes please", "set") { told("Shall I set the plan?", again.getString("say"), seen = seen) }.optBoolean("changed"))
+                voice.call(VoiceContract.UNDO, JSONObject()); no()
+            }
+            // And in Gemini's words.
+            if (days == 1) {
+                val r = say(words, "suggest") { told() }
+                val told = r.all().map { "${it.substringAfter(" ").substringBefore(" (")} at ${it.take(2).toInt() - 12}${it.substring(2, 5)}" }.let { it.dropLast(1).joinToString(", ") + " and " + it.last() } + ". Shall I set that?"
+                assertTrue("$title: $told", say("Yes", "set") { told(told, seen = false) }.optBoolean("changed"))
+                voice.call(VoiceContract.UNDO, JSONObject())
+            }
+            listOf(a, t, b).forEach { repo.saveTask(row(it).copy(done = true)) }
+        }
+    }
+
+    @Test fun `a reason and a new time in one sentence`() = runBlocking<Unit> {
+        shelf = task("Paint the shelf", 60); pack = task("Pack")
+        repo.saveTask(row(shelf).copy(plannedDay = date.toEpochDay(), plannedMinute = 1200, plannedMinutes = 60))
+        for (told in listOf<(String) -> String>({ "You're busy at 8, so how about $it instead?" }, { "8 is taken, so how about $it?" }, { "Pack can't go at 8, so how about $it?" })) {
+            no(); repo.saveTask(row(pack).copy(plannedDay = null, plannedMinute = null, plannedMinutes = null))
+            val r = say("Put pack at eight tonight", "change") { items(item("t$pack") { put("time", "20:00") }); told() }
+            val time = Regex("""\d+(:\d+)? pm""").findAll(r.getJSONObject("card").toString()).map { it.value }.last { it != "8 pm" }
+            assertTrue(told(time), say("Yes", "set") { told(told(time)) }.optBoolean("changed"))
+        }
+    }
+
+    @Test fun `two tasks due tomorrow aren't the two that weren't named`() = runBlocking<Unit> {
+        three()
+        for (more in listOf("You have two tasks due tomorrow.", "There are two things without a length.", "Two other things have no date.")) {
+            no(); val r = say("Plan my evening", "suggest") { told() }
+            assertFalse(more, say("Yes", "set") { told("Guitar practice at ${r.time("Guitar")}. $more Shall I set that?") }.optBoolean("changed"))
+        }
+    }
+
+    @Test fun `other hours count for the day they were said for`() = runBlocking<Unit> {
+        guitar = habit("Guitar practice")
+        say("I start work at seven tomorrow, plan my evening", "suggest") { put("from", "2026-12-22T17:00"); put("work_start", "07:00") }
+        assertEquals(570 to 1110, hours.state.value.on(date)); assertEquals(420 to 1110, hours.state.value.on(day(1)))
+        no(); say("I finish work at four today, plan Thursday", "suggest") { put("from", "2026-12-24"); put("work_end", "16:00") }
+        assertEquals(570 to 960, hours.state.value.on(date)); assertEquals(570 to 1110, hours.state.value.on(day(2)))
+        no(); assertEquals(6, say("I finish work at five, plan my week", "suggest").plan().size)
+    }
+
+    @Test fun `a free day is a day to plan`() = runBlocking<Unit> {
+        guitar = habit("Guitar practice")
+        for ((words, from) in listOf("I have nothing planned today, plan my day" to "2026-12-22", "I have tomorrow off, plan my day" to "2026-12-23", "Not today, tomorrow" to "2026-12-23", "Not Friday, Saturday" to "2026-12-26")) {
+            no(); assertEquals(words, setOf(from), say(words, "suggest") { put("from", from) }.plan().keys)
+        }
+        no(); assertEquals(6, say("I have Friday off, plan my week", "suggest") { put("from", "2026-12-22"); put("to", "2026-12-27") }.plan().size)
+    }
+
+    @Test fun `a part of a day to leave out is only that part`() = runBlocking<Unit> {
+        guitar = habit("Guitar practice")
+        for (words in listOf("Plan my week except Friday evening", "Plan my week, nothing on Friday evening")) {
+            no(); val r = say(words, "suggest") { put("from", "2026-12-22"); put("to", "2026-12-27") }
+            assertTrue("$words $r", r.plan().size == 6 && r.plan().getValue("2026-12-25").none { it >= "17:00" })
+        }
+        no(); val r = say("Plan Saturday, but not Saturday morning", "suggest") { put("from", "2026-12-26") }
+        assertTrue("$r", r.all().size == 1 && r.all()[0] >= "12:00")
+    }
+
+    @Test fun `another version of the week stays the week`() = runBlocking<Unit> {
+        guitar = habit("Guitar practice"); habit("Stretch well", 20.0)
+        for ((words, args) in listOf<Pair<String, JSONObject.() -> Unit>>("Plan it again without Friday" to {}, "Make it lighter and keep Friday free" to { put("lighter", true) }, "Give me another version without Friday" to { put("other", true) })) {
+            no(); say("Plan my week", "suggest"); val r = say(words, "suggest", args)
+            assertTrue("$words: $r", r.plan().size == 5 && "2026-12-25" !in r.plan())
+        }
+        no(); say("Plan my week", "suggest")
+        assertEquals(6, say("Plan it again but keep Friday evening free", "suggest").plan().size)
+        no(); val next = say("Plan next week", "suggest")
+        assertEquals(next.plan().keys, say("Make the week lighter", "suggest") { put("lighter", true) }.plan().keys)
+    }
+
+    @Test fun `Friday of next week is next week's`() = runBlocking<Unit> {
+        guitar = habit("Guitar practice")
+        val r = say("Plan next week except Friday", "suggest") { put("from", "2026-12-28"); put("to", "2027-01-03") }
+        assertTrue("$r", r.plan().size == 6 && "2027-01-01" !in r.plan())
+        no(); val k = say("Plan next week and keep Friday evening free", "suggest") { put("from", "2026-12-28"); put("to", "2027-01-03") }
+        assertTrue("$k", k.plan().size == 7 && k.plan().getValue("2027-01-01").none { it >= "17:00" })
+    }
+
+    @Test fun `so many a day is for each day`() = runBlocking<Unit> {
+        habit("Guitar practice"); habit("Stretch well", 20.0); habit("Read a book", 20.0)
+        val r = say("Plan my week, at most two things a day", "suggest") { put("from", "2026-12-22"); put("to", "2026-12-27"); put("most", 2) }
+        assertEquals(listOf(2, 2, 2, 2, 2, 2), r.plan().values.map { it.size })
+        assertEquals(6, say("Only one thing a day", "suggest") { put("most", 1) }.all().size)
+    }
+
+    @Test fun `left out on one day of a new plan, and at most two with one of their own`() = runBlocking<Unit> {
+        three()
+        val r = say("Plan my week, but no guitar on Friday", "suggest") { put("from", "2026-12-22"); put("to", "2026-12-27"); items(item("h$guitar") { put("out", true); put("on", "2026-12-25") }) }
+        assertEquals("$r", 5, r.all().count { it.contains("Guitar") }); assertTrue(r.plan().getValue("2026-12-25").none { it.contains("Guitar") })
+        no(); val two = say("Plan my evening, only two things, and guitar at eight", "suggest") { put("most", 2); items(item("h$guitar") { put("time", "20:00") }) }
+        assertTrue("$two", two.all().size == 2 && two.time("Guitar") == "8:00")
+    }
+
+    @Test fun `not all of it is no new start`() = runBlocking<Unit> {
+        three(); now = day(4).atTime(13, 0)
+        say("Plan my evening", "suggest") { put("from", "2026-12-26T17:00") }
+        say("Pack at ten", "change") { items(item("t$pack") { put("time", "22:00") }) }
+        val r = say("I can't do all of it, make it lighter", "suggest") { put("lighter", true) }
+        assertTrue("$r", r.all().all { it >= "17:00" } && r.time("Pack") == "10:00")
+    }
 }
