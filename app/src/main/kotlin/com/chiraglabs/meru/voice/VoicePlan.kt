@@ -178,6 +178,9 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val a = JSONObject(sent.toString())
         val does = a.optString("do").trim().lowercase()
         if (does !in ACTIONS && (open?.fix == false || PLANS.containsMatchIn(low))) { a.put("do", "suggest"); if (does in WISHES) a.put(does, true) }
+        // "Sun 2026-12-27" is a day too.
+        for (i in items(a)) for (k in listOf("day", "on")) DATE.find(i.optString(k))?.let { i.put(k, it.value) }
+        if (items(a).isNotEmpty() && !DIFFERENT.containsMatchIn(low)) a.remove("other")
         // A time they finish work, in a sentence that is about no such thing.
         if (does != "hours" && !WORKING.containsMatchIn(low)) SaidWords(text, today).let { said -> for (k in listOf("work_start", "work_end")) if (clock(a, k)?.let { heard(said, it) } == false) a.remove(k) }
         if (a.optString("do").trim().equals("suggest", true) && items(a).isNotEmpty() && PLANS.containsMatchIn(low) && !POINTS.containsMatchIn(low)) {
@@ -1258,6 +1261,8 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val WORKING = Regex("""\b(work\w*|office|job|shift|finish\w*|start\w*|stop\w*|done|off|home|leave)\b""")
         val AT_MOST = Regex("""\b(?:only|just|at most|no more than|max(?:imum)?(?: of)?|not more than) (\w+) (?:things?|tasks?|items?)\b""")
         val AT = Regex("""\bat\b""")
+        val DATE = Regex("""\b\d{4}-\d{2}-\d{2}\b""")
+        val DIFFERENT = Regex("""\b(another|other|version|different\w*|else|again|instead|new)\b""")
         val ANSWERS = setOf("set", "suggest", "change", "drop")
         /** Words of a no to the whole suggestion. They don't point at a thing in it that has one in its name. */
         val NO_TO_ALL = setOf("no", "not", "now", "never", "mind", "leave", "cancel", "forget", "drop", "skip", "stop", "thanks", "thank", "that", "this", "plan", "whole", "all", "everything", "any", "suggestion", "don", "want", "out", "but", "you", "can", "them")

@@ -17,7 +17,7 @@ maps every point made that day to the requirement that covers it.
 | [PRD-3](PRD-3-calendar-feeds.md) | Calendar feeds | Product | Built and checked with made-up calendars | PRD-2 | Look at it on your phone (P7 to P10) | Two updates (phases A, B) |
 | [PRD-4](PRD-4-plan-day-week.md) | Plan my day and week | Product | [Asked of Meru Live](PRD-4B-ask-meru-to-plan-design.md), built and checked with made-up data | PRD-1, PRD-2 | Passed on your phone. Waits for the release after the whole roadmap | One update |
 | PRD-5 | Notes and other Google apps | Decision | Dropped by you, 23 Dec 2026 | none | None | Nothing |
-| [PRD-6](PRD-6-the-call.md) | The call: a fast voice widget, no automatic hang-up, better answers | Product | Phase A, the widget, merged. Phase B, the open call and the mic in the app, merged. Phase C, planning answers, built | PRD-4 | Passed for phase A. Phase B tried, with one gap written down. Phase C not tried on the phone yet | One update, before the release |
+| [PRD-6](PRD-6-the-call.md) | The call: a fast voice widget, no automatic hang-up, better answers | Product | Phase A, the widget, merged. Phase B, the open call and the mic in the app, merged. Phase C, planning answers, merged | PRD-4 | Passed for phase A. Phases B and C tried, with the gaps written down | One update, before the release |
 
 ## Order
 
@@ -196,4 +196,4 @@ Read the calendar decision first because it determines what the widget, feeds, L
 - 24 Dec 2026 — You saw meetings side by side in Meru that Google Calendar doesn't show. Google still sends some old repeating meetings to Android. Meru now shows, counts and says identical events of one calendar once. Old ones that don't match anything still show; hiding those was drawn, and left for later on 24 Dec because the overlaps are gone.
 - 24 Dec 2026 — You approved [PRD 6](PRD-6-the-call.md) with its three picks: a forgotten call pauses after 10 minutes, the two new looks as drawn, and the call comes before the Play release. Building starts with the widget.
 - 24 Dec 2026 — Phase B of PRD 6 is built: a call stays open until you end it or it is forgotten, and there is a mic above the New button. You noticed that Meru takes long to answer "hello". It held the whole answer back; that is fixed, and what is left is mostly the 2.5 seconds it waits for you to go on.
-- 24 Dec 2026 — Phase C of PRD 6 is built: a yes sets only what Meru said last, and you can ask for a lighter day, fewer things, another version or a free Friday in your own words. It still has to be tried with the real Gemini on your phone.
+- 24 Dec 2026 — Phase C of PRD 6 is built: a yes sets only what Meru said last, and you can ask for a lighter day, fewer things, another version or a free Friday in your own words. Tried on your phone with the real Gemini, which found more to fix than the tests had. Only phase D, web answers, is left to build.

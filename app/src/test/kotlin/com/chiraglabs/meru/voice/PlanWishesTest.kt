@@ -1135,4 +1135,13 @@ class PlanWishesTest {
         for (seen in listOf(true, false)) assertFalse("not really out, $seen", week(seen, false) { "Guitar practice is out on Sunday. The rest is as before. Shall I set that?" })
         for (seen in listOf(true, false)) assertFalse("another day, $seen", week(seen, true) { "Guitar practice is out on Saturday. The rest is as before. Shall I set that?" })
     }
+
+    @Test fun `a date with its weekday, and another version nobody asked for`() = runBlocking<Unit> {
+        guitar = habit("Guitar practice"); habit("Yoga"); habit("Reading")
+        for (day in listOf("Sun 2026-12-27", "2026-12-27")) for (key in listOf("day", "on")) for (other in listOf(true, false)) {
+            no(); say("Plan my week", "suggest")
+            val r = say("Skip the guitar on Sunday", "change") { if (other) put("other", true); items(item("h$guitar") { put("out", true); put(key, day) }) }
+            assertTrue("$day $key $other $r", r.optBoolean("needs_answer") && r.all().size == 17 && r.plan().getValue("2026-12-27").none { it.contains("Guitar") })
+        }
+    }
 }
