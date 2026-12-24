@@ -150,4 +150,27 @@ class WidgetLayoutTest {
         val over = WidgetFace.of(Seen(false, Phase.Done, done = "Lunch", sinceSave = 0))
         assertFalse(draw(R.layout.widget_compact, over).has(R.id.tick))
     }
+
+    /** The home screen glides from one step to the next: jumping a whole bar at a time looks like shaking. */
+    @Config(shadows = [RealAnimator::class])
+    @Test fun aStepOfTheWaveStartsWhereTheLastOneStoodAndGlides() {
+        for (size in sizes - R.layout.widget_compact) {
+            val levels = List(Wave.BARS) { 700 + it * 100 }
+            val view = LiveWidget.layout(context, size, live(Phase.Listening), levels, moving = true).apply(context, android.widget.FrameLayout(context))
+            val row = view.findViewById<android.view.ViewGroup>(R.id.bars)
+            LiveWidget.step(context, size, levels).reapply(context, view)
+            val glide = row.animation as android.view.animation.TranslateAnimation
+            assertEquals("as long as a step", LiveService.STEP, glide.duration)
+            assertTrue("at one speed", glide.interpolator is android.view.animation.LinearInterpolator)
+            val bars = row.childCount
+            glide.initialize(bars * 10, 60, bars * 10, 60)
+            val at = { ms: Long -> android.view.animation.Transformation().also { glide.startTime = 1; glide.getTransformation(1 + ms, it) }.matrix.let { m -> FloatArray(9).also(m::getValues)[2] } }
+            assertEquals("one bar to the right, so it looks like before", 10f, at(0), .05f)
+            assertEquals("half way", 5f, at(LiveService.STEP / 2), .1f)
+        }
+    }
 }
+
+/** Robolectric's own stand-in only remembers the number; this one leaves Android's real code in place. */
+@org.robolectric.annotation.Implements(android.widget.ViewAnimator::class)
+class RealAnimator : org.robolectric.shadows.ShadowViewGroup()

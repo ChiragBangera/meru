@@ -9,52 +9,54 @@
       <TextView android:id="@+id/hint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#D8CBBB" android:textSize="12.5sp" android:maxLines="1" android:ellipsize="end" android:visibility="gone" android:layout_marginStart="8dp" />
     </LinearLayout>
     <FrameLayout android:id="@+id/wave" android:layoutDirection="ltr" android:layout_width="match_parent" android:layout_height="32dp" android:importantForAccessibility="noHideDescendants">
-        <LinearLayout android:id="@+id/bars" android:layout_width="match_parent" android:layout_height="32dp" android:layout_gravity="center" android:orientation="horizontal">
-            <ImageView android:id="@+id/bar0" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar1" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar2" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar3" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar4" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar5" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar6" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar7" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar8" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar9" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar10" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar11" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar12" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar13" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar14" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar15" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar16" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar17" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar18" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar19" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar20" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar21" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar22" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar23" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar24" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar25" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar26" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar27" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar28" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar29" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar30" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar31" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar32" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar33" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar34" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar35" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar36" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar37" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar38" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar39" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar40" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar41" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar42" style="@style/WidgetBar" />
-            <ImageView android:id="@+id/bar43" style="@style/WidgetBar" />
-        </LinearLayout>
+        <ViewFlipper android:id="@+id/glide" android:layout_width="match_parent" android:layout_height="32dp" android:layout_gravity="center" android:inAnimation="@anim/widget_glide_44">
+            <LinearLayout android:id="@+id/bars" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal">
+                <ImageView android:id="@+id/bar0" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar1" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar2" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar3" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar4" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar5" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar6" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar7" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar8" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar9" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar10" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar11" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar12" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar13" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar14" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar15" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar16" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar17" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar18" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar19" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar20" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar21" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar22" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar23" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar24" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar25" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar26" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar27" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar28" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar29" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar30" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar31" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar32" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar33" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar34" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar35" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar36" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar37" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar38" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar39" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar40" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar41" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar42" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar43" style="@style/WidgetBar" />
+            </LinearLayout>
+        </ViewFlipper>
         <ProgressBar android:id="@+id/veil" style="@style/WidgetMotion" android:layout_width="match_parent" android:layout_height="32dp" android:layout_gravity="center" android:indeterminateDrawable="@drawable/widget_veil" android:indeterminateOnly="false" android:visibility="gone" />
         <ImageView android:id="@+id/fade_start" android:layout_width="24dp" android:layout_height="match_parent" android:layout_gravity="start" android:src="@drawable/widget_fade_start" android:scaleType="fitXY" android:contentDescription="@null" />
         <ImageView android:id="@+id/fade_end" android:layout_width="24dp" android:layout_height="match_parent" android:layout_gravity="end" android:src="@drawable/widget_fade_end" android:scaleType="fitXY" android:contentDescription="@null" />

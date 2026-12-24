@@ -32,6 +32,8 @@ class LiveService : Service() {
         const val SHOW = "com.chiraglabs.meru.live.service.SHOW"
         private const val CHANNEL = "session"
         private const val ID = 7
+        /** One step of the wave, in ms: the home screen glides for just as long (anim/widget_glide_*). */
+        internal const val STEP = 100L
         /** How long a save may still take after hanging up. */
         private const val SAVING = 8_000L
         private val CALLING = WidgetFace.of(Seen(active = true, phase = Phase.Connecting))
@@ -126,16 +128,26 @@ class LiveService : Service() {
                 publish(face, wave.levels(Wave.BARS))
             }
             var tick = 0
+            var next = SystemClock.elapsedRealtime()
+            var loudness = 0f
             while (isActive && call.active) {
                 if (tick % 10 == 0) { awake = screen.isInteractive; locked = guard.isKeyguardLocked }
                 follow()
                 // Ten steps a second, only while somebody can see it and it is their turn.
-                if (tick % 2 == 0 && moving && awake && (shown?.look == WidgetLook.Hearing || shown?.look == WidgetLook.Asking) && wave.push(call.volume())) {
-                    val levels = wave.levels(Wave.BARS)
-                    withContext(Dispatchers.Default) { LiveWidget.wave(this@LiveService, levels) }
+                // The mean of the two looks a step has.
+                loudness += call.loudness() / 2
+                if (tick % 2 == 0) {
+                    if (moving && awake && (shown?.look == WidgetLook.Hearing || shown?.look == WidgetLook.Asking) && wave.push(loudness)) {
+                        val levels = wave.levels(Wave.BARS)
+                        withContext(Dispatchers.Default) { LiveWidget.wave(this@LiveService, levels) }
+                    }
+                    loudness = 0f
                 }
                 tick++
-                delay(50)
+                // By the clock and not "50 ms after the last one": an uneven beat shows as shaking.
+                val now = SystemClock.elapsedRealtime()
+                next = maxOf(next + STEP / 2, now)
+                delay(next - now)
             }
             // One job owns what is left to show, and the way back to rest. A new call cancels both.
             if (call.phase == Phase.Done) {

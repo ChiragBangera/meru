@@ -115,6 +115,17 @@ class WidgetFaceTest {
         assertTrue(height(.004f) in 1..1_500)
     }
 
+    /** A loud voice, or one close to the phone, must not become a row of equal bars. */
+    @Test fun aLoudVoiceKeepsItsShapeAndASoftOneAfterItGrowsAgain() {
+        val w = Wave(3)
+        w.push(1.6f); w.push(.9f); w.push(.3f)
+        val (a, b, c) = w.levels(3)
+        assertTrue("$a $b $c", a == 10_000 && b in 5_000..8_000 && c in 1_500..4_000)
+        repeat(100) { w.push(0f) }
+        w.push(.3f)
+        assertTrue(w.levels(1)[0] > 8_000)
+    }
+
     @Test fun nothingIsSentWhenNothingMoved() {
         val w = Wave(3)
         repeat(3) { w.push(0f) }

@@ -1,6 +1,6 @@
 package com.chiraglabs.meru.live
 
-import kotlin.math.sqrt
+import kotlin.math.pow
 
 /** The widget's pictures. The ring is Meru's, the wave is yours. */
 internal enum class WidgetLook(val label: String) {
@@ -117,13 +117,16 @@ internal enum class Tap {
 /** The loudness of your voice, one bar for each step, the newest on the right. Heights as Android's drawable levels, 0..10000. */
 internal class Wave(private val size: Int = BARS) {
     private val bars = IntArray(size) { LOW }
+    /** The loudest lately fills the wave; it fades, so a softer voice grows again. */
+    private var top = QUIET
 
     /** False: every bar is where it was. */
     fun push(level: Float): Boolean {
         val before = bars.copyOf()
         bars.copyInto(bars, 0, 1)
-        // Loudness is heard in proportion, so an ordinary voice must fill the wave and not only a shout.
-        bars[size - 1] = LOW + ((10_000 - LOW) * sqrt(level.coerceIn(0f, 1f) * 1.4f).coerceAtMost(1f) / STEP).toInt() * STEP
+        // Measured against this voice, not against a fixed number: near and far, soft and loud all have a shape.
+        top = maxOf(QUIET, level, top * FADE)
+        bars[size - 1] = LOW + ((10_000 - LOW) * (level.coerceAtLeast(0f) / top).pow(.75f) / STEP).toInt() * STEP
         return !before.contentEquals(bars)
     }
 
@@ -134,5 +137,8 @@ internal class Wave(private val size: Int = BARS) {
         const val BARS = 44
         private const val LOW = 700
         private const val STEP = 300
+        /** An ordinary voice from a little way off. Below it is the room, which stays low. */
+        private const val QUIET = .25f
+        private const val FADE = .985f
     }
 }

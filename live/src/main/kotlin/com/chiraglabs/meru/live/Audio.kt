@@ -61,6 +61,8 @@ class CallAudio(
         private set
     /** Mic level 0..1 for the screen. */
     @Volatile var level = 0f
+    /** The same without a top, so a loud voice still has a shape. */
+    @Volatile var loudness = 0f
         private set
     private var floor = 200.0
     /** Loudest 40 ms of your voice since the last [takePeak], for tuning. */
@@ -178,6 +180,7 @@ class CallAudio(
                 i += 2
             }
             val rms = sqrt(sum / (frame.size / 2))
+            loudness = (rms / 4000.0).toFloat()
             level = (rms / 4000.0).coerceIn(0.0, 1.0).toFloat()
             // Room noise floor: falls fast, rises slowly, so speech doesn't drag it up.
             floor = if (rms < floor) floor * 0.8 + rms * 0.2 else floor * 0.995 + rms * 0.005

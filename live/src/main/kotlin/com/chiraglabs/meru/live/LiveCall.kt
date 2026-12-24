@@ -100,6 +100,7 @@ internal class LiveCall(
         else -> chat.phase
     }
     fun volume() = if (transmit) audio?.level ?: 0f else 0f
+    fun loudness() = if (transmit) audio?.loudness ?: 0f else 0f
 
     fun start(text: String? = null, widget: Boolean = false) {
         if (active || undoing || !configured) return

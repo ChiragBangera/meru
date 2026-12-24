@@ -129,9 +129,12 @@ class LiveWidget : AppWidgetProvider() {
             PendingIntent.getForegroundService(context, code, LiveService.intent(context, action), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
         )
 
-        /** The bars alone. */
+        /**
+         * The bars alone, each one place further, and the row glides there from where it stood. "Showing" the
+         * flipper's only row again is what starts that glide, and the home screen draws it at its own pace.
+         */
         internal fun step(context: Context, size: Int, levels: List<Int>) =
-            RemoteViews(context.packageName, size).apply { bars(size, levels) }
+            RemoteViews(context.packageName, size).apply { bars(size, levels); setDisplayedChild(R.id.glide, 0) }
 
         private fun RemoteViews.bars(size: Int, levels: List<Int>) =
             levels.takeLast(barsIn(size)).forEachIndexed { i, level -> setInt(BARS[i], "setImageLevel", level) }

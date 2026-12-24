@@ -164,20 +164,21 @@ class Tools(
         if (name in setOf("add_events", "add_task") && events.calendar && !args.has("remind_before") && noReminder()) args.put("remind_before", NO_REMINDER)
         // The model can be a day off on "tomorrow" near midnight (UTC vs the phone's date): fix the day it meant.
         if (name in setOf("add_task", "update_task", "add_events")) {
-            relativeDay(heard().lastOrNull().orEmpty())?.let { day ->
+            val words = heard().lastOrNull().orEmpty()
+            if (name != "add_events") relativeDay(words, args.optString("due_date"))?.let { day ->
                 when (name) {
                     "add_task" -> args.put("due_date", day.toString())
                     // "Add socks to tomorrow's packing list" isn't about when it is due.
                     "update_task" -> if (args.has("due_date") || args.has("due_time") || args.keys().asSequence().none { it != "task" && it != "said" }) args.put("due_date", day.toString())
-                    "add_events" -> if (args.optString("from_list").isBlank()) {
-                        val events = args.optJSONArray("events")
-                        if (events != null) for (i in 0 until events.length()) {
-                            val e = events.optJSONObject(i) ?: continue
-                            val date = e.optString("date")
-                            if (events.length() == 1 || date.isBlank() || date == desk.currentDate().toString()) {
-                                e.put("date", day.toString())
-                            }
-                        }
+                }
+            }
+            else if (args.optString("from_list").isBlank()) {
+                val events = args.optJSONArray("events")
+                if (events != null) for (i in 0 until events.length()) {
+                    val e = events.optJSONObject(i) ?: continue
+                    val date = e.optString("date")
+                    if (events.length() == 1 || date.isBlank() || date == desk.currentDate().toString()) {
+                        relativeDay(words, date)?.let { e.put("date", it.toString()) }
                     }
                 }
             }
@@ -192,15 +193,18 @@ class Tools(
 
     private fun noReminder() = SAYS_NO_REMINDER.containsMatchIn(heard().lastOrNull().orEmpty().lowercase())
 
-    /** The day the user last meant by "today", "tonight", "tomorrow" or "the day after tomorrow", if any. */
-    private fun relativeDay(words: String): LocalDate? {
-        val m = Regex("""\b(day after tomorrow|tomorrow|today|tonight)\b""").findAll(words.lowercase()).lastOrNull() ?: return null
-        val days = when (m.value) {
-            "day after tomorrow" -> 2L
-            "tomorrow" -> 1L
-            else -> 0L
-        }
-        return desk.currentDate().plusDays(days)
+    /**
+     * The day to use instead of [given], when the user said "today", "tonight", "tomorrow" or "the day after
+     * tomorrow" (the last one said). Null: [given] stands. It does if the words name it, or name another kind of
+     * day as well ("a washer tomorrow, and the photos on Sunday"): then only the model knows which is whose.
+     */
+    private fun relativeDay(words: String, given: String): LocalDate? {
+        val said = words.lowercase()
+        val days = Regex("""\b(day after tomorrow|tomorrow|today|tonight)\b""").findAll(said).map { m ->
+            desk.currentDate().plusDays(when (m.value) { "day after tomorrow" -> 2L; "tomorrow" -> 1L; else -> 0L })
+        }.toList()
+        val date = runCatching { LocalDate.parse(given.trim()) }.getOrNull()
+        return days.lastOrNull()?.takeUnless { date != null && (date in days || ANOTHER_DAY.containsMatchIn(said)) }
     }
 
     /** Actions the model was given. Anything else is refused, never passed on to Meru. */
@@ -248,6 +252,9 @@ class Tools(
         internal val SPOKEN_PAUSE = Regex("""[\s,.!…—–]+""")
         private val MEAL_REPORT = Regex("""(?:i(?:'ve| have)? )?(?:(?:just now|just|now|already) )?(?:had|ate|finished) (?:my )?(breakfast|lunch|dinner)(?: just now| now| today)?""")
         private val CREATE_MEAL = Regex("""(?:please )?(?:add|create|make) (?:a )?(?:new )?(breakfast|lunch|dinner) habit(?: and (?:mark it (?:as )?done|check it off))?""")
+        /** Any day named by itself: a weekday, a date, "next week", "in three days". */
+        private val ANOTHER_DAY = Regex("(" + (java.time.DayOfWeek.entries + java.time.Month.entries).joinToString("|") { it.name.lowercase() } +
+            """)s?\b|\b\d+(st|nd|rd|th)\b|\b(next|this) (week|weekend|month)\b|\bweekend\b|\bin (an?|\w+) (days?|weeks?|months?)\b""")
         private val SAYS_NO_REMINDER = Regex("""\b(no|without|skip|don'?t|do not)\b(?:\s+\w+){0,4}\s+remind(?:er|ers|ing)?\b""")
 
         internal fun requestedMealHabit(user: String) =
