@@ -5,5 +5,5 @@
     android:minResizeWidth="105dp" android:minResizeHeight="50dp"
     android:targetCellWidth="2" android:targetCellHeight="2"
     android:previewLayout="@layout/widget_square"
-    android:resizeMode="horizontal|vertical" android:updatePeriodMillis="0"
+    android:resizeMode="horizontal|vertical" android:updatePeriodMillis="1800000"
     android:widgetCategory="home_screen" />

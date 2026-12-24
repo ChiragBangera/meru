@@ -1,0 +1,5 @@
+<!-- The home screen turns it red by itself, before Meru has even started. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:drawable="@drawable/widget_call_end" />
+    <item android:drawable="@drawable/widget_call_start" />
+</selector>

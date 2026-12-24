@@ -1,0 +1,26 @@
+<!-- The light that reads through your last words: a dark veil with a window in it. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="100dp" android:height="10dp" android:viewportWidth="100" android:viewportHeight="10">
+            <group android:name="light" android:translateX="-200">
+                <path android:pathData="M0,0h300v10h-300z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="300" android:endY="0">
+                            <item android:offset="0" android:color="#B31A1814" />
+                            <item android:offset="0.4" android:color="#B31A1814" />
+                            <item android:offset="0.5" android:color="#001A1814" />
+                            <item android:offset="0.6" android:color="#B31A1814" />
+                            <item android:offset="1" android:color="#B31A1814" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="light">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="translateX" android:valueFrom="-200" android:valueTo="0" android:duration="1600"
+                android:repeatCount="infinite" android:interpolator="@android:interpolator/linear" />
+        </aapt:attr>
+    </target>
+</animated-vector>

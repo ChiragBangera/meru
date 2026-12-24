@@ -181,6 +181,8 @@ They decide the details, and nothing is kept from them.
 3. Does a ten-steps-a-second wave run smoothly, and what does it cost in battery over ten minutes? In every size, with two widgets, and with the stored animations running, to see that an update doesn't restart them.
 4. Does the home screen play the stored animations smoothly and start them by itself, the living ring included? They are played in a progress view or a picture flipper, because a plain picture doesn't start one. If the ring can't be played, it is shown to the owner before anything replaces it.
 
+**What the trials showed (24 Dec, on an emulator with Google's home screen).** The home screen flips the button by itself, a fast double tap still calls, and the microphone starts from it with Meru closed. The wave uses one layout for the widget's real size and Android's partial update: a step takes about 5 ms for five widgets, and 0.7% of frames were late. The stored animations start by themselves, the living ring included, in a progress view. They are 1.4 MB in the app and are drawn from the app's own ring with `live/ring-art.sh`. Trial 2, the buzz and the owner's own home screen need the phone.
+
 ### Phases
 
 | Phase | What you get | Covers |

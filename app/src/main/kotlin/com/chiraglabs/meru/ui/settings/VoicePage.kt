@@ -97,7 +97,7 @@ internal fun VoiceRows(onOpenVoice: () -> Unit, onDayLog: () -> Unit) {
         onClick = onOpenVoice,
     )
     SwitchRow("Talk back", talkBackLine(voice.talkBack), voice.talkBack) { voice.talkBack = it }
-    AppRow("Voice widget", subtitle = "Tap it, say it, see the tick", value = "Add", onClick = { pinVoiceWidget(context) })
+    AppRow("Voice widget", subtitle = "Call Meru from the home screen", value = "Add", onClick = { pinVoiceWidget(context) })
     AppRow("Day log", subtitle = "See entries and correct times", chevron = true, onClick = onDayLog)
 }
 

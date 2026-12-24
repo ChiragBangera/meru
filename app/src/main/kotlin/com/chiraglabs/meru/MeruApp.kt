@@ -149,6 +149,13 @@ class MeruApp : Application(), Configuration.Provider {
             }
         }
 
+        // Android closed Meru in the middle of a call: the call's widget still shows a red button. It draws what
+        // is so, a call that a tap has just started included.
+        scope.launch {
+            kotlinx.coroutines.delay(3_000)
+            runCatching { com.chiraglabs.meru.live.LiveWidget.refresh(this@MeruApp) }
+        }
+
         // Every widget, and the launcher's previews of them, in Meru's Appearance.
         scope.launch {
             kotlinx.coroutines.delay(1_500)
