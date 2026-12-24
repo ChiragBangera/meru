@@ -310,7 +310,7 @@ class BrainTest {
         // the pretend Meru's brief here also carries 38 characters a real session doesn't.
         // 10,200 since 17 Dec 2026: add_task and update_task take remind_before (default 10 minutes early).
         // 10,750 since 17 Dec 2026: one log action for sleep, waking, meals and notes (merged from two to save ~280).
-        // 14,9xx on 24 Dec 2026, with an open call: 1,000 characters of older text went for what it needs.
+        // 14,965 on 24 Dec 2026, with an open call: 1,000 characters of older text went for what it needs.
         // 15,000: the voice mirrors the app's task and habit controls (timers, pause/resume/delete, plan/reminder,
         // checklist removal, task clearing/tags) and every tool says how to resolve the right item first.
         assertTrue("instructions ${instructions.length} + tools ${tools.length} chars", instructions.length + tools.length < 15_000)

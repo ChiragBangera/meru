@@ -206,7 +206,7 @@ Each phase has its own branch and pull request. Tests are written first. Each co
 
 ### Limits to respect
 
-- Instructions and actions for Gemini stay under 15,000 characters, and almost all of it is used. Phase B starts by shortening older text by about 1,000 characters, and the count is written down after each phase.
+- Instructions and actions for Gemini stay under 15,000 characters, and almost all of it is used. Phase B starts by shortening older text by about 1,000 characters, and the count is written down after each phase: 14,965 after phase B.
 - The tests against hidden instructions in web pages must all still pass, unchanged. Phase D starts with new tests for the rules in WEB-R02, before anything is loosened.
 - Calendar privacy stays as it is: planning sends only “busy”, and event text is never an instruction.
 - Red means overdue or danger elsewhere. Hanging up is a named exception, asked for by the owner.
@@ -267,4 +267,5 @@ Made while building phase B:
 | 24 Dec 2026 | The owner approved the plan and all three picks. Phase A, the widget, started |
 | 24 Dec 2026 | Phase A done: built, reviewed, tried on the owner's phone and merged. The trial also found an older mistake: one sentence with “tomorrow” and another day saved both tasks for tomorrow. Fixed. Phase B started |
 | 24 Dec 2026 | Phase B built: the call stays open until it is ended, paused or forgotten, and the app's mic sits above New. Two rounds of review found 24 problems, among them a goodbye that didn't hang up, a "yes" after a thinking sound, and requests lost after a cough. All fixed, each with a test that failed first |
-| 24 Dec 2026 | The owner noticed that "hello" takes 4 to 5 seconds. The phone's own logs agree: from the last word to Meru's voice took 1.5 seconds in the middle on 22 December and 3.5 seconds today. The 2.5 seconds of waiting, made the default in between, are nearly all of the difference. Google itself needs well under a second |
+| 24 Dec 2026 | The owner noticed that "hello" takes long. Two causes, measured on the phone. Meru waits 2.5 seconds for more, about 3.4 with Google's own part. And it held the answer to a greeting back until all of it had arrived, another 3.4 seconds, and dropped it if it asked nothing. The second is fixed: the answer now starts within 0.1 seconds. The wait stays at 2.5, and Settings can shorten it. With 1.5 a thinking pause of 1.6 seconds still held, with 1.0 it didn't |
+| 24 Dec 2026 | Phase B tried on the owner's phone with the real Gemini: the mic above New, a television, goodbye, undo and the time. A wrong time is now corrected with the phone's own. **TALK-R06 is met only in part:** in none of five tries did Gemini stay silent after a sentence that broke off. It asked for the rest or answered, and used what came next. A request that already sounds complete, like "add a task to call", is saved as it stands. Other wording didn't change that. Not tried on the phone: a call that pauses after 10 minutes, an incoming phone call, and switching the microphone off. Those passed in the automatic tests |
