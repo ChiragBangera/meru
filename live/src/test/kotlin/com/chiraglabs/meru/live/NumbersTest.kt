@@ -35,4 +35,14 @@ class NumbersTest {
         assertEquals(emptyList<String>(), Numbers.unbacked(reply, added + "\n" + "Add a task tomorrow at 10 a.m."))
         assertEquals(listOf("11:00"), Numbers.unbacked("I added it at 11 00 AM.", added))
     }
+
+    /** The real Gemini, 24 Dec: right, and corrected all the same. */
+    @Test fun aRangeSharesItsAfternoon() {
+        val free = "Tomorrow: free 06:15–06:30, 07:30–09:30 and 18:45–23:00."
+        assertEquals(emptyList<String>(), Numbers.unbacked("You are free between 6:15 and 6:30 AM, 7:30 and 9:30 AM, or between 6:45 and 11:00 PM.", free))
+        assertEquals(emptyList<String>(), Numbers.unbacked("Free 6:45 to 11:00 p.m. and 6:45–11:00 pm.", free))
+        assertEquals(listOf("05:45"), Numbers.unbacked("Free from 5:45 to 11:00 PM.", free))
+        assertEquals(listOf("06:45"), Numbers.unbacked("Free from 6:45 AM to 11:00 PM.", free))
+        assertEquals(emptyList<String>(), Numbers.unbacked("Busy 10:00 to 1:00 PM.", "10:00–13:00"))
+    }
 }

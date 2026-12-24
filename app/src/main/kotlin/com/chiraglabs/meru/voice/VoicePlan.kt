@@ -176,6 +176,10 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
     private suspend fun backed(sent: JSONObject, text: String): JSONObject {
         val low = text.lowercase().replace('’', '\'')
         val a = JSONObject(sent.toString())
+        val does = a.optString("do").trim().lowercase()
+        if (does !in ACTIONS && (open?.fix == false || PLANS.containsMatchIn(low))) { a.put("do", "suggest"); if (does in WISHES) a.put(does, true) }
+        // A time they finish work, in a sentence that is about no such thing.
+        if (does != "hours" && !WORKING.containsMatchIn(low)) SaidWords(text, today).let { said -> for (k in listOf("work_start", "work_end")) if (clock(a, k)?.let { heard(said, it) } == false) a.remove(k) }
         if (a.optString("do").trim().equals("suggest", true) && items(a).isNotEmpty() && PLANS.containsMatchIn(low) && !POINTS.containsMatchIn(low)) {
             val seen = look(listOf(today)).first
             // What Meru doesn't know is told to Live, and not left out in silence.
@@ -1236,6 +1240,8 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val FILLING = setOf("the", "my", "a", "an", "and", "then", "please", "for", "now", "today", "tonight", "though", "instead", "thanks", "one", "that", "this", "evening")
         /** "Nothing after nine". */
         val LATE = Regex("""\b(?:(?:nothing|not|anything) (?:after|past|later than|beyond)|no later than) (?:about |around )?(.{1,16})""")
+        val ACTIONS = setOf("free", "suggest", "change", "set", "drop", "hours")
+        val WORKING = Regex("""\b(work\w*|office|job|shift|finish\w*|start\w*|stop\w*|done|off|home|leave)\b""")
         val ANSWERS = setOf("set", "suggest", "change", "drop")
         /** Words of a no to the whole suggestion. They don't point at a thing in it that has one in its name. */
         val NO_TO_ALL = setOf("no", "not", "now", "never", "mind", "leave", "cancel", "forget", "drop", "skip", "stop", "thanks", "thank", "that", "this", "plan", "whole", "all", "everything", "any", "suggestion", "don", "want", "out", "but", "you", "can", "them")

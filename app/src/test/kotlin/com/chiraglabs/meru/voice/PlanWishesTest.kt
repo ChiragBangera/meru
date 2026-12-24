@@ -1054,4 +1054,16 @@ class PlanWishesTest {
         assertTrue(say("Keep Saturday free too, and make it lighter", "suggest") { put("lighter", true) }.all().size < 8)
         no(); assertEquals(setOf("2026-12-24", "2026-12-26"), say("Plan Thursday and Saturday this week", "suggest") { put("days", JSONArray(listOf("2026-12-24", "2026-12-26"))) }.plan().keys)
     }
+
+    @Test fun `made up work hours and actions don't stop a plan`() = runBlocking<Unit> {
+        three(); val hours = Regex("work_end|work_start")
+        no(); assertEquals(3, say("Plan my evening", "suggest") { put("work_end", "19:18") }.all().size)
+        assertTrue("said, so it is checked", hours.containsMatchIn(say("I finish work at eight today, plan my evening", "suggest") { put("work_end", "21:30") }.optString("error")))
+        no(); say("Plan my week", "suggest")
+        val r = say("Keep Friday free", "other") { put("lighter", true) }
+        assertTrue("$r", r.optBoolean("needs_answer") && r.plan().size == 5)
+        no(); say("Plan my evening", "suggest")
+        assertTrue(say("Another version please", "other").optBoolean("needs_answer"))
+        no(); assertTrue("nothing to go by", say("Hello there", "other").has("error"))
+    }
 }
