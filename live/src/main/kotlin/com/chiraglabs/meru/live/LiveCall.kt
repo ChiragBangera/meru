@@ -112,6 +112,8 @@ internal class LiveCall(
     val configured get() = options.accepted && prefs.contains("sealed.key")
     val canUndo get() = !sending && !undoing && !toolBusy && tools != null && chat.lastChange >= 0
     val phase get() = when {
+        // Whatever is still being finished: nobody is listening.
+        paused -> Phase.Paused
         active && playing -> Phase.Speaking
         muted && chat.phase == Phase.Listening -> Phase.Muted
         else -> chat.phase
@@ -579,7 +581,7 @@ internal class LiveCall(
             val pm = host.getSystemService(PowerManager::class.java)
             val flag = PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK
             if (pm.isWakeLockLevelSupported(flag)) lock = runCatching {
-                pm.newWakeLock(flag, "meru:ear").apply { acquire(30 * 60 * 1000L) }
+                pm.newWakeLock(flag, "meru:ear").apply { acquire(4 * 60 * 60 * 1000L) }
             }.getOrNull()
         }
     }

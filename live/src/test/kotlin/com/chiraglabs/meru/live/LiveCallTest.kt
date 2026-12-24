@@ -41,6 +41,9 @@ class LiveCallTest {
     private lateinit var call: LiveCall
     private lateinit var service: ServiceController<LiveService>
     private val before = LiveHost.findMeru
+    private var time = java.time.LocalDateTime.of(2026, 12, 24, 14, 5)
+    /** How loud the next pieces are: past a few hundred it counts as somebody speaking. */
+    @Volatile private var loud = 0
 
     @Before fun setUp() {
         shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.RECORD_AUDIO)
@@ -51,6 +54,7 @@ class LiveCallTest {
                 data.fill(0, offset, offset + size)
                 // Every piece carries its own number.
                 data[offset] = n.toByte(); data[offset + 1] = 0
+                if (loud > 0) for (i in offset + 2 until offset + size - 1 step 2) { data[i] = loud.toByte(); data[i + 1] = (loud shr 8).toByte() }
                 return size
             }
         } }
@@ -68,7 +72,7 @@ class LiveCallTest {
             }
         }
         LiveHost.findMeru = { meru to "" }
-        call = LiveCall(context, { _, _ -> keys.await(5, TimeUnit.SECONDS); "test" }, gemini.url)
+        call = LiveCall(context, { _, _ -> keys.await(5, TimeUnit.SECONDS); "test" }, gemini.url, { time })
         Live.instance = call
         service = Robolectric.buildService(LiveService::class.java).create()
     }
@@ -200,5 +204,197 @@ class LiveCallTest {
         tap(LiveService.CALL)
         repeat(110) { pass(100) }
         assertFalse("silence is nothing to repeat", call.lost)
+    }
+
+    // --- a call that stays open ---
+
+    private fun save(title: String) {
+        gemini.hears("Add a task to $title")
+        gemini.sendToolCall("add_task", JSONObject().put("title", title))
+        until("saved") { call.doneLine?.contains(title) == true }
+    }
+    private fun forgotten() = repeat(130) { pass(5_000) }
+
+    @Test fun afterASaveAndAfterAnAnswerItGoesOnListening() {
+        write.countDown()
+        tap(LiveService.CALL); connected()
+        save("Buy milk")
+        repeat(30) { pass(2_000) }
+        assertTrue("a minute after a save", call.active)
+        gemini.hears("What is on my list?"); gemini.sendReply("Only milk.")
+        repeat(30) { pass(2_000) }
+        assertTrue("a minute after an answer", call.active)
+        assertFalse(call.paused)
+    }
+
+    @Test fun aForgottenCallPausesAndTheMicrophoneStops() {
+        write.countDown()
+        tap(LiveService.CALL); connected()
+        save("Buy milk")
+        forgotten()
+        assertTrue(call.paused)
+        assertFalse(call.active)
+        assertEquals(Phase.Paused, call.phase)
+        until("the connection is closed") { gemini.closed.isNotEmpty() }
+        val last = frames.get()
+        Thread.sleep(200)
+        assertEquals("silent", last, frames.get())
+        until("nothing is held open") { shadowOf(service.get()).isStoppedBySelf }
+        assertEquals("Tap to go on", shown())
+        assertTrue("the conversation is still there", call.canUndo)
+    }
+
+    @Test fun aTelevisionDoesNotKeepACallOpen() {
+        tap(LiveService.CALL); connected()
+        repeat(13) {
+            gemini.voice("ACTIVITY_START"); gemini.voice("ACTIVITY_END")
+            gemini.hears("and now the weather"); gemini.sendSilence("not_for_me")
+            repeat(10) { pass(5_000) }
+        }
+        assertTrue(call.paused)
+    }
+
+    @Test fun aTapGoesOnWithTheSameConversation() {
+        write.countDown()
+        tap(LiveService.CALL); connected()
+        gemini.handle("h1"); save("Buy milk")
+        val chat = call.chat
+        call.pause()
+        assertTrue(call.paused)
+        time = time.plusHours(3)
+        tap(LiveService.CALL)
+        assertFalse(call.paused)
+        until("listening again") { call.active && call.phase == Phase.Listening }
+        assertTrue("the same conversation", chat === call.chat)
+        assertEquals("h1", gemini.setups.last().getJSONObject("sessionResumption").getString("handle"))
+        assertTrue(gemini.awaitClient("it is now").contains("17:05"))
+        save("Buy eggs")
+        assertEquals(listOf("Buy milk", "Buy eggs"), synchronized(written) { written.toList() })
+    }
+
+    @Test fun aPausedCallCanBeEnded() {
+        tap(LiveService.CALL); connected()
+        call.pause()
+        call.end()
+        assertFalse(call.paused)
+        assertFalse(call.active)
+        assertEquals(Phase.Done, call.phase)
+        assertEquals("its notification is gone", 0, shadowOf(context.getSystemService(NotificationManager::class.java)).size())
+    }
+
+    @Test fun aPhoneCallPausesItAndNothingIsHeard() {
+        tap(LiveService.CALL); connected()
+        call.taken()
+        assertTrue(call.paused)
+        val last = frames.get()
+        Thread.sleep(200)
+        assertTrue("silent", frames.get() - last <= 1)
+    }
+
+    @Test fun whatWasBeingSavedWhenItPausedIsDoneAndShown() {
+        tap(LiveService.CALL); connected()
+        gemini.hears("Add a task to buy milk")
+        gemini.sendToolCall("add_task", JSONObject().put("title", "Buy milk"))
+        assertTrue(begun.await(4, TimeUnit.SECONDS))
+        call.pause()
+        write.countDown()
+        until("saved") { !call.saving && call.doneLine != null }
+        assertEquals(listOf("Buy milk"), synchronized(written) { written.toList() })
+        assertEquals("still a paused call", Phase.Paused, call.phase)
+    }
+
+    @Test fun mutedForAMinuteAndAHalfItPauses() {
+        tap(LiveService.CALL); connected()
+        call.toggleMute()
+        repeat(14) { pass(5_000) }
+        assertTrue(call.active)
+        repeat(6) { pass(5_000) }
+        assertTrue(call.paused)
+    }
+
+    @Test fun typingToAPausedCallGoesOnWithIt() {
+        tap(LiveService.CALL); connected()
+        call.pause()
+        call.sendText("What is on my list?")
+        assertTrue(call.active)
+        until("sent") { gemini.sent("What is on my list?") }
+    }
+
+    // --- goodbye ---
+
+    @Test fun sayingGoodbyeEndsTheCall() {
+        tap(LiveService.CALL); connected()
+        gemini.hears("Okay, that is all, bye Meru")
+        gemini.sendToolCall("end_call", JSONObject())
+        until("ended") { !call.active }
+        assertFalse(call.paused)
+    }
+
+    @Test fun aGoodbyeInsideATaskDoesNotEndIt() {
+        write.countDown()
+        tap(LiveService.CALL); connected()
+        gemini.hears("Add a task to say goodbye to the neighbours")
+        gemini.sendToolCalls("add_task" to JSONObject().put("title", "Say goodbye to the neighbours"), "end_call" to JSONObject())
+        until("saved") { call.doneLine != null }
+        repeat(20) { pass(500) }
+        assertTrue(call.active)
+    }
+
+    @Test fun aGoodbyeWaitsForWhatIsStillBeingSaved() {
+        tap(LiveService.CALL); connected()
+        gemini.hears("Add a task to buy milk, and goodbye")
+        gemini.sendToolCalls("add_task" to JSONObject().put("title", "Buy milk"), "end_call" to JSONObject())
+        assertTrue(begun.await(4, TimeUnit.SECONDS))
+        repeat(20) { pass(500) }
+        assertTrue("not before it is saved", call.active)
+        write.countDown()
+        until("ended") { !call.active }
+        assertEquals(listOf("Buy milk"), synchronized(written) { written.toList() })
+    }
+
+    @Test fun sayingMoreAfterAGoodbyeKeepsItOpen() {
+        tap(LiveService.CALL); connected()
+        gemini.hears("Bye Meru")
+        gemini.sendToolCall("end_call", JSONObject())
+        until("heard") { call.chat.turns.isNotEmpty() }
+        gemini.voice("ACTIVITY_START"); gemini.hears(" wait, what is on my list?"); gemini.sendReply("Only milk.")
+        repeat(20) { pass(300) }
+        assertTrue(call.active)
+    }
+
+    // --- what isn't for Meru ---
+
+    @Test fun wordsThatWereNotForMeruLeaveNoTrace() {
+        write.countDown()
+        tap(LiveService.CALL); connected()
+        save("Buy milk")
+        val turns = call.chat.turns.size
+        gemini.voice("ACTIVITY_START"); gemini.voice("ACTIVITY_END")
+        gemini.hears("and here is the news"); until("shown for a moment") { call.chat.turns.size > turns }
+        gemini.sendSilence("not_for_me")
+        until("taken back") { call.chat.turns.size == turns }
+        assertTrue(call.doneLine!!.contains("Buy milk"))
+        assertEquals(Phase.Listening, call.phase)
+    }
+
+    @Test fun theScreenMaySleepWhileNobodySpeaks() {
+        val awake = mutableListOf<Boolean>()
+        call.screen = { awake += it }
+        tap(LiveService.CALL); connected()
+        repeat(8) { pass(1_000) }
+        assertEquals("on while it connects, then not", listOf(true, false), awake.distinct())
+        assertFalse(call.stirs)
+        loud = 9_000
+        until("on again for a voice") { call.stirs }
+    }
+
+    @Test fun afterMidnightMeruIsToldTheDay() {
+        time = java.time.LocalDateTime.of(2026, 12, 24, 23, 59)
+        tap(LiveService.CALL); connected()
+        time = time.plusMinutes(2)
+        repeat(10) { pass(1_000) }
+        assertTrue(gemini.awaitClient("it is now").contains("2026-12-25 00:01"))
+        repeat(10) { pass(1_000) }
+        assertFalse("once", gemini.sent("it is now"))
     }
 }

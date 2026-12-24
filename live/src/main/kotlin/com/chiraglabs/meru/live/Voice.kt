@@ -65,7 +65,6 @@ class Voice private constructor(context: Context) {
     val canUndo get() = call.canUndo && call.chat.receiptVisible
     val typing get() = call.typing
     val sending get() = call.sending
-    val fromWidget get() = false
     /** The phone stays awake while somebody is speaking and Meru is open. */
     fun shownOn(keepAwake: (Boolean) -> Unit) { call.screen = keepAwake; keepAwake(call.stirs) }
 
