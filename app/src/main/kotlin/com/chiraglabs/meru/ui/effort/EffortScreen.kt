@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.chiraglabs.meru.data.HabitEntity
+import com.chiraglabs.meru.ui.components.BottomButtons
 import com.chiraglabs.meru.ui.components.HeaderTool
 import com.chiraglabs.meru.ui.components.MeruScreenHeader
 import com.chiraglabs.meru.ui.components.MeruSegmented
@@ -120,7 +121,7 @@ fun EffortScreen(
     val scrolled by remember { derivedStateOf { scroll.value > 4 } }
 
     if (showStrength) {
-        StrengthPage(onBack = { showStrength = false })
+        StrengthPage(onBack = { showStrength = false }, tab = true)
         return
     }
 
@@ -197,10 +198,10 @@ fun EffortScreen(
                         snackbar.offerUndo(if (title != null) "$title restored" else "Habit restored", "Back on Today and Habits") { vm.archiveAgain(id) }
                     },
                 )
-                Spacer(Modifier.height(120.dp))
+                Spacer(Modifier.height(BottomButtons.Clear))
             }
         }
-        MeruSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 100.dp).fillMaxWidth())
+        MeruSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = BottomButtons.Clear).fillMaxWidth())
     }
 }
 

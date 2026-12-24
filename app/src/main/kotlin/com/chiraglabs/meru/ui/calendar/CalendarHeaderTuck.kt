@@ -58,7 +58,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.chiraglabs.meru.ui.components.LiveButton
 import com.chiraglabs.meru.ui.theme.MeruMono
 import com.chiraglabs.meru.ui.theme.MotionTokens
 import com.chiraglabs.meru.ui.theme.Roles
@@ -84,7 +83,7 @@ fun TuckingPage(scroll: ScrollState, top: @Composable () -> Unit, bar: @Composab
     }
 }
 
-/** "Tue 22 December" over "NEXT · CLIENT CALL AT 2", ‹ › and the mic. Tapping the date brings the whole top back. */
+/** "Tue 22 December" over "NEXT · CLIENT CALL AT 2", and ‹ ›. Tapping the date brings the whole top back. */
 @Composable
 fun SmallTop(title: String, words: String, previous: String, next: String, onPrevious: () -> Unit, onNext: () -> Unit, onTop: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
@@ -103,7 +102,6 @@ fun SmallTop(title: String, words: String, previous: String, next: String, onPre
             }
             IconButton(onPrevious, Modifier.size(44.dp)) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, previous, Modifier.size(20.dp), tint = scheme.onSurface) }
             IconButton(onNext, Modifier.size(44.dp)) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, next, Modifier.size(20.dp), tint = scheme.onSurface) }
-            LiveButton()
         }
         Box(
             Modifier.align(Alignment.BottomStart).offset(y = 8.dp).fillMaxWidth().height(8.dp)
