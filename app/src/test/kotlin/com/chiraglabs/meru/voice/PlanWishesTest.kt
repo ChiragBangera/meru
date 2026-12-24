@@ -1066,4 +1066,25 @@ class PlanWishesTest {
         assertTrue(say("Another version please", "other").optBoolean("needs_answer"))
         no(); assertTrue("nothing to go by", say("Hello there", "other").has("error"))
     }
+
+    @Test fun `only two things is two things, also when Live leaves it out`() = runBlocking<Unit> {
+        three()
+        for (words in listOf("Plan my evening. Only two things.", "Plan my evening, just two things", "Plan my evening, at most 2 things", "Plan my evening with no more than two tasks")) {
+            no(); assertEquals(words, 2, say(words, "suggest").all().size)
+        }
+        no(); say("Plan my evening", "suggest"); assertEquals(2, say("Only two things please", "suggest").all().size)
+        no(); say("Plan my evening", "suggest"); assertEquals(2, say("Only two things please", "set").all().size)
+        no(); assertEquals("no limit was said", 3, say("I have two things due, plan my evening", "suggest").all().size)
+        no(); assertTrue("two a day", say("Plan my week, only two things a day", "suggest").all().size > 2)
+    }
+
+    @Test fun `everything out except one, before it is set`() = runBlocking<Unit> {
+        three()
+        for (words in listOf("Take everything out except the guitar.", "Remove everything but guitar", "Drop all of it except guitar practice")) for (what in listOf("change", "set", "drop", "suggest")) {
+            no(); say("Plan my evening", "suggest")
+            val r = say(words, what) { if (what == "change") items(item("h$guitar") { put("time", "19:45"); put("minutes", 45) }) }
+            assertTrue("$words $what $r", r.optBoolean("needs_answer") && r.all().single().contains("Guitar"))
+            assertEquals(0, set())
+        }
+    }
 }

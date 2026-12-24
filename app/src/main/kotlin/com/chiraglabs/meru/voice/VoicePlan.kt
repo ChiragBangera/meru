@@ -186,7 +186,11 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
             val said = items(a).filter { i -> i.optBoolean("out") || (which(i.optString("item"), seen) as? Pair<*, *>)?.let { names(it.second as String, text) } != false }
             if (said.isEmpty()) a.remove("items") else a.put("items", JSONArray(said))
         }
-        val o = open?.takeIf { !it.fix } ?: return a
+        val o = open?.takeIf { !it.fix }
+        // "Only two things", and nobody passed it on.
+        AT_MOST.find(low)?.let { m -> Tools.numbers(m.groupValues[1]).singleOrNull()?.toInt() }?.takeIf { it > 0 && !a.has("most") && !a.has("only") && items(a).isEmpty() && (o != null || PLANS.containsMatchIn(low)) }
+            ?.let { a.put("most", it); if (does != "free" && does != "hours") a.put("do", "suggest") }
+        if (o == null) return a
         if (spares(o, low)) { RANGE.forEach(a::remove); if (!LESS.containsMatchIn(low)) a.remove("lighter"); if (!AGAIN.containsMatchIn(low)) a.remove("other") }
         return a
     }
@@ -200,7 +204,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         if (PLANS.containsMatchIn(low) || said.whole.let { it.old.times + it.new.times }.isNotEmpty()) return null
         val body = low.replaceFirst(LEAD_IN, "")
         val not = (NOT_IT.matchEntire(body) ?: IT_OUT.matchEntire(body))?.groupValues?.get(1)
-        val rest = not ?: JUST_IT.matchEntire(body)?.groupValues?.get(1) ?: return null
+        val rest = not ?: ALL_BUT.matchEntire(body)?.groupValues?.get(1) ?: JUST_IT.matchEntire(body)?.groupValues?.get(1) ?: return null
         val seen = look(listOf(today)).first
         val all = seen.habits.values.map { "h:${it.id}" to it.title } + seen.tasks.values.filter { !it.done }.map { "t:${it.id}" to it.title }
         val inIt = o.draft.placed.map { it.second.key }.toSet() + o.draft.unsized.map { it.key }
@@ -399,7 +403,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         kept?.let { (from, to) -> for (d in free) if (busy.none { it.day == d && it.from <= from && it.to >= to }) Busy(d, from, to).let { busy = busy + it; spared = spared + it } }
         // What they said and Live didn't pass on would be planned as if they hadn't.
         val seen = look(listOf(today)).first
-        missed(a, low, said, part, seen, gone.isNotEmpty(), days)?.let { return fail(it) }
+        missed(a, low, said, part, seen, gone.isNotEmpty() || a.has("only"), days)?.let { return fail(it) }
         val only = a.optJSONArray("only")?.let { l -> (0 until l.length()).map { i -> when (val w = which(l.optString(i), seen)) { is Pair<*, *> -> w.first as String; else -> return fail("$w. If it is new, add it with add_task first") } } }?.toSet()?.ifEmpty { null }
         val most = if (a.has("most")) a.optInt("most").takeIf { it > 0 } ?: return fail("most must be 1 or more") else null
         // Live sends "two" again from "two things a day", said before.
@@ -1242,6 +1246,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val LATE = Regex("""\b(?:(?:nothing|not|anything) (?:after|past|later than|beyond)|no later than) (?:about |around )?(.{1,16})""")
         val ACTIONS = setOf("free", "suggest", "change", "set", "drop", "hours")
         val WORKING = Regex("""\b(work\w*|office|job|shift|finish\w*|start\w*|stop\w*|done|off|home|leave)\b""")
+        val AT_MOST = Regex("""\b(?:only|just|at most|no more than|max(?:imum)?(?: of)?|not more than) (\w+) (?:things?|tasks?|items?)\b""")
         val ANSWERS = setOf("set", "suggest", "change", "drop")
         /** Words of a no to the whole suggestion. They don't point at a thing in it that has one in its name. */
         val NO_TO_ALL = setOf("no", "not", "now", "never", "mind", "leave", "cancel", "forget", "drop", "skip", "stop", "thanks", "thank", "that", "this", "plan", "whole", "all", "everything", "any", "suggestion", "don", "want", "out", "but", "you", "can", "them")
