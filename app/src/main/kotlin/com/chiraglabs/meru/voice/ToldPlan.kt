@@ -64,7 +64,9 @@ internal class ToldPlan(private val replies: List<String>, val seen: Boolean) {
             // What the newest reply says about it itself comes before "the rest is as before".
             val mine = told.map { l -> l.named.filter { it.key == one[p.key] } }.let { l -> if (l.last().isNotEmpty()) l.takeLast(1) else l }
             // The last word about it was that it isn't in, or goes somewhere else.
-            mine.flatten().lastOrNull { it.clause().about(day) || it.clause().days.none { d -> group.any { g -> g.first == d } } }?.let { if (it.out || (it.no || !it.clause().about(day) || it.clause().times.isEmpty() && !(it.behind.about(day) && it.ahead.about(day)) || it.part?.let { q -> p.from !in q } == true) && !(it.clause().fits(p.from) && it.clause().about(day))) return false }
+            mine.flatten().lastOrNull { it.clause().about(day) || it.clause().days.none { d -> group.any { g -> g.first == d } } }
+                // "Out on Sunday", and it has nothing on Sunday: that is so, and says nothing about the other days.
+                ?.takeUnless { it.out && it.clause().days.let { l -> l.isNotEmpty() && l.none { d -> group.any { g -> g.first == d } } } }?.let { if (it.out || (it.no || !it.clause().about(day) || it.clause().times.isEmpty() && !(it.behind.about(day) && it.ahead.about(day)) || it.part?.let { q -> p.from !in q } == true) && !(it.clause().fits(p.from) && it.clause().about(day))) return false }
             val timed = mine.map { l -> l.filter { !it.out }.map { it.clause() }.filter { it.times.isNotEmpty() } }.filter { it.isNotEmpty() }.asReversed()
             fun right(c: Clause) = c.fits(p.from) && c.about(day)
             // The one that was meant, when it isn't this one.

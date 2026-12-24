@@ -557,7 +557,8 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val names = o.draft.placed.map { o.draft.thing(it.second.key)?.title.orEmpty() }
         fun own(text: String) = if (o.fix) text else text.removePrefix(first.orEmpty()).trim()
         o.full = own(say.optString("say")).takeIf { t -> names.all { it in t } }.orEmpty()
-        if (was == null) o.short = own(say.optString("brief"))
+        // "The rest is as before" is enough beside the card, which shows it.
+        o.short = own(say.optString("brief"))
         return Outcome(say)
     }
 

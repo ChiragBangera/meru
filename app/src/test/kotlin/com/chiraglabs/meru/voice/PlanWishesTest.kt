@@ -1119,4 +1119,20 @@ class PlanWishesTest {
         no(); assertEquals((22..25).map { "2026-12-$it" }.toSet(), say("Plan my weekdays this week", "suggest") { put("days", JSONArray((22..25).map { "2026-12-$it" })) }.plan().keys)
         no(); assertEquals(setOf("2026-12-26", "2026-12-27"), say("Plan the weekend of this week", "suggest") { put("days", JSONArray(listOf("2026-12-26", "2026-12-27"))) }.plan().keys)
     }
+
+    @Test fun `a yes after leaving one day out is a yes`() = runBlocking<Unit> {
+        guitar = habit("Guitar practice"); habit("Yoga"); habit("Reading")
+        suspend fun week(seen: Boolean, out: Boolean, last: (String) -> String): Boolean {
+            no(); val r = say("Plan my week", "suggest") { told() }
+            val first = if (seen) r.optString("brief").ifEmpty { r.getString("say") } else r.getString("say")
+            val next = if (!out) r else say("Skip the guitar on Sunday", "change") { items(item("h$guitar") { put("out", true); put("on", "2026-12-27") }); told(first, seen = seen) }
+            val given = if (seen) next.getString("brief") else next.getString("say")
+            if (out && seen) assertTrue(given, given.contains("The rest is as before"))
+            return say("Yes, set it", "set") { told(first, "Got it. I will leave Guitar practice off your schedule for Sunday.", last(given), seen = seen) }.optBoolean("changed").also { if (it) voice.call(VoiceContract.UNDO, JSONObject()) }
+        }
+        for (seen in listOf(true, false)) assertTrue("read out as given, $seen", week(seen, true) { it })
+        // Live says it is out, and it never was.
+        for (seen in listOf(true, false)) assertFalse("not really out, $seen", week(seen, false) { "Guitar practice is out on Sunday. The rest is as before. Shall I set that?" })
+        for (seen in listOf(true, false)) assertFalse("another day, $seen", week(seen, true) { "Guitar practice is out on Saturday. The rest is as before. Shall I set that?" })
+    }
 }
