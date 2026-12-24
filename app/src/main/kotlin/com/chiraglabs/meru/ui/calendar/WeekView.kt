@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chiraglabs.meru.calendar.CalEvent
+import com.chiraglabs.meru.ui.components.BottomButtons
 import com.chiraglabs.meru.ui.theme.InkSaffron
 import com.chiraglabs.meru.ui.theme.Roles
 import com.chiraglabs.meru.ui.theme.MeruMono
@@ -107,8 +108,8 @@ fun WeekView(
                 ) { onOpenEvent(b.event, ui.columns[b.from].day) }
             }
         }
-        // Room above the dock and FAB.
-        Spacer(Modifier.height(120.dp))
+        // Room above the dock, the FAB and the mic.
+        Spacer(Modifier.height(BottomButtons.Clear))
     }
 }
 

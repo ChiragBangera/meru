@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.chiraglabs.meru.data.decodeChecklist
 import com.chiraglabs.meru.settings.TaskLayout
+import com.chiraglabs.meru.ui.components.BottomButtons
 import com.chiraglabs.meru.ui.components.HeaderTool
 import com.chiraglabs.meru.ui.components.MeruFab
 import com.chiraglabs.meru.ui.components.MeruScreenHeader
@@ -287,7 +288,7 @@ fun TasksScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 120.dp),
+                    contentPadding = PaddingValues(bottom = BottomButtons.Clear),
                 ) {
                     if (!selecting) {
                         item(key = "search") { SearchLink { showSearch = true } }
@@ -418,13 +419,13 @@ fun TasksScreen(
                 label = "New task",
                 // Folds to the + once the list moves, so it stops covering the row beside it.
                 expanded = !scrolled,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 16.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = BottomButtons.Side, bottom = BottomButtons.NewBottom),
             )
         }
-        // Undo sits 12 dp above the FAB (Tasks board), or above the batch bar, never over them.
+        // Undo sits 12 dp above the mic, or above the batch bar, never over them.
         MeruSnackbarHost(
             snackbar,
-            Modifier.align(Alignment.BottomCenter).padding(bottom = if (selecting) 12.dp + 64.dp + 12.dp else 16.dp + 56.dp + 12.dp),
+            Modifier.align(Alignment.BottomCenter).padding(bottom = if (selecting) 12.dp + 64.dp + 12.dp else BottomButtons.Clear),
         )
     }
 
