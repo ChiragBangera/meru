@@ -454,6 +454,7 @@ class Repository(
             null
         }
         val updated = task.copy(
+            title = taskTitle(task.title),
             completedAt = completedAt,
             stage = stageFor(task.done, task.stage),
             updatedAt = now,
@@ -535,7 +536,7 @@ class Repository(
         val since = (task.completedAt ?: return null) - 1_000
         val carried = repeat.forNext().applyTo(task)
         return taskDao.observeAll().first().firstOrNull {
-            it.id != task.id && !it.done && it.title == task.title && it.createdAt >= since &&
+            it.id != task.id && !it.done && taskTitle(it.title) == taskTitle(task.title) && it.createdAt >= since &&
                 it.updatedAt == it.createdAt && it.recurrence == carried.recurrence && it.recurAfterDays == carried.recurAfterDays
         }
     }
@@ -557,6 +558,7 @@ class Repository(
         val fresh = repeat.forNext().applyTo(
             done.copy(
                 id = 0L,
+                title = taskTitle(done.title),
                 dueAt = nextDue.toInstant().toEpochMilli(),
                 allDay = allDay,
                 done = false,

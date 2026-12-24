@@ -535,4 +535,12 @@ class AfterLookupTest {
         assertEquals(1, planned.size)
         no("but a wrong name isn't", run("plan", "do" to "suggest", "items" to JSONArray().put(JSONObject().put("item", "t2").put("time", "18:00"))))
     }
+
+    /** Shortened means replaced, a sentence after a lookup too. */
+    @Test fun aNoteIsShortenedAfterALookup() {
+        look("How do I clean a chain"); say("Shorten the note on my groceries task")
+        run("update_task", "task" to "t3", "notes" to "Shop on Main Street, bags along.", "said" to "groceries"); say("Shorten the note on my groceries task")
+        run("update_task", "task" to "t3", "notes" to "Bring bags.", "clear_notes" to true, "said" to "groceries")
+        assertEquals("Bring bags.", meru.snapshot().tasks.single { it.id == "t3" }.notes)
+    }
 }

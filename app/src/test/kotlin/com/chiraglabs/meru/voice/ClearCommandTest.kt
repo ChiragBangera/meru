@@ -842,10 +842,12 @@ class ClearCommandTest {
         saved("complete_task", call("complete_task", "task" to "call the bank"))
         says("I drank a glass of water")
         saved("add_count", call("add_count", "habit" to "water", "amount" to 1))
+        // The bank is finished, so it isn't one of them.
+        runBlocking { repo.saveTask(TaskEntity(title = "Call the school", createdAt = clock, updatedAt = clock)) }
         says("Delete the call task")
         val r = call("delete_task", "task" to "call")
-        assertTrue("several match, so it asks: $r", r.getString("error").contains("matches several"))
-        assertEquals(2, runBlocking { db.taskDao().observeAll().first() }.size)
+        assertTrue("several match, so it asks: $r", r.getString("error").contains("matches several") && !r.getString("error").contains("bank"))
+        assertEquals(3, runBlocking { db.taskDao().observeAll().first() }.size)
     }
 
     /** 20 Dec 2026, on the phone: the voice called this answer a "convert", and Meru asked about habits instead of saving. */

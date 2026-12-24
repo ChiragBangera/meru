@@ -742,7 +742,7 @@ class VoiceEvents(
             if (delete) return Outcome(JSONObject().put("error", "${t.id} is a Meru task: use delete_task"))
             return tasks.change(t.id, JSONObject().apply {
                 to.title?.let { put("title", it) }; to.day?.let { put("due_date", it.toString()) }; to.start?.let { put("due_time", it.toString()) }
-                to.lead?.let { put("remind_before", it) }; to.place?.let { put("notes", it) }
+                to.lead?.let { put("remind_before", it) }; to.place?.let { put("notes", "At $it") }
             }, emptyList())
         }
         val event = thing.event!!
@@ -1014,13 +1014,13 @@ class VoiceEvents(
         private val EVERY = Regex("""\b(every (other |single )?(day|week|month|weekday|weekend|morning|evening|night|\w+day|\d+ \w+|two \w+)|daily|weekly|monthly|(mon|tues|wednes|thurs|fri|satur|sun)days)\b""")
 
         /** An event kept in Meru: its day and start become the task's, and its place a note. */
-        internal fun taskArgs(e: JSONObject, a: JSONObject): JSONObject = JSONObject().put("title", e.optString("title")).put("due_date", e.optString("date")).apply {
+        internal fun taskArgs(e: JSONObject, a: JSONObject): JSONObject = JSONObject().put("title", Notes.shortName(e.optString("title"))).put("due_date", e.optString("date")).apply {
             val start = e.optString("start_time").ifBlank { null }
             val remindAt = a.optString("remind_at").trim().ifEmpty { null }?.takeIf { it != "none" }
             // With no start, the reminder they chose is the task's time.
             (start ?: remindAt)?.let { put("due_time", it) }
             if (start != null && a.has("remind_before")) put("remind_before", a.optInt("remind_before")) else if (start == null && remindAt != null) put("remind_before", 0)
-            listOfNotNull(e.optString("note").ifBlank { null }, e.optString("place").ifBlank { null }?.let { "At $it" }, e.optString("end_date").ifBlank { null }?.let { "until $it" }, e.optString("end_time").ifBlank { null }?.let { "until $it" })
+            listOfNotNull(e.optString("title").takeIf { it.length > Notes.NAME_MAX }, e.optString("note").ifBlank { null }, e.optString("place").ifBlank { null }?.let { "At $it" }, e.optString("end_date").ifBlank { null }?.let { "until $it" }, e.optString("end_time").ifBlank { null }?.let { "until $it" })
                 .takeIf { it.isNotEmpty() }?.let { put("notes", it.joinToString(", ")) }
             if (e.optString("repeat") == "yearly") put("repeat", "every year")
         }

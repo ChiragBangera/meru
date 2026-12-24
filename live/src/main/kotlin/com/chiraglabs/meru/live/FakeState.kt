@@ -113,7 +113,7 @@ internal class FakeState(
         "report" -> report(a)
         "log_day" -> logDay(a)
         "add_note" -> write("add note") { if (a.optString("text").isBlank()) err("no text") else { state = state.copy(notes = state.notes + a.optString("text").trim()); ok("Noted.") } }
-        "find" -> find(a.optString("query"), a.optString("kind"))
+        "find" -> find(a.optString("query"), a.optString("kind"), a.optBoolean("finished"))
         "check_habit" -> checkHabit(a.optString("habit"), a.optBoolean("done", true), a.optString("said"))
         "add_count" -> addCount(a.optString("habit"), a.optDouble("amount", 1.0), a.optString("said"))
         "log_minutes" -> logMinutes(a.optString("habit"), a.optDouble("minutes", 0.0), a.optString("said"))
