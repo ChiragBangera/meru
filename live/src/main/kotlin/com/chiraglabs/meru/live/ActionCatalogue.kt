@@ -44,10 +44,10 @@ internal object ActionCatalogue {
         val howOften = str("every day, weekdays, weekends, days like Mon,Wed, N times a week/month, every N days")
         fun either(xs: List<String>) = if (xs.size < 2) xs.joinToString() else xs.dropLast(1).joinToString() + " or " + xs.last()
         return JSONArray()
-            .put(fn("get_today", "Full detail of today."))
+            .put(fn("get_today", "Today in detail."))
             .apply {
                 // Meru's report engine answers any question about the past; an older Meru only has get_stats.
-                if (report) put(fn("report", "The user's history.", JSONObject()
+                if (report) put(fn("report", "Their history.", JSONObject()
                     .put("about", str("Id, tag, habits, tasks or everything"))
                     .put("measure", str("times, amount, consistency, streak, days, log, tasks_done, sessions, plan, sleep, meals or notes"))
                     .put("range", str("today, yesterday, this_week, last_week, last_7_days, this_month, last_month, last_30_days, this_year or all_time"))
@@ -55,17 +55,17 @@ internal object ActionCatalogue {
                     listOf("measure", "range")))
                 else put(fn("get_stats", "How habits went, as Meru's Effort page shows it.", JSONObject().put("span", str("week, month or year")).put("habit", str("Habit id, for one"))))
             }
-            .put(fn("find", "Find habits or tasks by words.", JSONObject().put("query", str()), listOf("query")))
-            .put(fn("check_habit", "Mark a habit done or not.", JSONObject().put("habit", habit).put("said", said).put("done", off).put("date", date).put("at", at), listOf("habit", "said")))
+            .put(fn("find", "Find habits or tasks by words.", JSONObject().put("query", str()).put("finished", bool("Finished tasks, if asked for")), listOf("query")))
+            .put(fn("check_habit", "Habit done or not.", JSONObject().put("habit", habit).put("said", said).put("done", off).put("date", date).put("at", at), listOf("habit", "said")))
             .put(fn("add_count", "Add to a count habit; negative corrects.", JSONObject().put("habit", habit).put("said", said).put("amount", num()).put("date", date).put("at", at), listOf("habit", "said", "amount")))
-            .put(fn("log_minutes", "Log minutes done on a time habit.", JSONObject().put("habit", habit).put("said", said).put("minutes", num()).put("date", date).put("at", at), listOf("habit", "said", "minutes")))
-            .put(fn("tick", "Tick a habit's step or a task's checklist item.", JSONObject().put("in", str("Habit or task id")).put("item", str("Number or words")).put("said", said).put("done", off).put("date", date), listOf("in", "item", "said")))
+            .put(fn("log_minutes", "Minutes done on a time habit.", JSONObject().put("habit", habit).put("said", said).put("minutes", num()).put("date", date).put("at", at), listOf("habit", "said", "minutes")))
+            .put(fn("tick", "A habit's step or a task's checklist item.", JSONObject().put("in", str("Habit or task id")).put("item", str("Number or words")).put("said", said).put("done", off).put("date", date), listOf("in", "item", "said")))
             .put(
                 fn(
                     "add_habit", "Only if find has no match.",
                     JSONObject().put("title", str()).put("kind", str("check, count, minutes or total (running count, no goal)"))
                         .put("target", num("Counts or minutes only")).put("unit", str("What it counts")).put("how_often", howOften)
-                        .put("when", whenDesc).put("remind_at", str("HH:MM or none; else the plan's time or 9:00"))
+                        .put("when", whenDesc).put("remind_at", str("HH:MM or none"))
                         .put("steps", strs("Check habits only")).put("done_today", num())
                         .put("not_a_step", bool("Not the step of that name")),
                     listOf("title", "kind"),
@@ -84,18 +84,18 @@ internal object ActionCatalogue {
             .apply {
                 val states = listOfNotNull("pause".takeIf { has("pause_habit") }, "resume".takeIf { has("resume_habit") },
                     "archive".takeIf { has("delete_habit") }, "delete_forever".takeIf { has("delete_habit") })
-                if (states.isNotEmpty()) put(fn("habit_state", "Paused: off Today, streak safe.", JSONObject().put("habit", habit).put("do", str(either(states)))
-                    .put("until", str("Pause: until when, if said")).put("said", said), listOf("habit", "do")))
+                if (states.isNotEmpty()) put(fn("habit_state", "Paused: streak safe.", JSONObject().put("habit", habit).put("do", str(either(states)))
+                    .put("until", str("If said")).put("said", said), listOf("habit", "do")))
                 val timer = listOf("start", "stop", "pause", "resume").filter { has("${it}_timer") }
                 if ("start" in timer && "stop" in timer) put(fn("timer", "Focus timer.", JSONObject().put("do", str(either(timer)))
-                    .put("habit", str("To start: habit id")).put("minutes", num("Only if said")).put("said", said), listOf("do")))
+                    .put("habit", str("Habit id")).put("minutes", num("Only if said")).put("said", said), listOf("do")))
             }
             .put(
                 fn(
                     "add_task", "New task.",
-                    JSONObject().put("title", str()).put("due_date", str()).put("due_time", str()).put("minutes", num("Length"))
+                    JSONObject().put("title", str("Short")).put("due_date", str()).put("due_time", str()).put("minutes", num("Length"))
                         .put("priority", str("high, medium or low")).put("stage", str())
-                        .put("checklist", strs()).put("repeat", str("In words")).put("notes", str())
+                        .put("checklist", strs()).put("repeat", str("In words")).put("notes", str("Unasked: what else they gave, summed up"))
                         .put("remind_before", remindBefore).put("tags", strs()),
                     listOf("title"),
                 ),
@@ -106,7 +106,7 @@ internal object ActionCatalogue {
                     JSONObject().put("task", task).put("said", said).put("title", str()).put("due_date", str()).put("due_time", str()).put("minutes", num())
                         .put("clear_due", of("BOOLEAN", "")).put("priority", str())
                         .put("stage", str("next, doing, waiting, done or custom; done completes, another reopens")).put("repeat", str("In words, or none"))
-                        .put("notes", str()).put("clear_notes", of("BOOLEAN", ""))
+                        .put("notes", str("Adds; with clear_notes replaces")).put("clear_notes", of("BOOLEAN", ""))
                         .put("add_checklist", strs()).put("remove_checklist", strs("Words or number"))
                         .put("remind_before", alike).put("add_tags", strs()).put("remove_tags", strs()),
                     listOf("task"),
@@ -116,19 +116,19 @@ internal object ActionCatalogue {
             .apply { if (has("delete_task")) put(fn("delete_task", "Delete a task.", JSONObject().put("task", task).put("said", said), listOf("task"))) }
             .put(
                 fn(
-                    "add_events", "Add events: from_list for looked-up ones; events for up to 3 they told you. A day is enough: leave start_time out, never ask for a time.",
+                    "add_events", "from_list for looked-up ones; events for up to 3 they told you. A day is enough: never ask for a time.",
                     JSONObject()
                         .put("from_list", str())
                         .put("pick", str("all, first N, or row numbers"))
                         .put("confirmed", bool("The user asked for these"))
-                        .put("without_times_ok", bool("from_list only: true once they agreed to no start times"))
+                        .put("without_times_ok", bool("from_list only: they agreed to no start times"))
                         .put("remind_at", remindAt).put("remind_before", alike)
                         .put(
                             "events", JSONObject().put("type", "ARRAY").put(
                                 "items", JSONObject().put("type", "OBJECT").put(
                                     "properties", JSONObject()
                                         .put("title", str()).put("date", str())
-                                        .put("start_time", str()).put("end_time", end).put("minutes", length).put("place", place).put("time_zone", str("IANA zone, if not the user's"))
+                                        .put("start_time", str()).put("end_time", end).put("minutes", length).put("place", place).put("time_zone", str("IANA, if not theirs"))
                                         .put("repeat", str("yearly")),
                                 ).put("required", JSONArray(listOf("title", "date"))),
                             ),
@@ -145,7 +145,7 @@ internal object ActionCatalogue {
                             .put("remind_before", num()).put("delete", bool("Only if they want it gone")),
                         listOf("event")))
                 }
-                if (has(EventActions.FOLLOW)) put(fn(EventActions.FOLLOW, "Find a published calendar to follow. Call with want first, then as it says. Shows a card, adds nothing.",
+                if (has(EventActions.FOLLOW)) put(fn(EventActions.FOLLOW, "Follow a published calendar. want first, then as it says. Only shows a card.",
                     JSONObject().put("want", str()).put("links", strs("Best first: address | whose site, 2 words | own, if they publish it | what it covers"))
                         .put("from_list", str("If only dates")).put("by", str("Whose dates")), listOf("want")))
             }
@@ -171,7 +171,7 @@ internal object ActionCatalogue {
                 }
             }
             .put(fn(SILENT, "No reply is due. Changes nothing.", JSONObject().put("reason", str("unfinished or not_for_me")), listOf("reason")))
-            .put(fn(END, "They said goodbye to you. Do what else they asked first."))
+            .put(fn(END, "They said goodbye. Do what else they asked first."))
             .put(fn("undo", "Undo your last change."))
             .put(fn("web_search", "Dated results return a list id.", JSONObject().put("query", str("What and when")).put("need", str("What to answer")), listOf("query", "need")))
             .put(fn("read_page", "Read one web page.", JSONObject().put("url", str()).put("need", str("What to pick out")), listOf("url", "need")))

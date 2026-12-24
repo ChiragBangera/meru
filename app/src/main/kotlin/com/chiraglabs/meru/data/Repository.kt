@@ -454,6 +454,7 @@ class Repository(
             null
         }
         val updated = task.copy(
+            title = taskTitle(task.title),
             completedAt = completedAt,
             stage = stageFor(task.done, task.stage),
             updatedAt = now,

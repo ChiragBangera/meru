@@ -742,7 +742,7 @@ class VoiceEvents(
             if (delete) return Outcome(JSONObject().put("error", "${t.id} is a Meru task: use delete_task"))
             return tasks.change(t.id, JSONObject().apply {
                 to.title?.let { put("title", it) }; to.day?.let { put("due_date", it.toString()) }; to.start?.let { put("due_time", it.toString()) }
-                to.lead?.let { put("remind_before", it) }; to.place?.let { put("notes", it) }
+                to.lead?.let { put("remind_before", it) }; to.place?.let { put("notes", it).put("clear_notes", true) }
             }, emptyList())
         }
         val event = thing.event!!

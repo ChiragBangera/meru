@@ -116,7 +116,7 @@ internal fun FakeState.taskJson(t: Task, d: LocalDate): JSONObject {
     return o
 }
 
-internal fun FakeState.find(query: String, kind: String): JSONObject = synchronized(lock) {
+internal fun FakeState.find(query: String, kind: String, finished: Boolean = false): JSONObject = synchronized(lock) {
     val q = query.trim()
     if (q.isEmpty()) return err("say what to look for")
     val out = JSONArray()
@@ -127,7 +127,9 @@ internal fun FakeState.find(query: String, kind: String): JSONObject = synchroni
         out.put(o)
     }
     if (kind.isBlank() || kind == "task") state.tasks.filter { matches(q, it.title) || it.checklist.any { c -> matches(q, c.title) } }
-        .forEach { out.put(taskJson(it, now().toLocalDate()).put("done", it.done)) }
+        // Like Meru: finished ones only when asked for, or when there is nothing else.
+        .let { l -> l.filter { it.done == finished }.ifEmpty { if (finished || out.length() == 0) l else emptyList() } }
+        .forEach { out.put(taskJson(it, now().toLocalDate()).put("done", it.done).apply { if (it.notes.isNotBlank()) put("notes", it.notes) }) }
     // Like Meru: a habit already done today is said plainly, so no second one is offered.
     val done = if (kind.isBlank() || kind == "habit") active.filter { it.complete && matches(q, it.title) }.map { it.title } else emptyList()
     JSONObject().put("matches", out).put("count", out.length())

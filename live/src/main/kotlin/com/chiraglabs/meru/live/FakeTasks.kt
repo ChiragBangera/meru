@@ -2,6 +2,7 @@ package com.chiraglabs.meru.live
 
 import com.chiraglabs.meru.live.FakeMeru.Companion.DEFAULT_BEFORE
 import com.chiraglabs.meru.live.FakeMeru.Companion.clock
+import com.chiraglabs.meru.live.VoiceNames.matches
 import com.chiraglabs.meru.live.FakeMeru.Companion.priority
 import com.chiraglabs.meru.live.FakeMeru.Companion.priorityName
 import com.chiraglabs.meru.live.FakeMeru.Companion.strings
@@ -105,8 +106,9 @@ internal fun FakeState.updateTask(a: JSONObject): JSONObject = write("change tas
         u = u.copy(tags = tags)
     }
     a.optString("repeat").takeIf { s -> s.isNotBlank() }?.let { s -> u = u.copy(repeat = if (s == "none") "" else s); changed += if (s == "none") "no longer repeats" else "repeats $s" }
-    a.optString("notes").takeIf { s -> s.isNotBlank() }?.let { s -> if (s != u.notes) { u = u.copy(notes = s); changed += "note saved" } }
-    if (a.optBoolean("clear_notes", false) && u.notes.isNotEmpty()) { u = u.copy(notes = ""); changed += "note cleared" }
+    val clearNotes = a.optBoolean("clear_notes", false)
+    val notes = a.optString("notes").trim().let { s -> if (clearNotes) s else Notes.added(u.notes, s) }
+    if (notes != u.notes) { u = u.copy(notes = notes); changed += if (notes.isEmpty()) "note cleared" else if (clearNotes) "note replaced" else "note saved" }
     if (changed.isEmpty()) return@write err("nothing to change")
     state = state.copy(tasks = state.tasks.map { x -> if (x.id == t.id) u else x })
     ok("\"${u.title}\": ${changed.joinToString("; ")}.")
@@ -159,7 +161,10 @@ internal fun FakeState.tickItem(ref: String, itemRef: String, done: Boolean, sai
 }
 
 internal fun FakeState.task(ref: String, openOnly: Boolean = false): Task? =
-    resolve(ref, state.tasks.filter { !openOnly || !it.done }, { it.id }, { it.title }, if (openOnly) "open task" else "task")
+    if (openOnly) resolve(ref, state.tasks.filter { !it.done }, { it.id }, { it.title }, "open task")
+    else state.tasks.firstOrNull { it.id.equals(ref.trim(), true) }
+        // Like Meru: a finished one is meant only when no open one fits.
+        ?: resolve(ref, state.tasks.filter { matches(ref.trim(), it.title) }.let { l -> l.filter { !it.done }.ifEmpty { l } }.ifEmpty { state.tasks }, { it.id }, { it.title }, "task")
 
 internal fun FakeState.due(a: JSONObject, keepDate: LocalDate? = null): Pair<LocalDate?, LocalTime?>? {
     val today = now().toLocalDate()

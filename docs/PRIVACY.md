@@ -53,6 +53,7 @@ nothing: there are no accounts, no analytics, no ads and no servers of ours.
 **Sent to Google (Gemini API), with your own API key, during a session:**
 - your voice (streamed while the microphone is on) or the text you type;
 - a short summary of your day in Meru (habits, tasks and their progress);
+- when Meru looks up a task for you, that task's details, including the note you wrote on it;
 - when you ask about, add or change an event, and only if you allowed it: the names, times,
   places and calendar names of the events Meru finds for that request. Nothing from your
   calendar is sent before you ask;

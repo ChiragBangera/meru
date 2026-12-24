@@ -489,4 +489,76 @@ class VoiceActionsTest {
         assertEquals("Undone (add task Buy milk).", say(call("undo")))
         assertTrue(runBlocking { db.taskDao().observeAll().first() }.none { it.title == "Buy milk" })
     }
+
+    // ── Names, notes and finished tasks (24 Dec 2026) ───────────────────
+
+    private fun tasks() = runBlocking { db.taskDao().observeAll().first() }
+    private fun finished(title: String, notes: String = "") = runBlocking { repo.saveTask(TaskEntity(title = title, notes = notes)).also { repo.completeTasks(setOf(it)) } }
+    private fun found(query: String, vararg kv: Pair<String, Any>, heard: String = "") = call("find", "query" to query, *kv, heard = listOf(heard)).getJSONArray("matches").let { m -> (0 until m.length()).map { m.getJSONObject(it).getString("id") } }
+
+    @Test fun aTaskNameStartsWithACapital() {
+        assertTrue(say(call("add_task", "title" to "call the plumber")).contains("\"Call the plumber\""))
+        val t = tasks().single { it.title == "Call the plumber" }
+        assertTrue(say(call("update_task", "task" to "t${t.id}", "title" to "email the plumber", "said" to "rename it")).contains("\"Email the plumber\""))
+        assertTrue("only its first letter differs: nothing to do", call("update_task", "task" to "t${t.id}", "title" to "email the plumber").has("error"))
+    }
+
+    @Test fun aFinishedTaskIsNotOfferedNextToAnOpenOne() {
+        val done = finished("Pay rent"); val open = runBlocking { repo.saveTask(TaskEntity(title = "Pay rent and power")) }
+        assertEquals(listOf("t$open"), found("rent", heard = "Move rent to tomorrow"))
+        assertEquals("made up", listOf("t$open"), found("rent", "finished" to true, heard = "Move rent to tomorrow"))
+        assertEquals(listOf("t$done"), found("rent", "finished" to true, heard = "Which rent task did I finish?"))
+        // By name, without looking first: the open one, and no question.
+        assertTrue(say(call("update_task", "task" to "rent", "due_date" to today.plusDays(1).toString(), "said" to "move rent to tomorrow")).contains("Pay rent and power"))
+        assertTrue(say(call("delete_task", "task" to "rent", "said" to "delete rent")).contains("Pay rent and power"))
+        assertTrue("the finished one stays", tasks().any { it.id == done })
+    }
+
+    @Test fun anOpenTaskComesBeforeAFinishedOneOfTheSameName() {
+        val done = finished("Water plants"); val open = runBlocking { repo.saveTask(TaskEntity(title = "Water plants")) }
+        call("update_task", "task" to "water plants", "priority" to "high", "said" to "water plants is important")
+        assertEquals(listOf(1, 2), listOf(done, open).map { id -> tasks().single { it.id == id }.priority })
+        call("complete_task", "task" to "water plants", "said" to "watered the plants")
+        assertTrue(tasks().single { it.id == open }.done)
+    }
+
+    @Test fun aFinishedTaskIsFoundWhenItIsTheOnlyOne() {
+        val a = finished("Renew passport")
+        call("find", "query" to "passport").getJSONArray("matches").let { assertEquals(1, it.length()); assertTrue(it.getJSONObject(0).getBoolean("done")) }
+        // Twice in the logbook under one name: the last one, not a question.
+        clock += 60_000; val b = finished("Renew passport"); assertTrue(b != a)
+        assertFalse(call("update_task", "task" to "passport", "stage" to "Next", "said" to "reopen passport").toString().contains("Ask which"))
+    }
+
+    @Test fun aNoteIsAddedToAndOnlyReplacedWhenAskedFor() {
+        val id = runBlocking { repo.saveTask(TaskEntity(title = "Plan the move", notes = "Two rooms.")) }
+        fun note() = tasks().single { it.id == id }.notes
+        fun change(vararg kv: Pair<String, Any>) = call("update_task", "task" to "t$id", "said" to "note", *kv)
+        say(change("notes" to "Needs a van.")); assertEquals("Two rooms.\nNeeds a van.", note())
+        assertTrue("already there", change("notes" to "Needs a van.").has("error")); assertEquals("Two rooms.\nNeeds a van.", note())
+        say(change("notes" to "Two rooms.\nNeeds a van. And boxes.")); assertEquals("sent whole", "Two rooms.\nNeeds a van. And boxes.", note())
+        say(change("notes" to "Van and boxes for two rooms.", "clear_notes" to true)); assertEquals("Van and boxes for two rooms.", note())
+        say(call("undo")); assertEquals("Two rooms.\nNeeds a van. And boxes.", note())
+        say(change("clear_notes" to true)); assertEquals("", note())
+    }
+
+    @Test fun aNoteCanBeReadToBeSummedUp() {
+        runBlocking { repo.saveTask(TaskEntity(title = "Plan the move", notes = "Two rooms. Needs a van.")) }
+        fun match(q: String) = call("find", "query" to q).getJSONArray("matches").getJSONObject(0)
+        assertEquals("Two rooms. Needs a van.", match("move").getString("notes"))
+        assertFalse("no empty ones", match("groceries").has("notes"))
+        // Never half of one: a sum of half a note would lose the other half.
+        runBlocking { repo.saveTask(TaskEntity(title = "Write the memoir", notes = "word ".repeat(2000))) }
+        match("memoir").let { assertFalse(it.has("notes")); assertTrue(it.toString().length < 1000 && it.getBoolean("long_notes")) }
+        assertFalse("not in the list of the day", call("get_today").toString().contains("Needs a van"))
+    }
+
+    @Test fun aNameThatIsAWholeStoryIsSentBack() {
+        val long = "Call the landlord about the leaking tap in the kitchen and the broken heating and ask when somebody can come by to repair both"
+        val r = call("add_task", "title" to long, heard = listOf("I need to $long"))
+        assertTrue(r.toString(), r.getString("error").contains("notes")); assertEquals(1, tasks().size)
+        val ok = call("add_task", "title" to "Call the landlord about repairs", "notes" to "Kitchen tap leaks, heating is broken. Ask when somebody can come.", heard = listOf("I need to $long"))
+        assertTrue(say(ok).contains("with a note")); assertTrue(tasks().single { it.title == "Call the landlord about repairs" }.notes.contains("heating"))
+        assertTrue(call("update_task", "task" to "groceries", "title" to long, "said" to "rename").has("error"))
+    }
 }
