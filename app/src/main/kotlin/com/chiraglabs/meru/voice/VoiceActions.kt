@@ -343,7 +343,7 @@ class VoiceActions(
         // instead of an offer to make a second one (phone eval, 18 Dec 2026).
         val done = rows().filter { r -> r.doneToday && hs.any { it.id == r.habit.id } }.map { it.habit.title }
         return JSONObject().put("matches", out).put("count", out.length())
-            .apply { if (wanted && last.isNotEmpty() && open.isNotEmpty()) put("also_open", named(open)) else if (finished && !wanted && open.isNotEmpty() && last.isNotEmpty()) put("finished_too", last.size) }
+            .apply { if (wanted && last.isNotEmpty() && open.isNotEmpty()) put("also_open", named(open)) else if (finished && !wanted && open.isNotEmpty() && last.isNotEmpty()) put("finished_too", named(last)) }
             .apply { if (done.isNotEmpty()) put("say", "${done.joinToString(", ")} already checked off today. Nothing to create.") }
     }
 
@@ -951,7 +951,10 @@ class VoiceActions(
     private suspend fun openInstead(t: TaskEntity, spoken: String): JSONObject? {
         if (!t.done) return null
         val sw = words(SpokenDay.without(spoken)).filter { it !in STOP && it !in POINTING && it.toDoubleOrNull() == null }
-        val fits = db.taskDao().observeAll().first().filter { o -> !o.done && words(o.title).filter { it !in STOP }.any { n -> sw.any { same(it, n) } } }
+        fun fit(o: TaskEntity) = words(o.title).filter { it !in STOP }.count { n -> sw.any { same(it, n) } }
+        // One that shares a word but fits worse than the finished one isn't what they mean.
+        val least = maxOf(1, fit(t))
+        val fits = db.taskDao().observeAll().first().filter { !it.done && fit(it) >= least }
         val open = (listOfNotNull(repo.nextOf(t.id)) + fits).distinctBy { it.id }
         return if (open.isEmpty()) null else err("\"${t.title}\" is already finished. Open now: ${named(open)}. Use the one they mean. Don't ask about the finished one")
     }
@@ -1034,7 +1037,7 @@ class VoiceActions(
 
     private suspend fun updateTask(asked: JSONObject, spoken: String, heard: List<String>): JSONObject {
         var a = asked
-        val t = task(a.optString("task"), spoken = spoken.takeUnless { a.optString("stage").equals("done", true) }) ?: return miss!!
+        val t = task(a.optString("task"), back = a.optString("stage").let { s -> !s.equals("done", true) && (s.isNotBlank() || asksFinished(spoken)) }) ?: return miss!!
         if (a.optString("stage").isBlank() && !asksFinished(spoken)) openInstead(t, spoken)?.let { return it }
         var u = t
         val changed = mutableListOf<String>()
@@ -1148,7 +1151,7 @@ class VoiceActions(
     }
 
     private suspend fun deleteTask(ref: String, spoken: String): JSONObject {
-        val t = task(ref, spoken = spoken) ?: return miss!!
+        val t = task(ref, back = asksFinished(spoken)) ?: return miss!!
         if (!asksFinished(spoken)) openInstead(t, spoken)?.let { return it }
         val removed = repo.deleteTasksForUndo(setOf(t.id))
         remember("delete ${t.title}") { repo.restoreTasks(removed) }
@@ -1299,13 +1302,13 @@ class VoiceActions(
         return null
     }
 
-    private suspend fun task(ref: String, openOnly: Boolean = false, spoken: String? = null): TaskEntity? {
+    private suspend fun task(ref: String, openOnly: Boolean = false, back: Boolean = false): TaskEntity? {
         val all = db.taskDao().observeAll().first()
         val (over, open) = all.partition { it.done }
         if (openOnly) return resolve(ref, open, { "t${it.id}" }, { it.title }, "open task")
         all.firstOrNull { "t${it.id}".equals(ref.trim(), true) }?.let { return it }
         // "Reopen pay rent": the finished one of exactly that name, unless an open one has it too.
-        if (spoken != null && asksFinished(spoken) && open.none { it.title.equals(ref.trim(), true) })
+        if (back && open.none { it.title.equals(ref.trim(), true) })
             over.filter { it.title.equals(ref.trim(), true) }.maxByOrNull { it.completedAt ?: 0L }?.let { return it }
         // Among open ones first. A finished one is meant only when no open one fits, and of the same name the last.
         val some = open.ifNone(ref) { over.sortedByDescending { it.completedAt ?: 0L }.distinctBy { it.title.lowercase() } }
@@ -1567,7 +1570,7 @@ class VoiceActions(
         private const val NOTE_SHOWN = 4_000
         private const val JUST_NOW = 10 * 60_000L
         /** Their words are about something finished. */
-        private val FINISHED = Regex("""\b(finish\w*|complet\w*|done|did|didn.?t|have i|already|log ?book|history|re-?open\w*|un-?check\w*|un-?tick\w*|ticked|checked|closed)\b""")
+        private val FINISHED = Regex("""\b(finish\w*|complet\w*|done|did|didn.?t|have i|already|log ?book|history|re-?open\w*|un-?check\w*|un-?tick\w*|ticked|checked|closed|restore\w*|(?:bring|brought|put|take|move)\b.*\bback|(?:crossed|marked)\b.*\boff|by mistake)\b""")
         private const val MAX_ANSWER = 8_000
         private const val SAME_DRINK_MS = 15_000L
         private const val ONE_MORE_MS = 10 * 60_000L

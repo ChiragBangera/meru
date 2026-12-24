@@ -1,3 +1,7 @@
-• Take your time: when you stop to think, Meru now waits 2.5 seconds before it answers. Change it in Settings → Talk to Meru.
-• Say no to a new habit and Meru no longer adds it.
-• If Meru didn’t catch your words, it won’t add a habit from a guess.
+• Google Calendar in Meru: see, add and change your events, with reminders.
+• Ask Meru Live to plan your day or week, or find free time.
+• A call that stays open: tap to talk, and end it when you want. New voice widget, and a mic above New.
+• Look something up and add it in one sentence.
+• Tasks by voice get a short name and a note with the details.
+• Finished tasks no longer get in the way when you talk about open ones.
+• Task names start with a capital.

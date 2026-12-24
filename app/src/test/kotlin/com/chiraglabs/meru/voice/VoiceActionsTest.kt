@@ -593,7 +593,7 @@ class VoiceActionsTest {
         val done = finished("Pay rent"); val open = runBlocking { repo.saveTask(TaskEntity(title = "Pay rent and power")) }
         for (words in listOf("Uncheck the rent task", "Didn't I pay the rent?", "Show the rent task I ticked off")) assertEquals(words, listOf("t$done"), found("rent", "finished" to true, heard = words))
         assertTrue("the open one is named", call("find", "query" to "rent", "finished" to true, heard = listOf("I finished paying the rent")).getString("also_open").contains("t$open"))
-        assertEquals(1, call("find", "query" to "rent", "finished" to true, heard = listOf("Move rent to Friday")).getInt("finished_too"))
+        assertEquals(1, call("find", "query" to "rent", "finished" to true, heard = listOf("Move rent to Friday")).getString("finished_too").split("; ").size)
         assertFalse("not offered unasked", call("find", "query" to "rent", heard = listOf("Move rent to Friday")).has("finished_too"))
         // Still about the finished ones a sentence later.
         val again = call("find", "query" to "rent", "finished" to true, heard = listOf("Which garage task did I finish?", "And the one for the rent?"))
@@ -613,5 +613,26 @@ class VoiceActionsTest {
         val long = "A page somebody shared with a very long name that nobody would ever say out loud, kept as it was"
         val id = runBlocking { repo.saveTask(TaskEntity(title = long)) }
         say(call("update_task", "task" to "t$id", "title" to long, "due_date" to today.plusDays(1).toString(), "said" to "move it to tomorrow")); assertEquals(long, tasks().single { it.id == id }.title)
+    }
+
+    @Test fun anOpenTaskThatFitsWorseDoesNotStandInForAFinishedOne() {
+        val mum = finished("Call mum"); val raj = runBlocking { repo.saveTask(TaskEntity(title = "Call Raj")) }
+        say(call("update_task", "task" to "t$mum", "notes" to "She visits on Sunday", heard = listOf("Add a note to call mum that she visits on Sunday")))
+        say(call("delete_task", "task" to "t$mum", heard = listOf("Delete the call mum task")))
+        assertTrue(tasks().none { it.id == mum }); assertTrue(tasks().any { it.id == raj })
+    }
+
+    @Test fun aFinishedTaskIsBroughtBackHoweverTheySayIt() {
+        val open = runBlocking { repo.saveTask(TaskEntity(title = "Pay rent and power", stage = 1)) }
+        for (words in listOf("Bring back pay rent, I crossed it off by mistake", "Put pay rent back on my list", "Restore pay rent")) {
+            val rent = finished("Pay rent")
+            assertEquals(words, listOf("t$rent"), found("pay rent", "finished" to true, heard = words))
+            say(call("update_task", "task" to "Pay rent", "stage" to "Next", heard = listOf(words)))
+            assertFalse(words, tasks().single { it.id == rent }.done); assertEquals(1, tasks().single { it.id == open }.stage)
+            runBlocking { repo.deleteTask(rent) }
+        }
+        // In words nobody thought of: the exact name and the stage say it.
+        val rent = finished("Pay rent"); say(call("update_task", "task" to "Pay rent", "stage" to "Next", heard = listOf("Pay rent isn't over after all"))); assertFalse(tasks().single { it.id == rent }.done)
+        assertEquals("no 'back' of a finished thing", listOf("t$open"), found("power", "finished" to true, heard = "Call back about the power"))
     }
 }

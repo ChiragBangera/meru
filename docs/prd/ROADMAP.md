@@ -1,6 +1,6 @@
 # Meru roadmap
 
-Last updated 23 Dec 2026
+Last updated 24 Dec 2026
 
 This is the one place to see what is planned, in what order, and where each piece stands.
 Everything here comes from the planning conversation of 21 Dec 2026. [TRACE.md](TRACE.md)
@@ -199,3 +199,4 @@ Read the calendar decision first because it determines what the widget, feeds, L
 - 24 Dec 2026 — Phase C of PRD 6 is built: a yes sets only what Meru said last, and you can ask for a lighter day, fewer things, another version or a free Friday in your own words. Tried on your phone with the real Gemini, which found more to fix than the tests had. Only phase D, web answers, is left to build.
 - 24 Dec 2026 — Phase D of PRD 6 is built: you can ask Meru to look something up and add or plan it in the same sentence, and a web page can't change anything by itself. It still has to be tried on your phone with the real Gemini and Tavily.
 - 24 Dec 2026 — Phase D of PRD 6 is tried on your phone with the real Gemini and Tavily. Adding something with its link and right date works. Five mistakes were found and fixed. A web answer still takes 6 to 13 seconds to start, and how long something takes isn't always found. With this every PRD on the roadmap is built.
+- 24 Dec 2026 — Before the release you asked for three things, and they are in. Meru gives a task a short name and sums up the details in its note without being told. Every task name starts with a capital, however it is saved. Voice works on open tasks, and on finished ones only when you ask for them. Tried on your phone with the real Gemini and made-up tasks. With this you gave the go-ahead for the Play release, as 0.10.0.
