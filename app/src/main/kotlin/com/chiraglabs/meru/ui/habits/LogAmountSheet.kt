@@ -175,7 +175,7 @@ fun LogAmountSheet(
                         modifier = Modifier.semantics { heading() },
                     )
                     Text(
-                        LogAmountText.subtitle(current, goal.takeIf { !accumulating }, after, whenAt == LogWhen.YESTERDAY),
+                        LogAmountText.subtitle(current, goal.takeIf { !accumulating }, after, day != today),
                         style = MeruMono.kicker.copy(fontSize = 12.sp, letterSpacing = 0.sp),
                         color = ink2,
                     )
@@ -231,7 +231,7 @@ fun LogAmountSheet(
                 }
             }
             Text(
-                LogAmountText.hint(add, accumulating, doses, current, goal, nowMinute, unit, is24, yesterday = whenAt == LogWhen.YESTERDAY),
+                LogAmountText.hint(add, accumulating, doses, current, goal, nowMinute, unit, is24, yesterday = day != today),
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
                 color = ink2,
                 textAlign = TextAlign.Center,
@@ -252,7 +252,7 @@ fun LogAmountSheet(
                 }
             }
             Text(
-                LogAmountText.whenNote(add, whenAt, amount, after, doses, nowMinute, earlierMinute, yesterdayWords, is24),
+                LogAmountText.whenNote(add, whenAt, amount, after, doses, nowMinute, earlierMinute, yesterdayWords, is24, lastNight = whenAt == LogWhen.NOW && day != today),
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                 color = ink2,
                 textAlign = TextAlign.Center,

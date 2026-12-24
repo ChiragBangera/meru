@@ -722,6 +722,10 @@ abstract class AppDatabase : RoomDatabase() {
                         "UPDATE `$table` SET `planMinute` = (SELECT MAX(0, MIN(1439, m.`minuteOfDay` + COALESCE(`$table`.`planMinute`, 0))) " +
                             "FROM `moments` m WHERE m.`id` = `$table`.`momentId`) WHERE `planKind` = ${PlanKind.RETIRED.ordinal}",
                     )
+                    // Its reminder came ten minutes into the moment. At a clock time it comes at that time, as Edit habit says.
+                    if (table == "habits") db.execSQL(
+                        "UPDATE `habits` SET `reminderMinutes` = `planMinute` WHERE `planKind` = ${PlanKind.RETIRED.ordinal} AND `reminderMinutes` = MIN(1439, `planMinute` + $AFTER_NUDGE_MINUTES)",
+                    )
                     db.execSQL(
                         "UPDATE `$table` SET `planKind` = CASE WHEN `planMinute` IS NULL THEN ${PlanKind.ANYTIME.ordinal} ELSE ${PlanKind.CLOCK.ordinal} END " +
                             "WHERE `planKind` = ${PlanKind.RETIRED.ordinal}",

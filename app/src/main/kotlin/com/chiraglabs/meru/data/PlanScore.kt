@@ -175,6 +175,7 @@ class PlanBook(
         if (!beforeTheDay(now) || localDate(habit.createdAt) > localDate(yesterday) ||
             !Schedule.isScheduledOn(habit, yesterday) || isRestDay(habit.id, yesterday)) return false
         val then = windowFor(habit, yesterday)?.startMinute ?: return false
+        if (!Schedule.isScheduledOn(habit, today) || isRestDay(habit.id, today)) return true
         val next = windowFor(habit, today)?.startMinute ?: return true
         val minute = minuteOf(now, today)
         return minute + 24 * 60 - then < kotlin.math.abs(next - minute)
@@ -184,10 +185,12 @@ class PlanBook(
     fun lengthMinutes(habit: HabitEntity): Int =
         if (habit.trackingMode == TrackingMode.MINUTES.ordinal) habit.target.toInt().coerceAtLeast(5) else 10
 
+    /** The minute of [day]; the night after it runs on past 24:00. */
     internal fun minuteOf(epochMillis: Long, day: Long): Int {
         val start = Instant.ofEpochMilli(day).atZone(zone)
         val at = Instant.ofEpochMilli(epochMillis).atZone(zone)
-        if (at.toLocalDate() != start.toLocalDate()) return if (epochMillis < day) -1 else 24 * 60
+        if (at.toLocalDate() != start.toLocalDate()) return if (epochMillis < day) -1
+            else if (at.toLocalDate() == start.toLocalDate().plusDays(1)) 24 * 60 + at.hour * 60 + at.minute else 48 * 60
         return at.hour * 60 + at.minute
     }
 

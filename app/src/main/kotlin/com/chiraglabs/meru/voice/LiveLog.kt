@@ -47,6 +47,9 @@ internal class LiveLog(
     /** Everything saved for the user's current words: one sentence may report two meals. */
     private val sameWords = mutableListOf<Last>()
     private var words = ""
+        set(value) { field = value; told = value }
+    /** [words], with the ones before Meru's own question when these answer it: the day may have been named there. */
+    private var told = ""
 
     private data class Selection(
         val change: DayLogEntity, val entries: List<DayLogEntity>,
@@ -194,7 +197,7 @@ internal class LiveLog(
         val hit = if (kind == "reply") recent else sameWords.lastOrNull { it.words == recent.words && fits(it.entry, kind, label) && sent in setOf(null, date(it.entry.at)) }
             ?: return null
         // The first call left out the time they said: move it there instead of saving another.
-        val at = clock?.let { spokenTime(hit.entry.label, it, text, date(hit.entry.at)) }?.let { millis(date(hit.entry.at), it) }
+        val at = clock?.let { spokenTime(hit.entry.label, it, text, date(hit.entry.at)) }?.let { night(date(hit.entry.at), it, text) }
         if (!yes && at != null && !hit.entry.timeGiven && at <= now() && at != hit.entry.at) {
             return correct(hit.entry.copy(at = at, timeGiven = true), null, hit.entry.id)
         }
@@ -221,6 +224,7 @@ internal class LiveLog(
 
     suspend fun run(a: JSONObject, words: String, hasTranscript: Boolean = true): JSONObject {
         val text = tidy(words)
+        val before = told
         this.words = text
         val choice = a.optString("choice").lowercase()
         val kind = a.optString("kind").lowercase().trim()
@@ -273,6 +277,7 @@ internal class LiveLog(
             val selected = selecting.entries.getOrNull(a.optInt("which") - 1)?.takeUnless { AFFIRMATION.matches(text) }
                 ?: return choose(selecting)
             selection = null
+            told = "$before $text"
             if (db.dayLogDao().getById(selected.id) != selected) return error("That entry changed. Ask again.")
             selecting.conversion?.let { return finishConversion(it, selected) }
             if (selecting.link != null) {
@@ -300,8 +305,9 @@ internal class LiveLog(
             }
         }
         if (q != null && q.options.isNotEmpty() && !reset && text != q.words && (named == null || named == q.entry.label)) {
+            told = "$before $text"
             val revised = q.entry.copy(what = food.ifBlank { q.entry.what },
-                at = clock?.let { t -> date(q.entry.at).let { millis(it, spokenTime(q.entry.label, t, text, it)) } } ?: q.entry.at,
+                at = clock?.let { t -> date(q.entry.at).let { night(it, spokenTime(q.entry.label, t, text, it), told) } } ?: q.entry.at,
                 timeGiven = q.entry.timeGiven || clock != null)
             if (revised.at > now()) return ask("That time is later than now. When was it?")
             if (logOnly || choice == "log") { pending = null; return save(revised, null, "log", false) }
@@ -332,7 +338,7 @@ internal class LiveLog(
         }
         if (fresh != null && kind == "reply" && !logOnly && !correcting && !reset && (food.isNotBlank() || clock != null)) {
             val day = date(fresh.entry.at)
-            val at = clock?.let { millis(day, spokenTime(fresh.entry.label, it, text, day)) } ?: fresh.entry.at
+            val at = clock?.let { night(day, spokenTime(fresh.entry.label, it, text, day), text) } ?: fresh.entry.at
             if (at > now()) return ask("That time is later than now. When was it?")
             return correct(fresh.entry.copy(at = at, what = food.ifBlank { fresh.entry.what }, timeGiven = fresh.entry.timeGiven || clock != null), null, fresh.entry.id)
         }
@@ -383,12 +389,25 @@ internal class LiveLog(
         return dated(entry, clock, on.date, text, direct, logOnly, repeats, correcting, reset)
     }
 
+    /**
+     * [t] on [day], as people mean it after midnight and before their day starts: "at nine" is the evening just
+     * over, and "at a quarter past midnight" is tonight, unless [text] names the day.
+     */
+    private suspend fun night(day: LocalDate, t: LocalTime, text: String): Long {
+        val at = millis(day, t)
+        val today = date(now())
+        if (SpokenDay.isNamed(text) || !repo.planBook.first().beforeTheDay(now())) return at
+        if (day == today && at > now() && t.hour >= 12) return millis(today.minusDays(1), t)
+        return if (day == today.minusDays(1) && t.hour < 12 && millis(today, t) <= now()) millis(today, t) else at
+    }
+
     /** The entry on [day]. Yesterday needs a time: Meru asks, and never takes now instead. */
     private suspend fun dated(
         e: DayLogEntity, clock: LocalTime?, day: LocalDate, text: String,
         direct: Boolean, logOnly: Boolean, repeats: Boolean, correcting: Boolean, reset: Boolean,
     ): JSONObject {
         val today = date(now())
+        told = text
         if (correcting && day != today && last?.entry?.let { it.kind == e.kind && it.label in setOf(e.label, "") && date(it.at) == today } == true) {
             return error("An entry can't move to another day. Undo it, then log it again for yesterday with its time; ask for the time if they didn't say.")
         }
@@ -416,10 +435,7 @@ internal class LiveLog(
             if (e.kind != DayLogKind.SLEEP.ordinal || "today" in text) return ask("That's later than now. Which day and time did you mean?")
             at = millis(today.minusDays(1), clock!!)
         }
-        // "Dinner at nine", said after midnight, is the evening just over.
-        if (at > now() && day == today && t != null && t.hour >= 12 && !SpokenDay.isNamed(text) && repo.planBook.first().beforeTheDay(now())) {
-            at = millis(today.minusDays(1), t)
-        }
+        if (at > now() && day == today && t != null) at = night(day, t, text)
         val entry = e.copy(at = at, timeGiven = e.timeGiven || clock != null)
         if (e.kind == DayLogKind.MEAL.ordinal && (e.label.isEmpty() || at > now())) return clarify(entry)
         return resolve(entry, direct, logOnly, repeats, fixes, reset)
@@ -484,7 +500,7 @@ internal class LiveLog(
 
     /** The day an entry at [at] ticks [h] on. A dinner at 1 am is an entry at 1 am and yesterday's Dinner, unless they named the day. */
     private suspend fun dayOf(h: HabitEntity?, at: Long): Long =
-        if (h == null || SpokenDay.isNamed(words)) Schedule.startOfDayMillis(at) else repo.logDay(h, at).day
+        if (h == null || SpokenDay.isNamed(told)) Schedule.startOfDayMillis(at) else repo.logDay(h, at).day
 
     private suspend fun completed(h: HabitEntity, day: Long) = db.habitDao().completionForDay(h.id, day) != null
     private fun already(h: HabitEntity, day: Long) = unchanged(if (date(day) == date(now())) "${h.title} is already checked off today. Nothing changed."
@@ -528,7 +544,9 @@ internal class LiveLog(
         val extra = e.what.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()
         return db.withTransaction {
             val all = db.dayLogDao().getAll()
-            val candidates = all.filter { it.kind == e.kind && it.label == e.label && date(it.at) == date(e.at) }
+            val candidates = all.filter { it.kind == e.kind && it.label == e.label &&
+                // After midnight, last evening's entry can be the one now ticked.
+                (date(it.at) == date(e.at) || tick && !e.timeGiven && date(it.at) == date(day)) }
             // "Lunch done" can link an earlier meal, including one saved by a previous release.
             val same = if (tick && !e.timeGiven && e.kind == DayLogKind.MEAL.ordinal) {
                 if (candidates.size > 1 && habit != null && !completed(habit, day)) return@withTransaction choose(Selection(e, candidates, habit, always))
@@ -624,7 +642,11 @@ internal class LiveLog(
 
     private suspend fun correct(e: DayLogEntity, habit: HabitEntity?, id: Long? = null): JSONObject {
         val hits = db.dayLogDao().getAll().filter { (id == null || it.id == id) &&
-            it.kind == e.kind && it.label == e.label && date(it.at) == date(e.at) }
+            it.kind == e.kind && it.label == e.label && (id != null || date(it.at) == date(e.at)) }
+        // Moved across midnight, it is still the one just saved.
+        if (id == null && hits.isEmpty() && repo.planBook.first().beforeTheDay(now())) {
+            lastRecent()?.entry?.takeIf { it.kind == e.kind && it.label == e.label && db.dayLogDao().getById(it.id) != null }?.let { return correct(e, habit, it.id) }
+        }
         if (hits.isEmpty() && habit != null && e.timeGiven) {
             val session = db.effortSessionDao().getSessionsForDayAndSource(habit.id, dayOf(habit, e.at), EffortSource.CHECKIN.ordinal).singleOrNull()
             if (session != null && decodeSteps(habit.stepsJson).isEmpty()) {
@@ -639,6 +661,9 @@ internal class LiveLog(
         val updated = before.copy(at = at, what = e.what.ifBlank { before.what }, timeGiven = before.timeGiven || e.timeGiven)
         if (updated == before) return unchanged("${e.title} is already recorded at ${time(at)}. Nothing changed.")
         val session = before.sessionId?.let { db.effortSessionDao().getById(it) }
+        if (session != null && !Schedule.timeKnown(at, session.day)) {
+            return error("An entry can't move to another day. Undo it, then log it again for yesterday with its time; ask for the time if they didn't say.")
+        }
         db.withTransaction {
             check(db.dayLogDao().getById(before.id) == before) { "The entry has changed." }
             if (session != null) {

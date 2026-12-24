@@ -38,6 +38,8 @@ import java.time.format.DateTimeFormatter
 internal data class LogRow(
     val key: String, val at: Long, val title: String, val detail: String,
     val checked: Boolean = false, val editable: Boolean = false, val timeKnown: Boolean = true,
+    /** The day its check-off is kept on, when it has one. */
+    val day: Long? = null,
 )
 
 /** A meal and the check it created are one row. An unticked meal remains in the log. */
@@ -58,7 +60,7 @@ internal fun logRows(
             DayLogKind.DRINK -> "Drink"
         }
         val status = if (h != null) "${h.habitTitle} checked off" else "Logged only"
-        add(LogRow("d${e.id}", e.at, name, listOf(e.what, status).filter { it.isNotBlank() }.joinToString(" · "), h != null, true))
+        add(LogRow("d${e.id}", e.at, name, listOf(e.what, status).filter { it.isNotBlank() }.joinToString(" · "), h != null, true, day = h?.day))
     }
     notes.forEach { add(LogRow("n${it.id}", it.createdAt, "Note", it.text)) }
     tasks.forEach { add(LogRow("t${it.id}", it.completedAt, it.titleSnapshot, "Task completed", checked = true)) }
@@ -73,11 +75,11 @@ internal fun logRows(
             else -> "${Schedule.formatAmount(s.minutes)} min"
         }
         add(LogRow("s${s.id}", if (trusted) s.startedAt else s.day, s.habitTitle, detail,
-            check, check && !step && trusted, trusted))
+            check, check && !step && trusted, trusted, s.day))
     }
     counts.filter { it.amount != 0.0 }.forEach { c ->
         val h = titles[c.habitId] ?: return@forEach
-        val timed = Schedule.timeKnown(c.createdAt, c.day)
+        val timed = Schedule.startOfDayMillis(c.createdAt) == c.day
         val value = (if (c.amount > 0) "+" else "") + Schedule.formatAmount(c.amount)
         add(LogRow("c${c.id}", if (timed) c.createdAt else c.day, h.title, "$value ${h.unitLabel ?: h.unit}".trim(), timeKnown = timed))
     }
@@ -158,7 +160,10 @@ internal fun DayLogScreen(repo: Repository, onReports: () -> Unit, onBack: () ->
     rows?.firstOrNull { it.key == editing && it.editable }?.let { row ->
         val local = Instant.ofEpochMilli(row.at).atZone(zone)
         TimeOfDayDialog("${row.title} time", local.hour * 60 + local.minute, onConfirm = { minutes ->
-            val at = local.toLocalDate().atTime(minutes / 60, minutes % 60).atZone(zone).toInstant().toEpochMilli()
+            // Kept for the evening before: an evening time is that evening, a small hour the night after it.
+            val kept = row.day?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+            val date = local.toLocalDate().let { if (kept != null && kept < it && minutes >= com.chiraglabs.meru.data.DAY_STARTS_MINUTE) kept else it }
+            val at = date.atTime(minutes / 60, minutes % 60).atZone(zone).toInstant().toEpochMilli()
             val id = row.key.drop(1).toLong()
             scope.launch {
                 try {

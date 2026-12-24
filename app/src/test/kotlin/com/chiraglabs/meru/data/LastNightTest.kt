@@ -150,4 +150,69 @@ class LastNightTest {
         repo.retimeCheck(s.id, day + 30_000L, now)
         assertEquals(day + 30_000L, repo.effortSessions.first().single().startedAt)
     }
+
+    // ---------------------------------------------------------------- what the review found
+
+    @Test fun aStepNeverLowersANightThatWasMarkedWhole() = runBlocking {
+        val h = habit("Wind down", 22 * 60, steps = listOf("Lights", "Tea", "Teeth"))
+        repo.completeCheckIn(h, yesterday, at(0, 30))
+        assertTrue(repo.tapStep(h, 1, at(0, 35)).already)
+        repo.completeStep(h, 1, yesterday)
+        assertEquals(1.0, db.habitDao().completionForDay(h.id, yesterday)!!.value, 0.0)
+    }
+
+    @Test fun aStepYesterdayDidNotAskForIsTodays() = runBlocking {
+        val sunday = LocalDate.of(2026, 12, 13)
+        val h = habit("Evening", 22 * 60)
+        db.habitDao().upsert(h.copy(stepsJson = encodeSteps(listOf(HabitStep("Lights"), HabitStep("Pack bag", weekdaysOnly = true)))))
+        val fresh = db.habitDao().getById(h.id)!!
+        val monday = at(0, 30, sunday.plusDays(1))
+        assertEquals(at(0, day = sunday.plusDays(1)), repo.tapStep(fresh, 1, monday).day)
+        assertEquals(at(0, day = sunday), dayOf(habit("Read", 22 * 60), monday))
+    }
+
+    @Test fun onlyAskedForYesterdayItIsYesterdays() {
+        assertEquals("Tuesdays only", yesterday, dayOf(habit("Gym", 10 * 60, weekdays = "2"), at(1)))
+        val h = habit("Class", 10 * 60)
+        runBlocking { db.planDao().insertRestDays(listOf(RestDayEntity(day = today, habitId = h.id))) }
+        assertEquals("today is a rest day", yesterday, dayOf(h, at(1)))
+    }
+
+    @Test fun aTimerThatRanPastMidnightWasFinishedAfterIt() = runBlocking {
+        val h = habit("Meditate", 22 * 60)
+        repo.completeTimerSession(h.id, h.title, h.icon, yesterday, at(23, 50, date.minusDays(1)), at(0, 20))
+        assertTrue(repo.logDay(h, at(0, 21)).already)
+    }
+
+    @Test fun whatWasSavedAfterMidnightIsARepeatWhateverItsTime() = runBlocking {
+        val h = habit("Read", 21 * 60 + 30)
+        db.habitDao().insertCompletion(CompletionEntity(habitId = h.id, day = yesterday, createdAt = at(0, 40)))
+        val on = repo.logDay(h, at(0, 45))
+        assertTrue(on.already && on.day == yesterday)
+    }
+
+    @Test fun filledInForYesterdayTheTimeStaysUnknown() = runBlocking {
+        val now = System.currentTimeMillis()
+        val before = Schedule.dayBefore(Schedule.startOfDayMillis(now))
+        val lunch = habit("Lunch", 13 * 60, made = LocalDate.now().minusDays(9)); val read = habit("Read", 13 * 60, TrackingMode.MINUTES, 20.0, made = LocalDate.now().minusDays(9))
+        repo.backfillDay(before, false, mapOf(lunch.id to 1.0, read.id to 20.0))
+        assertTrue(repo.effortSessions.first().size == 2 && repo.effortSessions.first().all { it.loggedLater })
+    }
+
+    @Test fun fourInTheMorningIsNotOnPlanForHalfPastEleven() {
+        val h = habit("Wind down", 23 * 60 + 30)
+        fun onPlan(now: Long) = runBlocking {
+            val book = repo.planBook.first()
+            val s = EffortSessionEntity(habitId = h.id, habitTitle = h.title, habitIcon = h.icon, day = yesterday, startedAt = now, endedAt = now, minutes = 0.0, source = EffortSource.CHECKIN.ordinal)
+            PlanScore.score(h, book, listOf(CompletionEntity(habitId = h.id, day = yesterday)), listOf(s), today).days.first { it.day == yesterday }.onPlan
+        }
+        assertTrue(onPlan(at(0, 5)))
+        assertFalse(onPlan(at(4)))
+    }
+
+    @Test fun aHabitCanNotFollowOneThatFollowsIt() {
+        val a = habit("Meditate", 7 * 60); val b = habit("Journal", null, after = a.id); val c = habit("Stretch", null, after = b.id); val d = habit("Walk", 8 * 60)
+        val others = listOf(b, c, d)
+        assertEquals(listOf(d), others.filter { com.chiraglabs.meru.ui.habits.canFollow(it, a.id, others) })
+    }
 }

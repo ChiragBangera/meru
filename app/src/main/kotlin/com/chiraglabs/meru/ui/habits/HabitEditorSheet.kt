@@ -315,7 +315,7 @@ fun HabitEditorSheet(
                     onClose = null,
                     primary = "Done" to { page = EditorPage.MAIN },
                 ) {
-                    SchedulePage(draft, { draft = it }, accent.main, accent.container, others, is24)
+                    SchedulePage(draft, { draft = it }, accent.main, accent.container, others, is24, initial?.id)
                 }
                 EditorPage.NAME -> EditorFrame(
                     title = "Name",
@@ -1169,6 +1169,8 @@ private fun SchedulePage(
     tint: Color,
     others: List<HabitEntity>,
     is24: Boolean,
+    /** The habit being edited; null for a new one. */
+    editing: Long?,
 ) {
     var pickClock by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -1222,7 +1224,7 @@ private fun SchedulePage(
 
     SectionLabel("Time")
     // The habit it follows stays in the list, however long the list is.
-    val follows = others.filter { !it.deleted && it.afterHabitId != it.id }.sortedBy { it.id != draft.afterHabitId }.take(FOLLOWS_SHOWN)
+    val follows = others.filter { canFollow(it, editing, others) }.sortedBy { it.id != draft.afterHabitId }.take(FOLLOWS_SHOWN)
     PanelBox {
         MeruSegmented(
             // With no other habit yet there is nothing to come after.

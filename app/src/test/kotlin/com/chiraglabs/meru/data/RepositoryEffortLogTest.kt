@@ -129,7 +129,7 @@ class RepositoryEffortLogTest {
         val sessions = mutableListOf<EffortSessionEntity>()
         private var nextId = 1L
         override suspend fun anySince(habitId: Long, day: Long, from: Long): Boolean =
-            sessions.any { it.habitId == habitId && it.day == day && it.startedAt >= from }
+            sessions.any { it.habitId == habitId && it.day == day && it.endedAt >= from }
 
         override fun observeAll(): Flow<List<EffortSessionEntity>> = flow { emit(sessions.toList()) }
         override fun observeByHabit(habitId: Long): Flow<List<EffortSessionEntity>> =

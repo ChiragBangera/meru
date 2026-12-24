@@ -198,7 +198,7 @@ interface EffortSessionDao {
     @Query("SELECT * FROM effort_sessions WHERE habitId = :habitId AND day = :day AND source = :source ORDER BY startedAt DESC, id DESC")
     suspend fun getSessionsForDayAndSource(habitId: Long, day: Long, source: Int): List<EffortSessionEntity>
 
-    @Query("SELECT EXISTS(SELECT 1 FROM effort_sessions WHERE habitId = :habitId AND day = :day AND startedAt >= :from)")
+    @Query("SELECT EXISTS(SELECT 1 FROM effort_sessions WHERE habitId = :habitId AND day = :day AND endedAt >= :from)")
     suspend fun anySince(habitId: Long, day: Long, from: Long): Boolean
 
     @Query("DELETE FROM effort_sessions WHERE id = :id")

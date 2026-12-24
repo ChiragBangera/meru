@@ -119,7 +119,7 @@ class BackupV8Test {
 
     @Test
     fun `a backup from when habits could follow a moment keeps every time`() = runBlocking {
-        val before = repo.saveHabit(HabitEntity(title = "Wind down", planKind = PlanKind.CLOCK.ordinal, planMinute = 1))
+        val before = repo.saveHabit(HabitEntity(title = "Wind down", planKind = PlanKind.CLOCK.ordinal, planMinute = 1, reminderMinutes = 1330))
         val lost = repo.saveHabit(HabitEntity(title = "Lost", planKind = PlanKind.CLOCK.ordinal, planMinute = 2))
         val o = org.json.JSONObject(DataExporter.toJson(repo.exportData()))
         o.put("moments", org.json.JSONArray("""[{"id":7,"name":"Bedtime","minuteOfDay":1350,"sortOrder":6}]"""))
@@ -132,6 +132,7 @@ class BackupV8Test {
 
         val habits = repo.allHabits.first().associateBy { it.id }
         assertEquals(PlanKind.CLOCK.ordinal to 1320, habits.getValue(before).let { it.planKind to it.planMinute })
+        assertEquals("its reminder comes at that time", 1320, habits.getValue(before).reminderMinutes)
         assertEquals(PlanKind.ANYTIME.ordinal to null, habits.getValue(lost).let { it.planKind to it.planMinute })
         assertEquals(listOf<Any?>(PlanKind.CLOCK.ordinal to 1320, PlanKind.ANYTIME.ordinal to null), db.planDao().getPlanVersions().sortedBy { it.habitId }.map { it.planKind to it.planMinute })
     }

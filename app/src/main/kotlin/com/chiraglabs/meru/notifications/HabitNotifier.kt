@@ -516,15 +516,19 @@ object HabitNotifier {
         when (intent.action) {
             ACT_DONE -> {
                 val h = habit ?: return
-                val on = d.repo.logDay(h)
-                if (step != null) {
+                val now = System.currentTimeMillis()
+                val on = d.repo.logDay(h, now)
+                if (on.already) {
+                    // Kept earlier tonight: nothing new, so nothing to undo.
+                    post(context, kind, notifId, Card(NotifWords.kept(h.title, false, lastNight = true), emptyList(), timeoutMs = UNDO_MS), silent = true)
+                } else if (step != null) {
                     d.repo.completeStep(h, step, on.day)
                     val after = d.db.habitDao().getById(h.id) ?: h
                     val steps = decodeSteps(after.stepsJson, forDay = on.day)
                     val all = steps.isNotEmpty() && steps.all { it.done || !it.appliesOn(on.day) }
                     post(context, kind, notifId, Card(NotifWords.stepDone(h.title, steps.getOrNull(step)?.title ?: "", all), listOf(undoAct(Undo.STEP) { putExtra(X_DAY, on.day) }), timeoutMs = UNDO_MS), silent = true)
                 } else {
-                    d.repo.completeCheckIn(h, on.day)
+                    d.repo.completeCheckIn(h, on.day, now)
                     post(context, kind, notifId, Card(NotifWords.kept(h.title, d.onPlanNow(h), on.lastNight), listOf(undoAct(Undo.CHECK) { putExtra(X_DAY, on.day) }), timeoutMs = UNDO_MS), silent = true)
                 }
                 QuickHaptics.tick(context)

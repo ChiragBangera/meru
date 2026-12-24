@@ -226,7 +226,7 @@ object CalendarModel {
         val weekly = habit.frequencyMode == FrequencyMode.WEEKLY.ordinal || habit.frequencyMode == FrequencyMode.MONTHLY.ordinal
         if (day <= today) {
             val d: DayScore = score?.days?.firstOrNull { it.day == day } ?: return null
-            val started = d.startedAt?.let { minuteOf(it, day, zone) }
+            val started = d.startedAt?.let { book.minuteOf(it, day) }
             val mark = when (d.state) {
                 DayState.KEPT, DayState.PART -> Mark.KEPT
                 DayState.MISSED -> Mark.MISSED
@@ -564,7 +564,7 @@ object CalendarModel {
         val len = blockMinutes(h, book.overrideFor(h.id, hd.day))
         val span = clockRange(w.startMinute, w.startMinute + len, is24)
         return when (hd.mark) {
-            Mark.KEPT -> listOfNotNull(span, hd.startedMinute?.let { "started " + shortClock(it, is24) }, if (hd.onPlan) "on plan" else "off plan").joinToString(" · ")
+            Mark.KEPT -> listOfNotNull(span, hd.startedMinute?.let { "started " + shortClock(it % (24 * 60), is24) }, if (hd.onPlan) "on plan" else "off plan").joinToString(" · ")
             Mark.NOW -> listOfNotNull(
                 lengthWords(h),
                 "on plan until " + shortClock(w.endMinute, is24),
@@ -808,6 +808,8 @@ object CalendarModel {
         val past = score?.days.orEmpty()
             .filter { it.day < day && it.startedAt != null && (it.state == DayState.KEPT || it.state == DayState.PART) }
             .distinctBy { it.day }
+            // After midnight belongs to the night before, and has no place on this day's axis.
+            .filter { book.minuteOf(it.startedAt!!, it.day) < 24 * 60 }
             .takeLast(5)
         val starts = past.map { minuteOf(it.startedAt!!, it.day, zone) }
         val window = book.plannedWindowFor(habit, day)

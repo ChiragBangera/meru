@@ -240,7 +240,7 @@ class FakeEffortSessionDao : EffortSessionDao {
     val sessions = mutableListOf<EffortSessionEntity>()
     private var nextId = 1L
     override suspend fun anySince(habitId: Long, day: Long, from: Long): Boolean =
-        sessions.any { it.habitId == habitId && it.day == day && it.startedAt >= from }
+        sessions.any { it.habitId == habitId && it.day == day && it.endedAt >= from }
     private val sessionsEmitter = MutableStateFlow<List<EffortSessionEntity>>(emptyList())
 
     private fun emit() {

@@ -91,6 +91,7 @@ import com.chiraglabs.meru.ui.components.MeruScreenHeader
 import com.chiraglabs.meru.ui.components.MeruSnackbarHost
 import com.chiraglabs.meru.ui.components.rememberTodayLabel
 import com.chiraglabs.meru.ui.components.offerNote
+import com.chiraglabs.meru.ui.components.offerUndo
 import com.chiraglabs.meru.ui.components.showUndo
 import com.chiraglabs.meru.ui.habits.HabitRowUi
 import com.chiraglabs.meru.ui.habits.HabitsViewModel
@@ -224,7 +225,9 @@ fun TodayScreen(
     }
 
     fun tick(h: com.chiraglabs.meru.data.HabitEntity, step: Int) = habitsVm.tapStep(h, step) { on ->
-        if (on.lastNight) snackbar.offerNote(on.said(if (on.already) "Already ticked" else "Step ticked"))
+        // Today's steps are on the screen, yesterday's aren't: say it, and offer the way back.
+        if (on.already) snackbar.offerNote(on.said("Already ticked"))
+        else if (on.lastNight) snackbar.offerUndo(on.said("Step ticked")) { habitsVm.undoStep(h, step, on.day) }
     }
 
     fun act(item: TodayItem) {

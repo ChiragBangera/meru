@@ -227,7 +227,7 @@ internal class Reports(private val d: ReportData, private val now: Long, private
             if (it.source == EffortSource.MANUAL.ordinal && it.note.startsWith("Count:")) return@forEach
             offer(date(it.day), it.startedAt, if (it.source == EffortSource.CHECKIN.ordinal) "checked off" else "started", it.loggedLater)
         }
-        d.counts.filter { it.habitId == h.id && it.amount > 0 }.forEach { offer(date(it.day), it.createdAt, "logged", false) }
+        d.counts.filter { it.habitId == h.id && it.amount > 0 }.forEach { offer(date(it.day), it.createdAt, "logged", date(it.createdAt) != date(it.day)) }
         return best.values.sortedBy { it.date } to later
     }
 

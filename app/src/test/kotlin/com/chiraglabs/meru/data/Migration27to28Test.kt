@@ -64,7 +64,7 @@ class Migration27to28Test {
             it.query("SELECT title, reminderMinutes FROM habits WHERE id = 1").use { c ->
                 assertTrue(c.moveToFirst())
                 assertEquals("H1", c.getString(0))
-                assertEquals(405, c.getInt(1))
+                assertEquals("at its time, as Edit habit says", 395, c.getInt(1))
             }
             it.query("SELECT name FROM sqlite_master WHERE name = 'moments'").use { c -> assertFalse(c.moveToFirst()) }
         }

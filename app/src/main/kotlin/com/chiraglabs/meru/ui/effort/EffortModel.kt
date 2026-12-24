@@ -581,6 +581,8 @@ object EffortModel {
                     val m = book.minuteOf(d.startedAt!!, d.day)
                     val w = d.window!!
                     when {
+                        // Past midnight there is no hour of the same day to move it to.
+                        m >= 24 * 60 -> null
                         m > w.endMinute -> m to true
                         m < w.startMinute -> m to false
                         else -> null

@@ -416,7 +416,7 @@ class VoiceActions(
         }
         if (!done && before == null) return ok(if (on.past) "${h.title} wasn't done yesterday. Nothing changed." else "${h.title} is already open. Nothing changed.").put("changed", false)
         if (done) {
-            if (before == null) repo.completeCheckIn(h, d, at ?: now()) else repo.toggleCheckIn(h, d)
+            if (before == null) repo.completeCheckIn(h, d, at ?: now(), timeSaid = at != null || !on.named) else repo.toggleCheckIn(h, d)
         } else repo.removeCheckIn(h, d)
         remember("check ${h.title}") {
             val fresh = db.habitDao().getById(h.id) ?: return@remember
@@ -468,7 +468,7 @@ class VoiceActions(
         val d = on.day
         when {
             h.isAccumulating -> repo.addCountEvent(h.id, amount, day = d, at = at)
-            amount > 0 -> repo.addEffort(h, d, amount, at = at)
+            amount > 0 -> repo.addEffort(h, d, amount, at = at, timeSaid = on.at != null || !on.named)
             else -> repo.deductCount(h, d, -amount)
         }
         remember("count ${h.title}") {
@@ -563,7 +563,7 @@ class VoiceActions(
         val d = on.day
         when (h.trackingMode) {
             TrackingMode.MINUTES.ordinal -> {
-                repo.addEffort(h, d, minutes, at = on.at ?: now())
+                repo.addEffort(h, d, minutes, at = on.at ?: now(), timeSaid = on.at != null || !on.named)
                 remember("minutes ${h.title}") { repo.removeEffort(h, d, minutes) }
             }
             TrackingMode.DONE.ordinal -> return checkHabit(JSONObject(a.toString()).put("habit", "h${h.id}"), said, hasTranscript = false)

@@ -666,7 +666,10 @@ object DataExporter {
                 trackingMode = o.optInt("trackingMode", TrackingMode.DONE.ordinal),
                 target = o.optDouble("target", 1.0),
                 unit = o.optString("unit", ""),
-                reminderMinutes = if (o.isNull("reminderMinutes")) null else o.optInt("reminderMinutes"),
+                // A moment's reminder came ten minutes into it; at a clock time it comes at that time.
+                reminderMinutes = optIntOrNull(o, "reminderMinutes")?.let { r ->
+                    planOf(o).second?.takeIf { o.optInt("planKind", -1) == PlanKind.RETIRED.ordinal && r == minOf(24 * 60 - 1, it + AFTER_NUDGE_MINUTES) } ?: r
+                },
                 createdAt = parseMillis(o, "createdAt"),
                 deleted = o.optBoolean("deleted", false),
                 colorKey = o.optString("colorKey", "auto"),

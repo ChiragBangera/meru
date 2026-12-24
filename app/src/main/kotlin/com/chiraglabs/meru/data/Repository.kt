@@ -1262,8 +1262,9 @@ class Repository(
         val yesterday = Schedule.dayBefore(today)
         val amount = amountOn(yesterday)
         val full = !habit.isAccumulating && amount >= maxOf(habit.target, 1.0)
-        // Finished before midnight: this is a new one. Finished after it: the same one, said or tapped again.
-        if (full && !effortSessionDao.anySince(habit.id, yesterday, today)) return here
+        // Finished before midnight: this is a new one. Finished or written down after it: the same one, said or tapped again.
+        if (full && !effortSessionDao.anySince(habit.id, yesterday, today) &&
+            habitDao.completionForDay(habit.id, yesterday)!!.createdAt !in today until Schedule.dayAfter(today)) return here
         return LogDay(yesterday, lastNight = true, already = full, amount = amount)
     }
 
@@ -1291,7 +1292,11 @@ class Repository(
 
     /** A tap on one step, by the same rule. */
     suspend fun tapStep(habit: HabitEntity, index: Int, now: Long = System.currentTimeMillis()): LogDay {
-        val on = logDay(habit, now)
+        var on = logDay(habit, now)
+        val step = decodeSteps(habit.stepsJson).getOrNull(index)
+        // A step yesterday didn't ask for is today's.
+        if (on.lastNight && step?.appliesOn(on.day) == false) on = LogDay(Schedule.startOfDayMillis(now))
+        if (on.already) return on
         if (!on.lastNight) toggleStep(habit, index, on.day)
         else {
             val fresh = habitDao.getById(habit.id) ?: habit
@@ -1347,15 +1352,15 @@ class Repository(
      * a toggle could undo a finished day.
      */
     /** Entries written for a day that is already over carry the "logged later" mark. */
-    private fun isLoggedLater(day: Long, at: Long): Boolean = day < Schedule.startOfDayMillis(System.currentTimeMillis()) &&
-        // Done after midnight and kept on the day before is not late: that is when it happened.
-        !(at >= Schedule.dayAfter(day) && Schedule.timeKnown(at, day))
+    private fun isLoggedLater(day: Long, at: Long?): Boolean = day < Schedule.startOfDayMillis(System.currentTimeMillis()) &&
+        // Done after midnight and kept on the day before is not late: that is when it happened. Without a time, nobody knows.
+        !(at != null && at >= Schedule.dayAfter(day) && Schedule.timeKnown(at, day))
 
-    suspend fun completeCheckIn(habit: HabitEntity, day: Long, at: Long? = null, note: String = "") = runInTransaction {
+    suspend fun completeCheckIn(habit: HabitEntity, day: Long, at: Long? = null, note: String = "", timeSaid: Boolean = at != null) = runInTransaction {
         if (habitDao.completionForDay(habit.id, day) != null) return@runInTransaction
         // The time it was done: when the user said ("I had lunch at 3"), else now.
         val now = at ?: System.currentTimeMillis()
-        val later = isLoggedLater(day, now)
+        val later = isLoggedLater(day, now.takeIf { timeSaid })
         habitDao.insertCompletion(
             CompletionEntity(
                 habitId = habit.id,
@@ -1391,11 +1396,15 @@ class Repository(
         day: Long,
         value: Double,
         note: String = "",
-        at: Long = System.currentTimeMillis(),
+        at: Long? = null,
         source: CountEventSource = CountEventSource.MANUAL,
-    ) = runInTransaction {
+        /** False when [at] is only the time of writing it down. */
+        timeSaid: Boolean = at != null,
+    ) = addEffortAt(habit, day, value, note, at ?: System.currentTimeMillis(), source, timeSaid)
+
+    private suspend fun addEffortAt(habit: HabitEntity, day: Long, value: Double, note: String, at: Long, source: CountEventSource, timeSaid: Boolean) = runInTransaction {
         val existing = habitDao.completionForDay(habit.id, day)
-        val later = isLoggedLater(day, at)
+        val later = isLoggedLater(day, at.takeIf { timeSaid })
         habitDao.upsertCompletion(
             (existing ?: CompletionEntity(habitId = habit.id, day = day, loggedLater = later)).copy(
                 value = (existing?.value ?: 0.0) + value,
@@ -1873,7 +1882,8 @@ class Repository(
                     CompletionEntity(habitId = fresh.id, day = day, value = partialVal),
                 )
             } else {
-                habitDao.upsertCompletion(existing.copy(value = partialVal))
+                // Marked whole some other way, it stays whole.
+                habitDao.upsertCompletion(existing.copy(value = maxOf(existing.value, partialVal)))
             }
         }
     }
@@ -2029,8 +2039,8 @@ class Repository(
     suspend fun retimeDayLog(id: Long, at: Long, now: Long = System.currentTimeMillis()) = runInTransaction {
         val dao = requireNotNull(dayLogDao)
         val entry = requireNotNull(dao.getById(id)) { "That entry is no longer there." }
-        require(at <= now && Schedule.startOfDayMillis(at) == Schedule.startOfDayMillis(entry.at)) { "Choose a time on the same day, no later than now." }
         val check = entry.sessionId?.let { effortSessionDao.getById(it) }
+        require(at <= now && (check != null || Schedule.startOfDayMillis(at) == Schedule.startOfDayMillis(entry.at))) { "Choose a time on the same day, no later than now." }
         if (check != null) retimeCheck(check.id, at, now)
         else dao.update(entry.copy(at = at, timeGiven = true, sessionId = null))
     }

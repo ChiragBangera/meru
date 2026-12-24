@@ -71,8 +71,11 @@ internal object LogAmountText {
         earlierMinute: Int,
         yesterdayWords: String,
         is24: Boolean,
+        /** Now, and still yesterday's. */
+        lastNight: Boolean = false,
     ): String = if (add) {
-        when (whenAt) {
+        if (lastNight) "Counts at ${clockWords(nowMinute, is24)}, for yesterday."
+        else when (whenAt) {
             LogWhen.NOW -> {
                 val next = nextDose(doses, nowMinute)
                 "Counts at ${clockWords(nowMinute, is24)}" +
@@ -82,7 +85,7 @@ internal object LogAmountText {
             LogWhen.YESTERDAY -> "Counts toward $yesterdayWords. Marked as logged later."
         }
     } else {
-        if (whenAt == LogWhen.YESTERDAY) "Takes $n off $yesterdayWords." else "Takes it off today's count."
+        if (lastNight || whenAt == LogWhen.YESTERDAY) "Takes $n off $yesterdayWords." else "Takes it off today's count."
     }
 
     fun cta(add: Boolean, n: Int, unit: String): String =

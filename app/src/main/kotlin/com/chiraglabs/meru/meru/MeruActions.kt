@@ -139,16 +139,16 @@ object MeruActions {
             MeruAction.DONE -> {
                 val h = habit() ?: return
                 val on = repo.logDay(h, now)
-                repo.completeCheckIn(h, on.day)
-                if (on.lastNight) toast(context, on.said("Kept ${h.title}"))
+                repo.completeCheckIn(h, on.day, now)
+                if (on.lastNight) toast(context, on.said(if (on.already) "Already kept ${h.title}" else "Kept ${h.title}"))
             }
             MeruAction.STEP_DONE, MeruAction.ALL_STEPS -> {
                 val h = habit() ?: return
                 val on = repo.logDay(h, now)
                 val all = com.chiraglabs.meru.data.decodeSteps(h.stepsJson, forDay = on.day)
                 val open = all.indices.filter { idx -> !all[idx].done && all[idx].appliesOn(on.day) }
-                for (idx in if (act == MeruAction.ALL_STEPS) open else open.take(1)) repo.completeStep(h, idx, on.day)
-                if (on.lastNight) toast(context, on.said(if (act == MeruAction.ALL_STEPS) "Kept ${h.title}" else "Step ticked"))
+                if (!on.already) for (idx in if (act == MeruAction.ALL_STEPS) open else open.take(1)) repo.completeStep(h, idx, on.day)
+                if (on.lastNight) toast(context, on.said(if (on.already) "Already kept ${h.title}" else if (act == MeruAction.ALL_STEPS) "Kept ${h.title}" else "Step ticked"))
             }
             MeruAction.PLUS -> {
                 val h = habit() ?: return

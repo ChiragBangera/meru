@@ -288,6 +288,18 @@ data class HabitDraft(
     }
 }
 
+/** Whether the habit being edited ([editing]) can come after [h]: not when [h] itself, in the end, comes after it. */
+fun canFollow(h: HabitEntity, editing: Long?, others: List<HabitEntity>): Boolean {
+    val byId = others.associateBy { it.id }
+    val seen = HashSet<Long>()
+    var at: HabitEntity? = h
+    while (at != null && at.planKind == PlanKind.AFTER_HABIT.ordinal && seen.add(at.id)) {
+        if (at.afterHabitId == editing) return false
+        at = at.afterHabitId?.let(byId::get)
+    }
+    return !h.deleted
+}
+
 /** The window's opening minute for [habit]'s current plan, or null for any time. */
 fun windowStart(habit: HabitEntity, others: List<HabitEntity>): Int? {
     val all = others.filter { it.id != habit.id } + habit
