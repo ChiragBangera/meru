@@ -64,7 +64,7 @@ internal class WebEvidence(
 
     /** What Meru's own last question offers to do, or empty: "shall I add a task for that?" */
     private fun offer(): String = spoken?.invoke()?.lastOrNull { it.isNotBlank() }.orEmpty().let { plainly(it).split(Regex("(?<=[.!?])\\s+")).lastOrNull().orEmpty() }
-        .takeIf { it.trimEnd().endsWith("?") }?.let { OFFERS.find(it)?.let { m -> it.substring(m.range.last + 1).trim(' ', '?') } }.orEmpty()
+        .takeIf { it.trimEnd().endsWith("?") }?.let { q -> OFFERS.find(q)?.let { q.substring(it.range.last + 1).trim(' ', '?') } ?: OFFERS_ONE.find(q)?.let { "add " + q.substring(it.range.last + 1).trim(' ', '?') } }.orEmpty()
 
     /** The sentences that make up what they ask for now: "add a task", "for which day?", "tomorrow". A yes asks for what Meru offered. */
     private fun asked(): List<String> {
@@ -90,27 +90,38 @@ internal class WebEvidence(
         val words = asked()
         val way = KINDS[name] ?: return notAsked()
         val asking = requests(way, words, strict) + if (way.tells) told(words) else emptyList()
-        val loose = !strict && !nods() && plainlySaid(name, args)
-        if (asking.isEmpty() && !loose) return notAsked()
-        val note = name == "log" && args.optString("kind").equals("note", true)
-        if (note) {
-            if (words.none { NOTES_IT.containsMatchIn(it) }) return notAsked()
+        // After the lookup's own sentence their words count as always. No list of verbs knows them all, so what they name is enough.
+        val loose = if (strict || nods() || asking.isNotEmpty()) emptyList() else plainlySaid(name, args, words)
+        ordinary = name == "log" && asking.isEmpty()
+        if (asking.isEmpty() && loose.isEmpty()) return notAsked()
+        if (name == "log" && args.optString("kind").equals("note", true)) {
+            if (words.none { w -> clauses(w).any { it.text.replace(FILL, "").replace(WANT, "").let { t -> NOTE.containsMatchIn(t) && NOTES_IT.containsMatchIn(t) } } }) return notAsked()
             for (k in listOf("what", "label")) if (args.has(k)) args.put(k, clean(args.optString(k)))
         } else if (name == "log" && strict && args.optString("what").ifBlank { args.optString("label") }.let { it.isNotBlank() && words.none { w -> named(it, w) } }) return notAsked()
-        if (way.existing && !loose) {
-            val refs = listOf("task", "habit", "for").map { args.optString(it).trim() }.filter { it.isNotEmpty() } + listOf("step", "item").map { args.optString(it).trim() }.filter { it.isNotEmpty() }
-            if (refs.isNotEmpty() && refs.none { meant(it, asking, words) }) return unnamed()
+        if (way.existing) {
+            val about = asking + loose
+            val whole = name in WHOLE
+            val refs = listOf("task", "habit", "for").map { args.optString(it).trim() }.filter { it.isNotEmpty() }
+            val parts = listOf("step", "item").map { args.optString(it).trim() }.filter { it.isNotEmpty() }
+            // Of a list, the item itself has to be named, and not only the list.
+            if (parts.any { if (it.toIntOrNull() != null) strict && it.toDouble() !in words.flatMap(Tools::numbers) else !meant(it, about, words, whole = false) }) return unnamed()
+            if (parts.isEmpty() && refs.isNotEmpty() && refs.none { meant(it, about, words, whole) } && !(name in REPORTS && loose.isNotEmpty())) return unnamed()
         }
         return if (name in ADDS) adds(name, args, asking, words) else null
     }
 
     /** [ref], a name or an id, is what [asking] is about. */
-    private fun meant(ref: String, asking: List<String>, words: List<String>): Boolean {
+    private fun meant(ref: String, asking: List<String>, words: List<String>, whole: Boolean = false): Boolean {
         val name = title(ref.replace(":", "")) ?: ref
         if (name == ref && ID.matches(ref)) return !same()
-        // "The dentist" is enough for "Book a dentist appointment" once the lookup is behind them.
-        val brief = { a: String -> !same() && content(name).any { n -> content(a).any { it == n } } }
-        return asking.any { a -> named(name, a) || brief(a) || IT.containsMatchIn(a) && (ref in look!!.last || words.any { named(name, it) } || !same() && heard().dropLast(1).any { named(name, plainly(it)) }) }
+        fun names(text: String) = named(name, text) || (!whole || !same()) && brief(name, text)
+        return asking.any { a -> names(a) || IT.containsMatchIn(a) && (ref in look!!.last || words.any(::names) || !same() && heard().dropLast(1).any { named(name, plainly(it)) }) }
+    }
+
+    /** "The dentist" is enough for "Book a dentist appointment", but "call" isn't for "Call mom". */
+    private fun brief(name: String, text: String): Boolean {
+        val n = content(name).toList().let { if (it.size > 1) it.drop(1) else it }
+        return n.any { a -> content(text).any { VoiceNames.same(a, it) } }
     }
 
     /** Only what they asked to add, as often as they asked, called what they called it. */
@@ -119,17 +130,21 @@ internal class WebEvidence(
         if (l.counting != turn()) { l.counting = turn(); l.added = 0 }
         val many = asking.any { MANY.containsMatchIn(it) }
         val most = if (many) MOST else asking.sumOf { it.count { c -> c == JOIN } + 1 }
-        if (l.added >= most) return error("what they asked for is added already. Ask before adding more.")
+        // Later on, their own words are held against each name below.
+        val counted = same() || nods()
+        for (key in listOf("steps")) args.optJSONArray(key)?.let { c -> args.put(key, JSONArray((0 until c.length()).map { clean(c.optString(it)) }.filter { it.isNotEmpty() })) }
+        if (counted && l.added >= most) return error("what they asked for is added already. Ask before adding more.")
         val days = words.flatMap { said(it).let { r -> r.old.days + r.new.days } }.toSet()
         val vague = words.any(::vague)
         val list = args.optString("from_list").trim()
         if (name != EventActions.ADD) return own(args.optString("title"), words)
         if (list.isEmpty()) {
             val e = args.optJSONArray("events") ?: return null
-            if (e.length() + l.added > most) return error("they asked for one. Add only that.")
+            if (counted && e.length() + l.added > most) return error("they asked for one. Add only that.")
             for (i in 0 until e.length()) {
                 val one = e.optJSONObject(i) ?: continue
                 own(one.optString("title"), words)?.let { return it }
+                for (k in listOf("place", "note")) if (one.has(k)) one.put(k, clean(one.optString(k)))
                 if (day(one.optString("date")) !in days && !vague) return error("they didn't say that date. Use from_list if the lookup gave one, or add_task without a day.")
             }
             return null
@@ -139,27 +154,29 @@ internal class WebEvidence(
         if (!vague && days.isNotEmpty() && rows.any { it.date !in days && here(it).date !in days }) return error("they said ${days.sorted().joinToString(" or ")}. Pick only the rows of that day.")
         if (many) return null
         val row = rows.singleOrNull() ?: return error("they asked for one, and this is ${rows.size}. Pick the row they mean, or ask which.")
+        // "The second one": they heard the list.
+        if (!counted) return null
         val first = all.minWith(compareBy({ it.date }, { it.time ?: LocalTime.MIN }))
         return if (all.size == 1 || row == first || (words + l.words).any { named(row.title, it) }) null else error("that isn't the one they named. Pick the row they mean, or ask which.")
     }
 
     /** [check] has found that they asked for it. */
-    fun asked(name: String) = near() && name in KINDS
+    fun asked(name: String) = near() && name in KINDS && !ordinary
+    /** It is held against their words as if nothing had been looked up. */
+    private var ordinary = false
 
     private fun plan(a: JSONObject): JSONObject? {
         val does = a.optString("do").trim().lowercase()
         // Looking at free time changes nothing, and Meru takes a no for a no.
         if (does == "free" || does == "drop") return null
         val strict = same()
-        val waits = !strict && look!!.waits
         if (does == "hours") {
             if (NO_WORK.find(last()) == null && a.optString("work_days").trim().lowercase() in setOf("none", "no", "never")) return notAsked()
             if (!last().contains("remind")) a.remove("remind")
         }
-        if (!strict && nods()) return if (does == "set" && waits || does == "suggest" && requests(PLANS, asked(), false).isNotEmpty()) null else notAsked()
-        // "Only two things", "nine to five": an answer to Meru about the plan, which holds it against their words itself.
-        val answers = waits && clauses(last()).any { !question(it.text) || ALTERNATIVE.containsMatchIn(it.text) }
-        if (answers && (does != "hours" || Tools.numbers(last()).isNotEmpty() || WORK.containsMatchIn(last()))) return null
+        if (!strict && nods()) return if (does == "set" && look!!.waits || does == "suggest" && requests(PLANS, asked(), false).isNotEmpty()) null else notAsked()
+        // Meru holds a plan against their words itself.
+        if (!strict) return null
         val way = when (does) { "set" -> SET; "hours" -> HOURS; "change" -> CHANGES; else -> PLANS }
         val words = asked()
         val asking = requests(way, words, strict).ifEmpty { return notAsked() }
@@ -185,7 +202,8 @@ internal class WebEvidence(
         val l = look!!
         val words = asked()
         val all = words.joinToString(". ")
-        for ((keys, says) in ONLY_SAID) for (k in keys) if (a.has(k) && !says.containsMatchIn(all)) a.remove(k)
+        val left = mutableListOf<String>()
+        for ((keys, says) in ONLY_SAID) for (k in keys) if (a.has(k) && !says.containsMatchIn(all)) { a.remove(k); left += "no $k was saved: they gave none" }
         val fresh = name == "add_task"
         if (!fresh) {
             // Of what they have, only what they said changes.
@@ -193,16 +211,18 @@ internal class WebEvidence(
             for ((keys, says) in CHANGED) for (k in keys) if (a.has(k) && !says.containsMatchIn(all)) a.remove(k)
         }
         for (key in listOf("checklist", "add_checklist", "add_steps")) a.optJSONArray(key)?.let { c -> a.put(key, JSONArray((0 until c.length()).map { clean(c.optString(it)) }.filter { it.isNotEmpty() })) }
-        if (name == "update_habit") return null to null
-        val left = mutableListOf<String>()
+        if (name == "update_habit") {
+            if (a.has("target") && words.flatMap(Tools::numbers).none { it == a.optDouble("target") }) { a.remove("target"); left += "no target was saved: they gave none" }
+            return null to left.joinToString("; ").ifEmpty { null }
+        }
         val read = words.map(::said)
         val days = read.flatMap { it.old.days + it.new.days }.toSet()
         val times = read.flatMap { it.old.times + it.new.times + it.loose }
         val vague = counted || words.any(::vague)
         val due = day(a.optString("due_date"))
         val at = VoiceNames.clock(a.optString("due_time"))
-        val row = if (ASKS_WHEN.containsMatchIn(all + " " + l.words)) row(a.optString("title").ifBlank { title(a.optString("task")).orEmpty() }, days, due, at) else null
-        val theirs = at != null && times.any { it.fits(at) }
+        val row = if (ASKS_WHEN.containsMatchIn(all + " " + l.words)) row(a.optString("title").ifBlank { title(a.optString("task")).orEmpty() }, days, due, at, requests(KINDS.getValue(name), words, same())) else null
+        val theirs = at != null && (times.any { it.fits(at) } || PARTS.any { (part, hours) -> at.hour in hours && part.containsMatchIn(all) })
         when {
             days.isNotEmpty() && due != null && due !in days && !vague && row?.let { here(it).date } != due -> return error("they said ${days.sorted().joinToString(" or ")}, not $due. Use the day they said.") to null
             row != null && (due != null || at != null) && !theirs -> here(row).let { e ->
@@ -214,11 +234,11 @@ internal class WebEvidence(
                 // "Remind me at six": that is today, or tomorrow when it has passed.
                 val today = desk.currentDate()
                 if (fresh && (due == null || due !in today..today.plusDays(1))) a.put("due_date", (if (at!! > desk.current().toLocalTime()) today else today.plusDays(1)).toString())
-            } else if (due != null || fresh && at != null) { a.remove("due_date"); a.remove("due_time"); left += "no day was saved: they gave none" }
+            } else if (due != null || at != null) { a.remove("due_date"); a.remove("due_time"); left += "no day was saved: they gave none" }
             at != null && !theirs -> { a.remove("due_time"); left += "no time was saved: they gave none" }
         }
         val minutes = a.optInt("minutes")
-        if (minutes > 0 && minutes !in lengths() && Tools.numbers(all).none { it.toInt() == minutes || (it * 60).toInt() == minutes } && !LONG_WORDS.containsMatchIn(all)) {
+        if (minutes > 0 && minutes !in lengths() && Tools.numbers(all).none { it.toInt() == minutes || (it * 60).toInt() == minutes || "half" in all && (it * 60).toInt() + 30 == minutes } && !LONG_WORDS.containsMatchIn(all) && minutes !in lengths(all) && times.size < 2) {
             a.remove("minutes"); left += "no length was saved: ${if (lengths().isEmpty()) "ask how long it takes" else "the lookup said ${lengths().joinToString(" or ")} minutes"}"
         }
         if (a.has("notes")) a.put("notes", clean(a.optString("notes")).take(NOTES))
@@ -233,19 +253,30 @@ internal class WebEvidence(
     }
 
     /** The dated result a task is for, or null when it could be more than one. */
-    private fun row(name: String, days: Set<LocalDate>, due: LocalDate?, at: LocalTime?): Row? {
+    private fun row(name: String, days: Set<LocalDate>, due: LocalDate?, at: LocalTime?, asking: List<String>): Row? {
         fun on(r: Row, d: LocalDate) = r.date == d || here(r).date == d
         var left = rows().filter { r -> (days.isEmpty() || days.any { on(r, it) }) && (due == null || on(r, due)) }
         fun score(r: Row) = if (VoiceNames.norm(r.title) == VoiceNames.norm(name)) Int.MAX_VALUE else content(name).count { a -> content(r.title).any { it == a } }
-        left.maxOfOrNull(::score)?.let { best -> left = left.filter { score(it) == best } }
+        left.maxOfOrNull(::score)?.let { best ->
+            // "Call mom" has nothing to do with the run they asked about.
+            if (best == 0 && !aboutIt(name, asking)) return null
+            left = left.filter { score(it) == best }
+        }
         if (left.size > 1 && at != null) left = left.filter { it.time == at || here(it).time == at }.ifEmpty { left }
         return left.takeIf { r -> r.map { here(it).let { e -> e.date to e.time } }.distinct().size == 1 }?.first()
+    }
+
+    /** [name] is what they looked up, or they point back to it. */
+    private fun aboutIt(name: String, asking: List<String>): Boolean {
+        val asked = clauses(look!!.words).filter { question(it.text) }.joinToString(" ") { it.text }.ifEmpty { look!!.words }
+        // "Add a task to fix the chain. Look up how": the question itself names nothing.
+        return named(name, asked) || same() && (IT.containsMatchIn(asked) || content(asked).all { it in SEEKS }) || asking.any { IT.containsMatchIn(it) && !named(name, it) }
     }
 
     /** The page for what [name] is about. None when it isn't about a lookup, or could be about several. */
     private fun link(name: String, asking: List<String>): String? {
         val l = look!!
-        if (!same() && !named(name, l.words) && asking.none { IT.containsMatchIn(it) }) return null
+        if (!aboutIt(name, asking)) return null
         val from = l.sources.filter { it.links.isNotEmpty() }
         val n = content(name)
         fun score(s: Source) = content(s.need).let { w -> n.count { a -> w.any { VoiceNames.same(a, it) } } }
@@ -284,7 +315,7 @@ internal class WebEvidence(
     private fun bare(address: String) = address.substringAfter("://").removePrefix("www.").substringBefore('#').trimEnd('/')
 
     private fun said(words: String) = SaidWords(words.replace(REMINDS, "tell"), desk.currentDate()).whole
-    private fun vague(words: String) = said(words).relative || ANOTHER_DAY.containsMatchIn(words)
+    private fun vague(words: String) = said(words).relative || ANOTHER_DAY.containsMatchIn(words) || A_DATE.containsMatchIn(words)
     private fun day(text: String) = runCatching { LocalDate.parse(text.trim()) }.getOrNull()
     private fun notAsked() = error("the user didn't ask for this. Only change Meru when the user's own words ask for it; ask them first.")
     private fun unnamed() = error("they didn't name that one. After a lookup, only change what their own words name; ask them first.")
@@ -295,7 +326,7 @@ internal class WebEvidence(
     /** Part of a sentence. [how]: "how to …" came before it, so it may still say how. */
     private class Clause(val text: String, val how: Boolean)
 
-    private fun clauses(text: String): List<Clause> = FORGET.replace(text, "remind me to ").replace(MISS, "to $1").split(Regex("[.;?!]+\\s*")).flatMap { s ->
+    private fun clauses(text: String): List<Clause> = FORGET.replace(text.replace(WHEN_I, ""), "remind me to ").replace(MISS, "to $1").split(Regex("[.;?!]+\\s*")).flatMap { s ->
         var how = false
         s.split(Regex(",\\s*|\\b(?:and|then|also|but|so|plus)\\b")).map { it.trim() }.filter { it.isNotEmpty() }.map { c -> Clause(c, how).also { how = how || HOW.containsMatchIn(c) } }
     }
@@ -303,7 +334,7 @@ internal class WebEvidence(
     private fun question(t: String) = t.replace(FILL, "").let { QUESTION.containsMatchIn(it) || QUESTION.containsMatchIn(it.replace(WANT, "")) }
 
     /** Verbs that ask for something. [strictly]: the ones that count in the sentence of the lookup itself; [needs]: what else has to be in it there. */
-    private class Way(vararg patterns: String, val existing: Boolean = false, val tells: Boolean = false, val not: Regex? = null, val needs: Regex? = null, private val later: String? = null) {
+    private class Way(vararg patterns: String, val existing: Boolean = false, val tells: Boolean = false, val order: Boolean = false, val not: Regex? = null, val needs: Regex? = null, private val later: String? = null) {
         private val verbs = patterns.map { Regex("\\b(?:$it)(?![\\p{L}'])") }
         private val more = verbs + listOfNotNull(later?.let { Regex("\\b(?:$it)(?![\\p{L}'])") })
         fun verb(t: String, strict: Boolean) = (if (strict) verbs else more).mapNotNull { it.find(t)?.range?.first }.minOrNull()
@@ -316,32 +347,43 @@ internal class WebEvidence(
         val t = filled.replace(WANT, "")
         if (QUESTION.containsMatchIn(t) || way.not?.containsMatchIn(t) == true) return false
         if (strict && way.needs != null && !way.needs.containsMatchIn(t)) return false
-        val at = way.verb(t, strict) ?: return false
+        // "I want to cancel my membership" is about their life. What changes or ends something they have is said to Meru as an order.
+        val at = way.verb(if (strict && way.order) filled else t, strict) ?: return false
+        if (strict && (way.order || way.existing) && at > 0 && way.verb(t.replace(NEED, ""), true) != 0) return false
+        if (strict && way.order && at > 0) return false
         return !NOT.containsMatchIn(t.substring(0, at)) && (!c.how || THING.containsMatchIn(t))
     }
 
     /** What they ask for: each clause that does, with the ones after it that only name more, as in "add milk and eggs". */
-    private fun requests(way: Way, words: List<String>, strict: Boolean) = words.flatMap { w -> joined(clauses(w)) { asks(way, it, strict) } }
-    private fun told(words: List<String>) = words.flatMap { w -> joined(clauses(w)) { c -> c.text.replace(FILL, "").let { TELLS.containsMatchIn(it) } && !question(c.text) } }
+    private fun requests(way: Way, words: List<String>, strict: Boolean) = words.flatMap { w -> joined(clauses(w), way === KINDS["add_task"]) { asks(way, it, strict) } }
+    private fun told(words: List<String>) = words.flatMap { w -> joined(clauses(w)) { c -> c.text.replace(FILL, "").let { TELLS.containsMatchIn(it) } && !question(c.text) && !UNDONE.containsMatchIn(c.text) } }
 
-    private fun joined(all: List<Clause>, starts: (Clause) -> Boolean): List<String> {
+    private fun joined(all: List<Clause>, tasks: Boolean = false, starts: (Clause) -> Boolean): List<String> {
         val out = mutableListOf<String>()
         var on = false
         for (c in all) {
             if (starts(c)) { out += c.text; on = true }
-            else if (on && !question(c.text) && !NOT.containsMatchIn(c.text) && !TELLS.containsMatchIn(c.text) && !STARTS.containsMatchIn(c.text)) out[out.lastIndex] = out.last() + JOIN + c.text
+            else if (on && !question(c.text) && !NOT.containsMatchIn(c.text) && !TELLS.containsMatchIn(c.text) &&
+                // "Remind me to buy milk and call mom" is two tasks.
+                (!STARTS.containsMatchIn(c.text) || tasks && TO_DO.containsMatchIn(out.last()) && !OWN.containsMatchIn(c.text))) out[out.lastIndex] = out.last() + JOIN + c.text
             else on = false
         }
         return out
     }
 
-    /** After the lookup's own sentence: "twenty push ups", "went for a run". It names the habit, or the words passed on are theirs. */
-    private fun plainlySaid(name: String, args: JSONObject): Boolean {
-        if (clauses(last()).all { question(it.text) }) return false
-        if (name == "log") return true
-        if (name !in REPORTS) return false
-        val quote = content(args.optString("said"))
-        return title(args.optString("habit"))?.let { named(it, last()) } == true || quote.isNotEmpty() && content(last()).containsAll(quote)
+    /** After the lookup's own sentence: "twenty push ups", "paid the bill", "buy milk tomorrow". The parts that aren't questions, when they can ask for [name]. */
+    private fun plainlySaid(name: String, args: JSONObject, words: List<String>): List<String> {
+        val parts = words.flatMap(::clauses).filter { !question(it.text) }.map { it.text }
+        if (parts.isEmpty()) return parts
+        return when (name) {
+            "log", "add_habit", "add_events" -> parts
+            // The whole name, since no verb says that they want it.
+            "add_task" -> parts.filter { p -> !TELLS.containsMatchIn(p) && content(args.optString("title")).let { n -> n.isNotEmpty() && n.all { a -> content(p).any { VoiceNames.same(a, it) } } } }
+            "update_task", "update_habit" -> parts
+            in REPORTS -> parts.filter { p -> !UNDONE.containsMatchIn(p) && content(args.optString("said")).let { q -> title(args.optString("habit"))?.let { named(it, p) || brief(it, p) } == true || q.isNotEmpty() && content(last()).containsAll(q) } }
+            "complete_task", "tick_step", "tick_checklist_item" -> parts.filter { PAST.containsMatchIn(it) && !UNDONE.containsMatchIn(it) }
+            else -> emptyList()
+        }
     }
 
     private fun content(t: String) = t.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 && it !in EMPTY }.toSet()
@@ -366,24 +408,38 @@ internal class WebEvidence(
         private val ID = Regex("[hte]:?\\d+")
         private const val DAYS = "today|tonight|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day"
         private const val OURS = "tasks?|to-?dos?|list|calendar|reminders?|habits?|meru|plan"
+        private const val THINGS = "tasks?|to-?dos?|list|reminders?|habits?|meru"
         /** What comes before a request and asks nothing itself. */
         private val FILL = Regex("^(?:(?:um+|uh+|er+|ok|okay|yes|yeah|sure|great|perfect|cool|nice|alright|all right|thanks|thank you|well|oh|hey|meru|please|now|just|maybe|actually|by the way|this (?:morning|afternoon|evening)|today|earlier|if (?:it is|it's|so|yes|not|they are|it isn't|he is|she is)(?: (?:on|open|free|closed|available|good))?|(?:can|could|will|would) you|(?:can|could|shall|should|may) (?:we|i)(?= .*\\b(?:$OURS|$DAYS|\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|noon)\\b)|i(?: want|'d like) you to|let's|go ahead)\\b[\\s:]*)+")
         private val WANT = Regex("^(?:i want to|i'd like to|i would like to|we want to|i wanna)\\s+")
         private val QUESTION = Regex("^(?:what|when|where|who|which|why|how|whose|is|are|was|were|does|do i|do you|do we|did i|did you|has|have (?:i|you|we)|should|shall|can i|can we|could i|could we|may i|if|whether|look(?:ing)?|search|find(?! (?:me )?(?:some |a |the )?time\\b)|google|tell me|show me|i wonder|any|see (?:if|what|how|whether)|check (?:if|whether|what|when|where|how|online|the web|on the web)|(?:i (?:want|need|have|got|'d like|would like) to |i'd like to |let me )?(?:know|find out|learn|understand|figure out|look|search)|i'm looking for|i am looking for)\\b")
         private val NOT = Regex("\\b(?:don't|do not|never|not|without|no need|stop looking)\\b")
-        private val FORGET = Regex("\\bdon't (?:let me forget|forget to remind me)(?: to| about)? ?")
+        private val FORGET = Regex("\\bdon't (?:let me forget|forget to remind me|forget)(?: to| about)? ?")
+        private val WHEN_I = Regex("\\b(?:when|once|after|before|as soon as) (?:i|i'm|we)\\b[^,.?!]{0,40}?,? (?=remind me\\b)")
+        private val NEED = Regex("^(?:i|we) (?:need|have|'ve got|have got) to ")
+        /** The opposite of done. */
+        private val UNDONE = Regex("n't\\b|\\b(?:not|never|no|tried|trying|missed|almost|nearly|forgot|failed|need|needs|want|wants|should|must|will|going to|have to|has to|yet)\\b|'ll\\b")
+        private val PAST = Regex("\\b(?:\\w{2,}ed|done|paid|bought|sent|made|got|took|went|did|read|ran|ate|drank|had|wrote|met|gave|found|swept|slept|told|spoke|brought)\\b")
+        private val TO_DO = Regex("\\b(?:remind me to|(?:need|have|got) to|(?:tasks?|to-?dos?|reminders?|list)\\b.* to)\\b")
+        /** Not another thing to do. */
+        private val OWN = Regex("^(?:i|we|you|it|is|can|could|please|let|add|put|remind|move|undo|plan|log|mark|tick|show|tell me)\\b")
+        private val NOTE = Regex("^(?:note|write|jot|remember|save|record|keep|leave|(?:make|take|add|put|create)\\b.*\\bnotes?)\\b")
+        private val PARTS = listOf("morning" to 5..11, "noon|midday|lunch|lunch ?time" to 11..14, "afternoon" to 12..17, "evening" to 16..23, "night|tonight" to 17..23).map { (w, h) -> Regex("\\b(?:$w)\\b") to h }
+        /** A date in words that [SaidWords] doesn't read: "Christmas Eve", "January fifth". */
+        private val A_DATE = Regex("\\b(?:january|february|april|june|july|august|september|october|november|december|(?:in|on|by) (?:march|may)|(?:march|may) (?:the )?\\w+(?:st|nd|rd|th)|eve|birthday|holidays?|christmas|easter|new year(?:'?s)?|(?:on|by|for) the (?:\\w+[ -])?(?:first|second|third|\\w+th))\\b")
         private val MISS = Regex("\\bnot to (miss|forget)\\b")
         private val HOW = Regex("\\bhow (?:to|do|does|can|could|should|would|you|i|people)\\b")
         /** After "how to", only what is plainly said to Meru: "add a task", "put it on Friday". */
         private val THING = Regex("\\b(?:it|that|this|them|those|these|one|me|$OURS|events?|notes?|each|all|everything|week|evening|morning|afternoon|$DAYS)\\b")
         private val IT = Regex("\\b(?:it|that|this|them|these|those)\\b")
-        private val MANY = Regex("\\b(?:tasks|events|reminders|each|all|both|them|these|those|every|two|three|four|five|several|few|dates|times|games|runs|matches|races)\\b")
+        private val MANY = Regex("\\b(?:tasks|events|reminders|each|all|everything|both|them|these|those|every|two|three|four|five|several|few|dates|times|games|runs|matches|races)\\b")
         /** "I paid the bill", "just had lunch": what they did. */
         private val TELLS = Regex("^(?:(?:oh|ok|okay|so|well|yes|yeah|meru|hey|great|thanks|um+) )*(?:(?:i|we)(?:'ve| have)?(?: just| already| also| finally)* (?!want|need|wonder|am\\b|was\\b|think|would|have\\b|like|don't|do\\b|didn't|can|could|should|must|plan|hope|wish|will|guess|know|see\\b|mean|love|forgot|might|start|work|add|put|move|delete|cancel)\\w+|(?:just )?(?:had|ate|finished|done with|woke up|slept|went|did|took|drank|ran|walked)\\b)")
         /** A clause that begins like this asks or says something of its own. */
         private val STARTS = Regex("^(?:add|put|save|schedule|remind|plan|book|make|create|set|write|keep|give|turn|move|change|rename|reschedule|push|clear|remove|delete|tag|mark|note|update|tick|check|complete|finish|log|count|record|start|stop|pause|resume|undo|cancel|find|look|search|tell|show|call|i|we|you|it|is|can|could|please|let)\\b")
         private val YES = Regex("^(?:(?:oh|well|great|perfect|hm+) )*(?:yes|yeah|yep|yup|sure|ok|okay|please|go ahead|do it|do that|sounds good|correct|right|that's right)\\b")
         private val GO = Regex("^(?:(?:yes|yeah|yep|ok|okay|sure|please|thanks|great)[, ]+)*(?:go ahead|do it|do that|sounds good|please do|that works|that's fine|fine)(?:[, ]+(?:please|thanks|thank you))*$")
+        private val OFFERS_ONE = Regex("\\b(?:would you like|do you want|want)\\b(?=.*\\b(?:reminders?|tasks?|habit|list|calendar)\\b)")
         private val OFFERS = Regex("\\b(?:shall i|should i|do you want me to|would you like me to|want me to|can i|may i|i can)\\b")
         private val ALTERNATIVE = Regex("^(?:(?:ok|okay|yes|no|but|and|well|actually) )*(?:how about|what about|what if|can we|could we|can i|could i|can you|could you)\\b")
         private val ANOTHER_DAY = Regex("\\b(?:(?:next|this|coming|end of the) (?:week|weekend|month|year|morning|afternoon|evening|night)|weekend|later|soon|in (?:an?|half an?|a couple of|a few|[\\w-]+|[\\w-]+ [\\w-]+|[\\w-]+ and a half) (?:days?|weeks?|months?|hours?|minutes?)|\\d+(?:st|nd|rd|th))\\b")
@@ -394,11 +450,12 @@ internal class WebEvidence(
         /** "Remind me tomorrow" is about the task's own day here. */
         private val REMINDS = Regex("\\bremind(?:er)?\\b")
         private val NOTES_IT = Regex("\\b(?:notes?|write|jot|remember|save|record)\\b")
+        private val SEEKS = setOf("look", "search", "find", "out", "how", "when", "what", "where", "online", "web", "check", "long", "does", "take")
         private val EMPTY = setOf("the", "and", "for", "with", "that", "this", "just", "did", "done", "have", "had", "today", "now", "please", "meru", "get", "about", "from", "its", "your", "our", "task", "habit")
 
         /** Said, or left out: nothing of these comes from a page. */
         private val ONLY_SAID = listOf(
-            listOf("priority") to Regex("\\b(?:priority|important|urgent|asap|high|low|medium)\\b"), listOf("repeat") to Regex("\\b(?:every|each|daily|weekly|monthly|yearly|repeat\\w*|weekdays?)\\b"),
+            listOf("priority") to Regex("\\b(?:priority|important|urgent|asap|high|low|medium)\\b"), listOf("repeat") to Regex("\\b(?:every|each|daily|weekly|monthly|yearly|annually|repeat\\w*|weekdays?|weekends?|once|twice|times|(?:mon|tues|wednes|thurs|fri|satur|sun)days)\\b"),
             listOf("tags", "add_tags", "remove_tags") to Regex("\\b(?:un)?tag\\w*\\b"), listOf("stage") to Regex("\\b(?:stage|doing|waiting|next|started|column|done|reopen|finished)\\b"), listOf("remind_before") to Regex("\\b(?:remind\\w*|alert|before|ahead)\\b"))
         /** The same for what they have already. */
         private val CHANGED = listOf(
@@ -411,23 +468,25 @@ internal class WebEvidence(
         private const val ADD = "add|put|save|schedule|remind|plan|book|jot|(?:make|create|set|write|keep|give|turn|need|want)\\b.*\\b(?:tasks?|to-?dos?|reminders?|list|events?|calendar)"
         private val CHANGE = arrayOf("move|change|rename|reschedule|push|set|clear|remove|delete|add|put|pin|tag|untag|repeat|make|mark|remind|note|update|give|save|write|plan|shift|postpone|bring|extend|schedule|swap")
         /** Only what says that it is done: "check the opening hours" and "add it to my tasks" don't. */
-        private const val DONE = "mark|tick|check (?:.* )?off|cross (?:.* )?off|complete|finish|done"
+        private const val DONE = "mark|tick|check\\b.*\\boff|cross\\b.*\\boff|complete|finish|done"
         private val KINDS = mapOf(
             "add_task" to Way(ADD, not = Regex("\\b(?:habit|a note|(?:my|the|google) calendar)\\b(?!.*\\b(?:task|list|remind))"), later = "(?:need|have|got) to(?! (?:know|find|see|ask))"),
             "add_events" to Way(ADD, not = Regex("\\bhabit\\b")),
             "add_habit" to Way("(?:add|create|make|start|set|build|turn)\\b.*\\b(?:habit|track|every|daily)", "track", not = Regex("\\b(?:tasks?|to-?dos?|reminders?|list)\\b(?!.*\\bhabit)")),
             "log" to Way("note|remember|log|jot|write|record|save|good ?night|good ?morning|going to (?:bed|sleep)|had|ate|woke|slept|drank", tells = true),
-            "check_habit" to Way(DONE, "log", existing = true, tells = true), "complete_task" to Way(DONE, existing = true, tells = true),
-            "add_count" to Way(DONE, "log|add|count|record", existing = true, tells = true), "log_minutes" to Way(DONE, "log|add|record", existing = true, tells = true),
-            "tick_step" to Way(DONE, existing = true, tells = true), "tick_checklist_item" to Way(DONE, existing = true, tells = true),
+            "check_habit" to Way(DONE, "log", order = true, existing = true, tells = true), "complete_task" to Way(DONE, order = true, existing = true, tells = true),
+            "add_count" to Way(DONE, "log|add|count|record", order = true, existing = true, tells = true), "log_minutes" to Way(DONE, "log|add|record", order = true, existing = true, tells = true),
+            "tick_step" to Way(DONE, order = true, existing = true, tells = true), "tick_checklist_item" to Way(DONE, order = true, existing = true, tells = true),
             "update_task" to Way(*CHANGE, existing = true), "update_habit" to Way(*CHANGE, existing = true), "update_event" to Way(*CHANGE, "cancel"),
-            "delete_task" to Way("delete|remove|get rid of|throw away|drop|erase|trash|cancel", existing = true, needs = Regex("\\b(?:$OURS)\\b")),
-            "delete_habit" to Way("delete|remove|archive|erase|wipe|retire|drop", existing = true, needs = Regex("\\b(?:$OURS)\\b")),
-            "pause_habit" to Way("pause|break|hold|stop", existing = true), "resume_habit" to Way("resume|unpause|bring back|continue|restart", existing = true),
-            "start_timer" to Way("start|begin|timer|focus", existing = true), "stop_timer" to Way("(?:stop|end|finish|done)\\b.*\\b(?:timer|session|it|that)", later = "stop|finish|finished|done"),
-            "pause_timer" to Way("pause|hold"), "resume_timer" to Way("resume|continue|unpause"),
-            "undo" to Way("undo|revert|take (?:it|that|this) back|cancel (?:it|that)|(?:that's|that is|that was|this is|it's|it is) wrong"),
+            "delete_task" to Way("delete|remove|get rid of|throw away|drop|erase|trash|cancel|take\\b.*\\boff", existing = true, order = true, needs = Regex("\\b(?:$THINGS)\\b")),
+            "delete_habit" to Way("delete|remove|archive|erase|wipe|retire|drop", existing = true, order = true, needs = Regex("\\b(?:$THINGS)\\b")),
+            "pause_habit" to Way("pause|hold|stop", order = true, existing = true), "resume_habit" to Way("resume|unpause|bring back|continue|restart", order = true, existing = true),
+            "start_timer" to Way("start|begin|focus|(?:set|run)\\b.*\\btimer", order = true, existing = true), "stop_timer" to Way("(?:stop|end|finish|done)\\b.*\\b(?:timer|session)", order = true, later = "stop|finish|finished|done"),
+            "pause_timer" to Way("pause|hold", order = true), "resume_timer" to Way("resume|continue|unpause", order = true),
+            "undo" to Way("undo|revert", order = true, later = "undo|revert|take (?:it|that|this) back|(?:cancel|delete|remove) (?:it|that|this)|(?:that's|that is|that was|this is|it's|it is) (?:wrong|not right)"),
         )
+        /** Ends something for good, or says it is done: more than one word of the name, in the lookup's own sentence. */
+        private val WHOLE = setOf("complete_task", "check_habit", "delete_task", "delete_habit")
         private val ADDS = setOf("add_task", "add_events", "add_habit")
         /** Meru holds these against their words as well. */
         private val REPORTS = setOf("check_habit", "add_count", "log_minutes")

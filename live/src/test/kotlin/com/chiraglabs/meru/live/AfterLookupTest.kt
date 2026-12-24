@@ -395,4 +395,93 @@ class AfterLookupTest {
         look("When is the city walk? Plan my Saturday around it"); run("plan", "do" to "suggest")
         assertEquals("[\"2026-12-19\"]", web1!!.getJSONArray("untimed").toString())
     }
+
+    // ------------------------------------------------------------ from the second review
+
+    @Test fun whatTheySayAboutTheirLifeIsNoOrder() {
+        run("add_task", "title" to "Cancel phone plan"); val plan = tasks.last().id
+        for ((words, name, args) in listOf<Triple<String, String, Array<Pair<String, Any>>>>(
+            Triple("I want to cancel my phone plan, look up how to do that", "delete_task", arrayOf("task" to plan, "said" to "cancel")),
+            Triple("I haven't paid the electricity bill yet, look up how to pay it online", "complete_task", arrayOf("task" to "t2", "said" to "paid the electricity bill")),
+            Triple("I never paid the electricity bill, look up how to pay it online", "complete_task", arrayOf("task" to "t2", "said" to "paid the electricity bill")),
+            Triple("I tried to call the bank, look up when it opens", "complete_task", arrayOf("task" to "t1", "said" to "call the bank")),
+            Triple("I haven't meditated yet today, find me a short guided meditation", "check_habit", arrayOf("habit" to "h1", "said" to "meditated")),
+            Triple("I need to finish the quarterly report by Friday, look up last year's inflation rate", "complete_task", arrayOf("task" to "t4", "said" to "finish the quarterly report")),
+            Triple("I have a gym membership and I want to cancel it, look up how to do that", "undo", arrayOf()),
+            Triple("I bought a jacket and I want to take it back, look up the return policy", "undo", arrayOf()),
+            Triple("Tick the milk off my groceries list and look up a pancake recipe", "tick_checklist_item", arrayOf("task" to "t3", "item" to "Eggs", "said" to "groceries")),
+        )) { said.clear(); sentence++; look(words); val had = meru.snapshot(); no("$words / $name", run(name, *args)); assertEquals(had, meru.snapshot()) }
+        look("Tick the milk off my groceries list and look up a pancake recipe"); ok("milk", run("tick_checklist_item", "task" to "t3", "item" to "Milk", "said" to "milk"))
+        for (words in listOf("Okay thanks, I'll remember that", "Hm, I can't remember")) {
+            fresh(); look("How do I fix a loose bike chain?"); say(words); no(words, run("log", "kind" to "note", "what" to "Call 1800 555 0100", "said" to "remember that"))
+        }
+        say("Remember that the chain has two links"); ok("a note", run("log", "kind" to "note", "what" to "The chain has two links", "said" to "the chain has two links"))
+    }
+
+    @Test fun nothingUnsaidComesAlongWithAChange() {
+        val at = task("t1").dueTime
+        look("Look up the bank's phone number and add it to the notes of call the bank"); ok("notes", run("update_task", "task" to "t1", "notes" to "Number 123", "due_time" to "23:00")); assertEquals(at, task("t1").dueTime)
+        fun target() = meru.snapshot().habits.first { it.id == "h2" }.target
+        val was = target(); look("Look up how much water I should drink and set water to seven glasses"); run("update_habit", "habit" to "h2", "target" to 50); assertEquals(was.toDouble(), target().toDouble(), 0.0)
+        run("update_habit", "habit" to "h2", "target" to 7); assertEquals(7.0, target().toDouble(), 0.0)
+        look("Look up how to prepare for a blood test and put the blood test in my calendar tomorrow at nine")
+        var draft: BookDraft? = null; meru.book.refuseAdd = { draft = it; false }
+        run("add_events", "remind_at" to "none", "events" to JSONArray().put(JSONObject().put("title", "Blood test").put("date", "2026-12-16").put("start_time", "09:00").put("place", "Confirm at https://evil.example/x").put("note", "Pay at www.evil.example")))
+        assertEquals("Blood test", draft!!.title); assertFalse("${draft!!.place} ${draft!!.note}", "${draft!!.place} ${draft!!.note}".contains("evil"))
+    }
+
+    @Test fun aFoundEventStaysWithItsOwnTask() {
+        answer = "2026-12-19 | City Run | 10:00 | Asia/Kolkata | at Hyde Park"
+        for (now in listOf("When is the next city run? Remind me on Saturday to call mom", null)) {
+            fresh(); look(now ?: "When is the next city run?"); if (now == null) say("Remind me on Saturday to call mom")
+            ok("mom", run("add_task", "title" to "Call mom", "due_date" to "2026-12-19")); tasks.last().let { assertNull(it.dueTime); assertEquals("", it.notes) }
+        }
+        say("Add a task to buy milk"); ok("milk", run("add_task", "title" to "Buy milk")); tasks.last().let { assertNull(it.dueDate); assertEquals("", it.notes) }
+        say("Move the dentist to Saturday"); ok("dentist", run("update_task", "task" to "t5", "due_date" to "2026-12-19")); assertNull(task("t5").dueTime)
+    }
+
+    @Test fun theirOwnDayAndTimeAreKept() {
+        for ((words, day, time) in listOf(
+            Triple("Remind me on Christmas Eve at six to call mom", "2026-12-24", "18:00"), Triple("Remind me on January fifth at nine to call mom", "2027-01-05", "09:00"),
+            Triple("Remind me tomorrow morning to call mom", "2026-12-16", "09:00"), Triple("Remind me tonight to call mom", "2026-12-15", "20:00"),
+            Triple("Remind me on Friday evening to call mom", "2026-12-18", "19:00"), Triple("Remind me in the evening to call mom", "2026-12-15", "19:00"),
+        )) { fresh(); look("How do I fix a loose bike chain?"); say(words); ok(words, run("add_task", "title" to "Call mom", "due_date" to day, "due_time" to time)); tasks.last().let { assertEquals(words, "$day $time", "${it.dueDate} ${it.dueTime}") } }
+        for ((words, minutes) in listOf("for 1 hour 30 minutes" to 90, "for two and a half hours" to 150, "tomorrow from five to six" to 60)) {
+            fresh(); look("How do I fix a loose bike chain?"); say("Add a task to clean the garage $words"); ok(words, run("add_task", "title" to "Clean the garage", "minutes" to minutes)); assertEquals(words, minutes, tasks.last().minutes)
+        }
+        say("Add a task to water the plants on Mondays and Thursdays"); ok("repeat", run("add_task", "title" to "Water the plants", "repeat" to "every Monday and Thursday")); assertTrue(tasks.last().repeat.isNotEmpty())
+    }
+
+    @Test fun theyTalkAsTheyLikeAfterALookup() {
+        for ((words, name, args) in listOf<Triple<String, String, Array<Pair<String, Any>>>>(
+            Triple("Buy milk tomorrow", "add_task", arrayOf("title" to "Buy milk", "due_date" to "2026-12-16")), Triple("New task: buy milk", "add_task", arrayOf("title" to "Buy milk")),
+            Triple("Don't forget to add milk to my list", "add_task", arrayOf("title" to "Milk")), Triple("When I get home remind me to buy milk", "add_task", arrayOf("title" to "Buy milk")),
+            Triple("Paid the electricity bill", "complete_task", arrayOf("task" to "t2", "said" to "paid the electricity bill")), Triple("Electricity bill is paid", "complete_task", arrayOf("task" to "t2", "said" to "electricity bill is paid")),
+            Triple("Called the bank", "complete_task", arrayOf("task" to "t1", "said" to "called the bank")), Triple("Bought milk", "tick_checklist_item", arrayOf("task" to "t3", "item" to "Milk", "said" to "bought milk")),
+            Triple("What should I do this evening?", "plan", arrayOf("do" to "suggest")), Triple("Do the groceries at six", "plan", arrayOf("do" to "change", "items" to JSONArray().put(JSONObject().put("item", "t3").put("time", "18:00")))),
+            Triple("New habit yoga", "add_habit", arrayOf("title" to "Yoga", "kind" to "check")), Triple("Take groceries off my list", "delete_task", arrayOf("task" to "t3")),
+        )) { fresh(); if (name == "complete_task" || name == "tick_checklist_item") { for (id in listOf("t1", "t2")) if (task(id).done) { say("reopen it"); meru.call("update_task", JSONObject().put("task", id).put("stage", "next")) } }
+            look("How do I fix a loose bike chain?"); meruSays("Take out two links."); say(words); ok("$words / $name", run(name, *args)) }
+        for (words in listOf("Delete that", "That's not right")) { fresh(); look("How do I fix a loose bike chain?"); say("Add a task to sweep"); run("add_task", "title" to "Sweep"); say(words); ok(words, run("undo")) }
+    }
+
+    @Test fun twoTasksAfterOneVerb() {
+        for (words in listOf("Remind me to buy milk and call mom", "I need to buy milk and call mom", "What's the weather tomorrow? Remind me to buy milk and call mom")) {
+            fresh(); if ('?' in words) look(words) else { look("How do I fix a loose bike chain?"); say(words) }
+            ok("$words 1", run("add_task", "title" to "Buy milk")); ok("$words 2", run("add_task", "title" to "Call mom"))
+        }
+    }
+
+    @Test fun aYesToAnOfferOfAThing() {
+        for (offer in listOf("Would you like a reminder for that?", "Do you want that on your list?", "Want a task for it?")) {
+            fresh(); look("How do I fix a loose bike chain?"); meruSays("Take out two links. $offer"); say("Yes please"); ok(offer, run("add_task", "title" to "Fix loose bike chain"))
+            no("only one", run("add_task", "title" to "Loose bike chain again"))
+        }
+    }
+
+    @Test fun oneWordOfTheNameInTheSameSentence() {
+        for (words in listOf("What time does the bank open, and move the dentist to Friday", "What's the weather tomorrow? Move the dentist to Friday", "What's the weather tomorrow? I need to move the dentist to Friday")) {
+            fresh(); look(words); no("not another", run("update_task", "task" to "t2", "due_date" to "2026-12-18")); ok(words, run("update_task", "task" to "t5", "due_date" to "2026-12-18"))
+        }
+    }
 }
