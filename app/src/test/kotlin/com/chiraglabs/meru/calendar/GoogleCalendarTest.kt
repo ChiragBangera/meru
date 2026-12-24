@@ -145,6 +145,92 @@ class GoogleCalendarTest {
         assertEquals(listOf("Going", "No status"), read("2026-12-22").events.map { it.title })
     }
 
+    /**
+     * 23 Dec 2026, on a phone: Google still sent an old repeating meeting its own app no longer showed, so
+     * each day had it twice. The one set up last is kept: that is the one Google shows.
+     */
+    @Test fun twoIdenticalEventsOfOneCalendarAreReadOnce() {
+        phone.calendar(1, "Work"); choose("Work")
+        val nine = millis("2026-12-22T09:00", zone); val ten = millis("2026-12-22T10:00", zone)
+        phone.event(10, 1, "Stand-up", nine, ten, rule = "FREQ=DAILY", since = millis("2026-09-01T09:00", zone))
+        phone.event(11, 1, " stand-UP ", nine, ten, rule = "FREQ=WEEKLY", since = millis("2024-09-01T09:00", zone))
+        assertEquals(listOf(10L), read("2026-12-22").events.map { it.id })
+    }
+
+    @Test fun anIdenticalEventAddedLaterIsTheOneKept() {
+        phone.calendar(1, "Work"); choose("Work")
+        val nine = millis("2026-12-22T09:00", zone); val ten = millis("2026-12-22T10:00", zone)
+        phone.event(9, 1, "Gym", nine, ten)
+        phone.event(10, 1, "Gym", nine, ten)
+        assertEquals(listOf(10L), read("2026-12-22").events.map { it.id })
+    }
+
+    @Test fun anIdenticalDayIsReadOnceToo() {
+        phone.calendar(1, "Work"); choose("Work")
+        phone.event(10, 1, "Trip", utcDay("2026-12-22"), utcDay("2026-12-24"), allDay = true)
+        phone.event(11, 1, "Trip", utcDay("2026-12-22"), utcDay("2026-12-24"), allDay = true)
+        assertEquals(1, read("2026-12-23").events.size)
+    }
+
+    @Test fun eventsThatDifferInAnyWayAllStay() {
+        phone.calendar(1, "Work"); phone.calendar(2, "Personal"); choose("Work", "Personal")
+        val nine = millis("2026-12-22T09:00", zone); val ten = millis("2026-12-22T10:00", zone); val half = 1_800_000L
+        phone.event(10, 1, "Practice", nine, ten, place = "Pitch 1")
+        phone.event(11, 1, "Practice", nine, ten, place = "Pitch 2")
+        phone.event(12, 1, "Practice", nine, ten + half, place = "Pitch 1")
+        phone.event(13, 1, "Practice", nine - half, ten, place = "Pitch 1")
+        phone.event(14, 1, "Practice 2", nine, ten, place = "Pitch 1")
+        phone.event(15, 2, "Practice", nine, ten, place = "Pitch 1")
+        phone.event(16, 1, null, nine, ten)
+        phone.event(17, 1, " ", nine, ten)
+        assertEquals((10L..17L).toList(), read("2026-12-22").events.map { it.id }.sorted())
+    }
+
+    @Test fun whereOnlyBusyIsReadNothingIsTakenForTheSame() {
+        phone.calendar(1, "Work"); choose("Work", busyOnly = true)
+        val nine = millis("2026-12-22T09:00", zone); val ten = millis("2026-12-22T10:00", zone)
+        phone.event(10, 1, "Review", nine, ten); phone.event(11, 1, "Lunch", nine, ten)
+        assertEquals(2, read("2026-12-22").events.size)
+    }
+
+    @Test fun ofTwoIdenticalEventsTheOneThatTakesTheTimeIsKept() {
+        phone.calendar(1, "Work"); choose("Work")
+        val nine = millis("2026-12-22T09:00", zone); val ten = millis("2026-12-22T10:00", zone)
+        phone.event(10, 1, "Review", nine, ten)
+        phone.event(11, 1, "Review", nine, ten, availability = CalendarContract.Instances.AVAILABILITY_FREE)
+        assertEquals(listOf(false), read("2026-12-22").events.map { it.free })
+    }
+
+    /** A changed day is an event of its own to Android, and begins that very day. What counts is the series it's from. */
+    @Test fun aChangedDayOfTheOlderOneIsNotTakenForNewer() {
+        phone.calendar(1, "Work"); choose("Work")
+        val nine = millis("2026-12-22T09:00", zone); val ten = millis("2026-12-22T10:00", zone); val day = 86_400_000L
+        phone.event(10, 1, "Stand-up", nine, ten, rule = "FREQ=DAILY", since = millis("2026-09-01T09:00", zone))
+        phone.event(11, 1, "Stand-up", nine - day, ten - day, rule = "FREQ=DAILY", since = millis("2024-09-01T09:00", zone))
+        phone.event(12, 1, "Stand-up", nine, ten, original = 11)
+        assertEquals(listOf(10L), read("2026-12-22").events.map { it.id })
+    }
+
+    /** Moving one of two: the other stays behind, so it counts for what the new time overlaps. */
+    @Test fun withoutTheOneThatMovesItsTwinIsThere() {
+        phone.calendar(1, "Work"); choose("Work")
+        val nine = millis("2026-12-22T09:00", zone); val ten = millis("2026-12-22T10:00", zone)
+        phone.event(10, 1, "Gym", nine, ten); phone.event(11, 1, "Gym", nine, ten)
+        val shown = read("2026-12-22").events.single()
+        assertEquals(listOf(10L), google.read(nine, ten, without = shown).events.map { it.id })
+    }
+
+    /** The one left out can still be told from a deleted one. */
+    @Test fun theOneLeftOutIsStillFoundByItsNumber() {
+        phone.calendar(1, "Work"); choose("Work")
+        val nine = millis("2026-12-22T09:00", zone); val ten = millis("2026-12-22T10:00", zone)
+        phone.event(9, 1, "Gym", nine, ten)
+        val first = read("2026-12-22").events.single()
+        phone.event(10, 1, "Gym", nine, ten)
+        assertEquals(listOf(10L), read("2026-12-22").events.map { it.id })
+        assertTrue(google.stillThere(first))
+    }
+
     @Test fun oneRepeatingEventHasAKeyForEachTimeItHappens() {
         phone.calendar(1, "Work"); phone.calendar(2, "Personal"); choose("Work", "Personal")
         val nine = millis("2026-12-22T09:00", zone); val two = millis("2026-12-22T14:00", zone); val hour = 3_600_000L

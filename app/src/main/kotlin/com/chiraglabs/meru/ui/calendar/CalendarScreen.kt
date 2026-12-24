@@ -284,9 +284,9 @@ fun CalendarScreen(
     /** What else is on if [event] were at another time, on whichever day that is. */
     suspend fun around(event: CalEvent, begin: Long, end: Long): List<DayBlock> = withContext(Dispatchers.IO) {
         val day = Schedule.startOfDayMillis(begin)
-        val there = google.read(day, CalendarModel.nextDay(day))
+        val there = google.read(day, CalendarModel.nextDay(day), without = event)
         val moved = event.copy(begin = begin, end = end)
-        val read = there.copy(events = there.events.filter { it.id != event.id || it.source.key != event.source.key } + moved)
+        val read = there.copy(events = there.events + moved)
         overlapping(moved, CalendarModel.day(live, scores, book, moments, tasks, day, today, nowMillis, is24, google = read).blocks)
     }
 

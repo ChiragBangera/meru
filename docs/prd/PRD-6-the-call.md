@@ -1,6 +1,6 @@
 # PRD 6: the call
 
-**Draft, waiting for the owner.** Written 23 Dec 2026. Nothing here is built.
+**Approved by the owner on 24 Dec 2026.** Written 23 Dec 2026. Phase A is being built.
 
 On 23 Dec 2026 the owner asked for four things: a voice widget that reacts at once and shows that it is listening, no automatic hang-up, a mic at the bottom of the app that suits both hands, and a check of how well Meru Live plans and uses what it finds on the web. The owner asked for a plan first.
 
@@ -81,7 +81,7 @@ The web conversations in this table used Tavily. Three more without a Tavily key
 | TALK-R05 | After a save the widget shows the tick, the saved line and a buzz for 2.4 seconds, then the wave again. In the app the saved line and Undo stay until the next thing said to Meru |
 | TALK-R06 | An unfinished sentence gets no answer and saves nothing. What is said next is joined to it |
 | TALK-R07 | Speech that isn't meant for Meru, such as a television, gets no answer, saves nothing, changes nothing on the screen, and never counts as the person's words |
-| TALK-R08 | After 10 minutes with nothing for Meru the call **pauses**: microphone off, two short buzzes, “Paused. Tap to go on”. The button is a call button again, and a tap goes on with the same call. Pausing closes the connection to Google on purpose, and nothing reconnects until the tap. Up to 2 hours later the tap picks up the same conversation. After that a new one starts, and Meru gives it the open suggestion and the time. *Decision 1* |
+| TALK-R08 | After 10 minutes with nothing for Meru the call **pauses**: microphone off, two short buzzes, “Paused. Tap to go on”. The button is a call button again, and a tap goes on with the same call. Pausing closes the connection to Google on purpose, and nothing reconnects until the tap. Up to 2 hours later the tap picks up the same conversation. After that a new one starts, and Meru gives it the open suggestion and the time. *Decided 24 Dec* |
 | TALK-R09 | Connecting has its own limit of 10 seconds. A lost connection shows “Reconnecting…” and is tried for 30 seconds with growing waits. What is said meanwhile is kept as in TALK-R02. If it fails, the widget says so and the button is a call button again |
 | TALK-R10 | While a call is live the notification has “End call”, and Android's own microphone sign stays visible |
 | TALK-R11 | An incoming or running phone call, or another app taking the microphone (such as an internet call), pauses Meru, and Meru lets go of the microphone and the call sound. It stays paused until tapped. Meru notices this from Android's sound mode and from Android's report that its microphone is silenced, with no new permission |
@@ -95,8 +95,8 @@ The web conversations in this table used Tavily. Three more without a Tavily key
 | WID-R02 | At rest there are no words. “Talk to Meru” goes |
 | WID-R03 | During a call only the red button ends it. A tap elsewhere on the widget does nothing |
 | WID-R04 | While it is the person's turn there is one wave, moving right to left. Its height is the real loudness of the microphone: low while they are quiet, tall while they talk. The words are “Hearing you” for both, and “Your turn” with the question after Meru asked something |
-| WID-R09 | Calling: a light runs from the red button through a row of dots, and the second line says “You can talk already”. The dots grow into the wave. *Decision 2* |
-| WID-R10 | Working: the last words stand still as bars and a light reads through them. The line says what Meru is doing, such as “Looking it up…” or “Checking your day…”. *Decision 2* |
+| WID-R09 | Calling: a light runs from the red button through a row of dots, and the second line says “You can talk already”. The dots grow into the wave. *Decided 24 Dec* |
+| WID-R10 | Working: the last words stand still as bars and a light reads through them. The line says what Meru is doing, such as “Looking it up…” or “Checking your day…”. *Decided 24 Dec* |
 | WID-R11 | Meru's living ring is for rest, speaking, done and paused. It stays as alive as it is today |
 | WID-R05 | A change of look sends no pictures. Movements are small animations stored in the app, which the home screen plays by itself. The wave is sent only while the screen is on, and only when the loudness changes |
 | WID-R06 | With reduced motion the wave stands still, and the words carry the state |
@@ -222,7 +222,7 @@ Each phase has its own branch and pull request. Tests are written first. Each co
 
 ## Decisions for the owner
 
-| # | Question | My pick |
+| # | Question | Decided on 24 Dec 2026 |
 |---|---|---|
 | 1 | May a call that was forgotten pause itself after 10 minutes with nothing for Meru? | Yes. It doesn't hang up, one tap goes on, and the plan is kept. Otherwise a forgotten call sends the sounds of the room to Google for hours. With a free Gemini key outside the EEA, Switzerland and the UK, Google may use them to improve its products |
 | 2 | The new looks for Calling and Working. Three ideas for each are on the canvas | The light running from the red button, and the light reading through the last words |
@@ -243,3 +243,4 @@ Made without asking: no sound after a save, only the buzz and the picture. No ne
 | Date | What moved |
 |---|---|
 | 23 Dec 2026 | Drafted from the owner's request, a reading of the code and nineteen conversations with the real Gemini. Changed the same day after the owner saw the drawings, and after three checks against the code and the documentation. The last one changed how long words are kept, what a pause does to the connection, and what happens when another app takes the microphone |
+| 24 Dec 2026 | The owner approved the plan and all three picks. Phase A, the widget, started |

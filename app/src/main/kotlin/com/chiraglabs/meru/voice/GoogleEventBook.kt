@@ -78,7 +78,7 @@ class GoogleEventBook(
     override fun read(from: Long, until: Long): BookRead {
         val read = google.read(from, until)
         return BookRead(
-            read.events.map { e -> BookEvent(e.id, e.title, e.begin, e.end, e.allDay, e.place, place(e.source), repeatWords(e.rule, e.firstDate(zone())), e.busyOnly, e.free) },
+            read.events.map { e -> BookEvent(e.id, e.title, e.begin, e.end, e.allDay, e.place, place(e.source), repeatWords(e.rule, e.firstDate(zone())), e.busyOnly, e.free, e.twins) },
             read.missing, read.asleep.filter { it.takesUp }.map { it.name }, read.asleep.filter { !it.takesUp && it.state != Sleep.NOTHING }.map { it.name }, lost = read.access == Access.OFF,
         )
     }
@@ -87,7 +87,7 @@ class GoogleEventBook(
     private fun event(e: BookEvent): CalEvent? {
         val choice = google.choices.state.value.calendars.firstOrNull { it.key == e.calendar.key } ?: return null
         val source = google.sources().firstOrNull { it.key == choice.key } ?: return null
-        return CalEvent(e.id, e.begin, e.end, e.allDay, e.title, e.place, e.repeats, e.free, source, choice.busyOnly || source.sharedAsBusy)
+        return CalEvent(e.id, e.begin, e.end, e.allDay, e.title, e.place, e.repeats, e.free, source, choice.busyOnly || source.sharedAsBusy, e.twins)
     }
 
     private fun now(e: CalEvent, n: EventNow) = BookNow(

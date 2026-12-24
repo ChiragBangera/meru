@@ -139,6 +139,7 @@ A lookup returns a small set of scoped candidates with opaque references, times 
 | CAL-E18 | C | Tested | Same-name candidates, “no”, missing transcript, a correction to a proposed time, or an event title containing instructions. No speculative change. Only the confirmed target moves. |
 | CAL-E19 | C | Built | Create by voice with reminder default set, unset and declined. Reopen in app, edit in Google and query again after sync. Spoken and visible results agree with the actual item. |
 | CAL-E20 | C | Tested | Undo after a concurrent edit, partial batch or lost rights. Never remove unrelated or externally changed events. Report exactly what remains. |
+| CAL-E21 | A | Tested | Two events of one calendar have the same name, place and times, because Google still sends an old repeating meeting that its own app no longer shows. Every view, the widget, planning and voice have it once. One that differs in any of these stays, and so do two without a name or in a calendar shown as Busy. A reminder on either is seen and taken away on the one shown. |
 
 ## Phases and exit gates
 
@@ -186,3 +187,4 @@ Answered by the owner on 22 Dec 2026, before phase C's screens were drawn.
   VOI-R07 and VOI-E13 from PRD 1 are met by sharing one class: the pretend Meru and the real one run the same event rules.
   Still open for phase C: talking to the real Gemini, which decides when to look at the calendar (CAL-R14); a voice change reaching Google and coming back, which needs a real account (CAL-E19); the separate app beside Meru on a phone (VOI-E13); the voice widget's words after an event, covered by unit tests only. “The Thursday one” and a small spacing fix in the consent sheet were not looked at again on the emulator.
 - 22 Dec 2026 — Phase C merged to main ([pull request 17](https://github.com/ChiragBangera/meru/pull/17)). It isn't on Play.
+- 24 Dec 2026 — Identical events of one calendar are read once (CAL-E21). It was found on a phone: clearing Android's own calendar copy removed part of the extra meetings, and Google sent the rest again without anything that marks them. All 1,818 unit tests pass.
