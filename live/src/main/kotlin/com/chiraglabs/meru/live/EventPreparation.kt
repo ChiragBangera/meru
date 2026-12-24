@@ -40,7 +40,7 @@ internal class EventPreparation(
     private val zone: ZoneId,
     lock: Any = Any(),
 ) {
-    val found = FoundLists(now, lock)
+    val found = FoundLists(now, lock, zone)
     private val lists get() = found.lists
     private var nextEvent = 1
     fun currentDate(): LocalDate = now().toLocalDate()

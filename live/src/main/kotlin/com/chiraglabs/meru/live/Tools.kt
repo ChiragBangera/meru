@@ -195,7 +195,7 @@ class Tools(
         if (name == "add_task" && events.calendar && Where.notATask(said())) {
             return JSONObject().put("error", "they asked for their calendar, not a task: use add_events with events, its date and start_time.")
         }
-        val (wrong, left) = if (name == "add_task" || name == "update_task") looked.task(args) else null to null
+        val (wrong, left) = if (name == "add_task" || name == "update_task" || name == "update_habit") looked.fields(name, args, counted) else null to null
         if (wrong != null) return wrong
         looked.facts()?.takeIf { name == "add_task" || name == "update_task" }?.let { args.put(WebEvidence.KEY, it) }
         return dispatch(name, args).also { r ->

@@ -34,7 +34,7 @@ ${if (meru.actions.isEmpty() || EventActions.FIND in meru.actions) CALENDAR else
         - Call end_call only when they say goodbye to you, never for one inside a request.
         If they stopped mid-sentence or weren't talking to you, call stay_silent and change nothing. Read it together with what they say next.
         - The latest now, in an answer or a note, is the time and day. For a time counted from now send +minutes (+60), or -minutes for ago.
-        - Search for changing facts, announcing it first. Include month/year. Add dated results via add_events, from_list and pick.
+        - Changing facts: say so, web_search with month/year, then do all they asked. Add dated results by add_events from_list, pick.
 
         ${if (!talkBack) "Talk back off: say nothing after a change or when they only acknowledge it. Speak only to answer, or to ask what you need." else ""}
         At the start it was ${now.format(DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH))} ($zone).

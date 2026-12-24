@@ -24,9 +24,11 @@ object Claims {
     private val SEARCHING = Regex("\\b(?:(?:let me|i'll|i will|i'm|i am|i|i've|just|now)(?: just| going to| now| quickly| also| still)* (?:search(?:ing|ed)?(?! your| meru)|look(?:ing|ed)? (?:it|that|this|them|these|those|\\w+ \\w+|\\w+)? ?up|check(?:ing|ed)? (?:online|the web|the internet)|googl\\w+)|^(?:searching|looking (?:it|that|this) up)\\b)")
 
     /** "Let me look that up", "I'm searching": said as something it does now, not as an offer or a no. */
-    fun searching(reply: String): Boolean = reply.replace('\u2019', '\'').split(Regex("(?<=[.!?…])\\s+")).any { s ->
+    fun searching(reply: String, before: Boolean = false): Boolean = reply.replace('\u2019', '\'').split(Regex("(?<=[.!?…])\\s+")).any { s ->
         val low = s.trim().lowercase()
-        !low.endsWith("?") && !NOT.containsMatchIn(low) && !Regex("n't\\b|\\bif you\\b|\\b(tasks?|habits?|calendar|your)\\b").containsMatchIn(low) && SEARCHING.containsMatchIn(low)
+        !low.endsWith("?") && !NOT.containsMatchIn(low) && !Regex("n't\\b|\\bif you\\b|\\b(tasks?|habits?|calendar|your)\\b").containsMatchIn(low) && SEARCHING.containsMatchIn(low) &&
+            // Something was looked up earlier, and it may say so.
+            !(before && Regex("\\b(searched|looked|checked|googled)\\b").containsMatchIn(low))
     }
 
     fun found(reply: String): Boolean = reply.replace('\u2019', '\'').split(Regex("(?<=[.!?])\\s+")).any { sentence ->

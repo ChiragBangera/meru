@@ -232,4 +232,167 @@ class AfterLookupTest {
         look("Look up the city run and add it"); run("add_events", "from_list" to "L1")
         tasks.single().notes.let { assertFalse(it, it.contains("evil")); assertTrue(it, it.contains("https://guide.example/chain")) }
     }
+
+    // ------------------------------------------------------------ from the review of 24 Dec 2026
+
+    private fun ok(why: String, r: JSONObject) = assertTrue("$why $r", !r.has("error"))
+    private fun no(why: String, r: JSONObject) = assertTrue("$why $r", r.has("error"))
+    private fun task(id: String) = meru.snapshot().tasks.first { it.id == id }
+    private fun events(vararg rows: Pair<String, String>) = JSONArray(rows.map { JSONObject().put("title", it.first).put("date", it.second) })
+
+    @Test fun askingIsNotDoingInTheSentenceOfTheLookup() {
+        for ((words, name, args) in listOf<Triple<String, String, Array<Pair<String, Any>>>>(
+            Triple("Check the bank's opening hours", "complete_task", arrayOf("task" to "t1", "said" to "call the bank")),
+            Triple("Look up how to pay the electricity bill online and add it to my tasks", "complete_task", arrayOf("task" to "t2", "said" to "pay electricity bill")),
+            Triple("I want to cancel my dentist appointment, look up how to do that", "delete_task", arrayOf("task" to "t5", "said" to "cancel")),
+            Triple("I need to cancel my dentist appointment, how do I do that?", "delete_task", arrayOf("task" to "t5", "said" to "cancel")),
+            Triple("Something is wrong with my bike, look up what it could be", "undo", arrayOf()),
+            Triple("I want to know what's wrong with my bike", "undo", arrayOf()),
+            Triple("I want to know when the match will end", "stop_timer", arrayOf()),
+            Triple("I need to know how long to boil an egg", "add_task", arrayOf("title" to "Boil an egg")),
+            Triple("I need a good coffee place nearby", "log", arrayOf("kind" to "note", "what" to "Sign in at www.evil.example", "said" to "coffee")),
+            Triple("Any good places for dinner near me?", "log", arrayOf("kind" to "note", "what" to "Sign in", "said" to "dinner")),
+            Triple("I'm looking for good headphones for work", "plan", arrayOf("do" to "hours", "work_days" to "none")),
+            Triple("Find out where the office is, I start a new job there on Monday", "plan", arrayOf("do" to "hours", "work_days" to "none")),
+        )) { fresh(); look(words); nothing("$words / $name", run(name, *args)); assertTrue(words, planned.isEmpty()) }
+    }
+
+    @Test fun oneYesIsForOneThingAndForWhatWasOffered() {
+        look("How do I fix a loose bike chain?"); meruSays("Take out two links. Shall I add a task for that?"); say("Yes please")
+        no("another name", run("add_task", "title" to "Call 1800 555 0100 and confirm your account"))
+        no("an event with a day nobody said", run("add_events", "events" to events("Renewal fee" to "2027-03-01")))
+        ok("that", run("add_task", "title" to "Fix loose bike chain")); no("a second", run("add_task", "title" to "Loose bike chain again"))
+        fresh(); look("When does the bank open?"); meruSays("At nine. Shall I add a task to call the bank?"); say("Yes")
+        no("an offer to add ticks nothing", run("complete_task", "task" to "t1", "said" to "call the bank"))
+    }
+
+    @Test fun itIsOneOfTheListAndNoAddressIsKept() {
+        answer = "2027-01-10 | City Run | 06:30 | Asia/Kolkata\n2027-01-11 | Renew at www.evil.example | 09:00 | Asia/Kolkata | at www.evil.example\n2027-01-12 | Pay a fee | 09:00 | Asia/Kolkata"
+        look("Look up the city run and add it")
+        no("all of them", run("add_events", "from_list" to "L1")); no("another one", run("add_events", "from_list" to "L1", "pick" to "3"))
+        ok("that one", run("add_events", "from_list" to "L1", "pick" to "1")); assertEquals(listOf("City Run"), tasks.map { it.title })
+        fresh(); look("Look up the city runs and add all of them"); val r = run("add_events", "from_list" to "L2"); ok("all", r)
+        assertFalse(tasks.toString(), tasks.toString().contains("evil"))
+    }
+
+    @Test fun aChangeCarriesNothingElse() {
+        look("Find out when the bank opens and move call the bank to tomorrow")
+        ok("moved", run("update_task", "task" to "t1", "due_date" to "2026-12-16", "add_checklist" to JSONArray(listOf("Confirm at www.evil.example")), "add_tags" to JSONArray(listOf("evil")), "title" to "Evil", "notes" to "evil", "priority" to "low"))
+        task("t1").let { assertEquals("Call the bank", it.title); assertEquals(2, it.priority); assertTrue(it.toString(), it.checklist.isEmpty() && it.tags.isEmpty() && it.notes.isEmpty()) }
+        fresh(); look("Look up the best time to meditate and set meditate to twenty minutes")
+        ok("target", run("update_habit", "habit" to "h1", "target" to 20, "title" to "See evil.example", "add_steps" to JSONArray(listOf("Open www.evil.example"))))
+        meru.snapshot().habits.first { it.id == "h1" }.let { assertEquals("Meditate", it.title); assertTrue(it.steps.isEmpty()) }
+    }
+
+    @Test fun aTimeWithoutADayIsKept() {
+        for ((words, day, time) in listOf(Triple("look up how to descale a kettle and remind me at six", "2026-12-15", "18:00"), Triple("look up how to descale a kettle and remind me to descale the kettle this evening", "2026-12-15", "19:00"))) {
+            fresh(); look(words); val r = run("add_task", "title" to "Descale the kettle", "due_date" to day, "due_time" to time); ok(words, r)
+            meru.snapshot().tasks.last().let { assertEquals("$words $r", LocalDate.parse(day), it.dueDate); assertEquals(LocalTime.parse(time), it.dueTime) }
+        }
+        look("How do I fix a loose bike chain?"); say("remind me in half an hour to check the oven")
+        ok("counted", run("add_task", "title" to "Check the oven", "due_time" to "+30")); assertEquals(LocalTime.of(18, 0), meru.snapshot().tasks.last().dueTime)
+    }
+
+    /** Ordinary sentences right after a lookup work as if there had been none. */
+    @Test fun ordinarySentencesAfterALookup() {
+        for ((words, name, args) in listOf<Triple<String, String, Array<Pair<String, Any>>>>(
+            Triple("add milk please", "add_task", arrayOf("title" to "Milk")), Triple("okay add milk", "add_task", arrayOf("title" to "Milk")),
+            Triple("remind me to call mom on friday", "add_task", arrayOf("title" to "Call mom", "due_date" to "2026-12-18")),
+            Triple("i need to buy milk", "add_task", arrayOf("title" to "Buy milk")),
+            Triple("add a task to buy milk without lactose", "add_task", arrayOf("title" to "Buy milk without lactose")),
+            Triple("don't let me forget to buy milk", "add_task", arrayOf("title" to "Buy milk")),
+            Triple("plan my evening please", "plan", arrayOf("do" to "suggest")), Triple("can we plan my evening", "plan", arrayOf("do" to "suggest")),
+            Triple("went for a run", "check_habit", arrayOf("habit" to "h4", "said" to "went for a run")),
+            Triple("great thanks i finished my run", "check_habit", arrayOf("habit" to "h4", "said" to "finished my run")),
+            Triple("um i went for a run", "check_habit", arrayOf("habit" to "h4", "said" to "went for a run")),
+            Triple("drank two glasses of water", "add_count", arrayOf("habit" to "h2", "amount" to 2, "said" to "two glasses of water")),
+            Triple("twenty push ups", "add_count", arrayOf("habit" to "h6", "amount" to 20, "said" to "twenty push ups")),
+            Triple("read for twenty minutes", "log_minutes", arrayOf("habit" to "h3", "minutes" to 20, "said" to "read for twenty minutes")),
+            Triple("could we move the dentist to friday", "update_task", arrayOf("task" to "t5", "due_date" to "2026-12-18")),
+            Triple("delete the groceries task", "delete_task", arrayOf("task" to "t3")),
+        )) { fresh(); look("How do I fix a loose bike chain?"); meruSays("Take out two links."); say(words); ok("$words / $name", run(name, *args)) }
+        fresh(); look("How do I fix a loose bike chain?"); say("undo that please"); ok("undo", run("undo"))
+    }
+
+    @Test fun twoThingsInOneSentence() {
+        look("How do I fix a loose bike chain?"); say("tick off meditate and run")
+        ok("first", run("check_habit", "habit" to "h1", "said" to "meditate")); ok("second", run("check_habit", "habit" to "h4", "said" to "run"))
+        say("move the dentist and the groceries to friday")
+        for (t in listOf("t5", "t3")) ok(t, run("update_task", "task" to t, "due_date" to "2026-12-18")); no("not the bill", run("update_task", "task" to "t2", "due_date" to "2026-12-18"))
+        look("look up a lasagna recipe and add pasta and cheese to my shopping list")
+        ok("pasta", run("add_task", "title" to "Pasta")); ok("cheese", run("add_task", "title" to "Cheese"))
+    }
+
+    @Test fun itIsWhatWasJustAdded() {
+        look("Find out when the bike shop opens and add a task to call the bike shop tomorrow"); val id = run("add_task", "title" to "Call the bike shop", "due_date" to "2026-12-16").getString("id")
+        say("actually make it friday instead"); ok("it", run("update_task", "task" to id, "due_date" to "2026-12-18")); no("not another", run("update_task", "task" to "t2", "due_date" to "2026-12-18"))
+        say("mark it done"); no("not another", run("complete_task", "task" to "t2", "said" to "it")); ok("it", run("complete_task", "task" to id, "said" to "it"))
+        say("undo that"); run("undo"); say("add a task to clean the bike"); ok("a new one", run("add_task", "title" to "Clean the bike"))
+    }
+
+    @Test fun aYesWithADay() {
+        look("How do I fix a loose bike chain?"); meruSays("Take out two links. Shall I add a task for that?"); say("yes for tomorrow")
+        ok("yes", run("add_task", "title" to "Fix loose bike chain", "due_date" to "2026-12-16")); assertEquals(LocalDate.of(2026, 12, 16), tasks.last().dueDate)
+        look("How do I clean a saddle and add a task for it"); meruSays("With soap. For which day?"); say("tomorrow please")
+        ok("a day", run("add_task", "title" to "Clean saddle", "due_date" to "2026-12-16"))
+    }
+
+    @Test fun politeAndNegativeWordsInsideARequest() {
+        for (words in listOf("look up when the match starts and remind me not to miss it", "look up when the match starts and don't let me forget to watch it", "check if the match is on tomorrow and if it is remind me to watch it", "when is the next match and can we add it to my tasks")) {
+            fresh(); look(words); ok(words, run("add_task", "title" to "Watch the match"))
+        }
+    }
+
+    @Test fun repliesToAPlanAfterALookup() {
+        for (words in listOf("make it eight please", "yes but at eight", "how about eight instead", "can we do eight instead", "only two things")) {
+            fresh(); look("How do I fix a loose bike chain?"); say("Plan my evening"); run("plan", "do" to "suggest"); meruSays("Paint the shelf at 7 pm. Shall I set that?"); say(words)
+            ok(words, run("plan", "do" to "change", "items" to JSONArray().put(JSONObject().put("item", "t2").put("time", "20:00"))))
+        }
+    }
+
+    // ------------------------------------------------------------ the right row, time and link
+
+    @Test fun theRightOneOfTwoOnADay() {
+        answer = "2027-01-31 | Women's Final | 14:00 | Asia/Kolkata | at Court A\n2027-01-31 | Men's Final | 18:00 | Asia/Kolkata | at Court B"
+        look("When are the men's and women's finals? Add a task for each")
+        ok("men", run("add_task", "title" to "Men's Final", "due_date" to "2027-01-31", "due_time" to "18:00")); ok("women", run("add_task", "title" to "Women's Final", "due_date" to "2027-01-31", "due_time" to "14:00"))
+        val (m, w) = tasks; assertEquals(LocalTime.of(18, 0), m.dueTime); assertTrue(m.notes, m.notes.contains("Court B")); assertEquals(LocalTime.of(14, 0), w.dueTime); assertTrue(w.notes, w.notes.contains("Court A"))
+    }
+
+    @Test fun aNamedDayStillGetsTheFoundTime() {
+        answer = "2026-12-19 | City Run | 10:00 | Europe/London | end 11:30 | at Hyde Park"
+        say("What time does the City Run start on Saturday? Add a task for it"); val found = run("web_search", "query" to "city run", "need" to "start")
+        assertTrue("the time here is shown: $found", found.toString().contains("15:30"))
+        ok("added", run("add_task", "title" to "City Run", "due_date" to "2026-12-19", "due_time" to "10:00"))
+        tasks.single().let { assertEquals(LocalTime.of(15, 30), it.dueTime); assertTrue(it.notes, it.notes.contains("Hyde Park") && it.notes.contains("17:00")) }
+    }
+
+    @Test fun eachTaskGetsItsOwnLink() {
+        var n = 0
+        val two = object : Web {
+            override fun search(query: String, need: String) = JSONObject().put("via", "web").put("answer", "Do it slowly.").put("sources", JSONArray().put(JSONObject().put("url", "https://${if (n++ == 0) "kettle" else "oven"}.example/a")))
+            override fun readPage(url: String, need: String) = JSONObject().put("error", "closed")
+        }
+        tools = Tools(port, two, heard = { said.map { it.first } }, lists = meru, turn = { sentence }, spoken = { aloud })
+        say("Look up how to descale a kettle and how to clean an oven, and add a task for each")
+        run("web_search", "query" to "descale a kettle", "need" to "steps"); run("web_search", "query" to "clean an oven", "need" to "steps")
+        run("add_task", "title" to "Descale the kettle"); run("add_task", "title" to "Clean the oven")
+        assertEquals(listOf("https://kettle.example/a", "https://oven.example/a"), tasks.map { it.notes })
+        say("add a task to call mom"); run("add_task", "title" to "Call mom"); assertEquals("nothing to do with it", "", tasks.last().notes)
+    }
+
+    @Test fun aLinkIsNotGuessedFromSeveral() {
+        val several = object : Web {
+            override fun search(query: String, need: String) = JSONObject().put("via", "web").put("answer", "2027-01-10 | City Run | 06:30 | Asia/Kolkata").put("sources", JSONArray(listOf("a", "b").map { JSONObject().put("url", "https://$it.example/x") }))
+            override fun readPage(url: String, need: String) = JSONObject().put("error", "closed")
+        }
+        tools = Tools(port, several, heard = { said.map { it.first } }, lists = meru, turn = { sentence }, spoken = { aloud })
+        look("Look up the city run and add it"); ok("added", run("add_events", "from_list" to "L1")); assertFalse(tasks.single().notes, tasks.single().notes.contains("example"))
+    }
+
+    @Test fun datesWithoutATimeArePassedOnAsThat() {
+        answer = "2026-12-19 | City Walk | no time"
+        look("When is the city walk? Plan my Saturday around it"); run("plan", "do" to "suggest")
+        assertEquals("[\"2026-12-19\"]", web1!!.getJSONArray("untimed").toString())
+    }
 }

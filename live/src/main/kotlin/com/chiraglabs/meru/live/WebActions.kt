@@ -17,8 +17,8 @@ internal class WebActions(
 ) {
     /** How long this sentence's lookups have taken. */
     private var spent = 0L
-    /** They heard why the web search didn't work. */
-    private var told = false
+    /** Why the web search didn't work, as far as they heard it. */
+    private val told = mutableSetOf<String>()
 
     /** A new sentence has all of its time again. */
     private fun begin() { if (evidence.web.began()) spent = 0 }
@@ -40,10 +40,9 @@ internal class WebActions(
 
     /** Why it isn't from the web search, once in a conversation. */
     private fun JSONObject.withReason(r: JSONObject): JSONObject {
-        val why = when (r.optString("search_down")) { "" -> return this; "allowance" -> "its free allowance is used up"; "key" -> "its key was refused"; else -> "it didn't answer" }
-        if (told) return this
-        told = true
-        return put("tell", "Say once: web search isn't available, $why" + if (has("error")) "." else ", so this is from ${r.optString("via").ifBlank { "somewhere else" }}.")
+        val why = when (r.optString("search_down")) { "" -> return this; "allowance" -> "its free allowance is used up"; "key" -> "its key was refused"; "nothing" -> "it found nothing"; "unread" -> "what it found couldn't be read"; else -> "it didn't answer" }
+        if (!told.add(why)) return this
+        return put("tell", "Say once: web search didn't work, $why" + if (has("error")) "." else ", so this is from ${r.optString("via").ifBlank { "somewhere else" }}.")
     }
 
     /**
@@ -115,8 +114,8 @@ internal class WebActions(
         if (r.has("error")) { sought = sought || seeking; return r.withReason(r) }
         val urls = r.optJSONArray("sources").let { s -> (0 until (s?.length() ?: 0)).mapNotNull { s!!.optJSONObject(it)?.optString("url") } }
         val kept = found.keepList(need, linked(r.optString("answer"), urls), site = urls.map(::site).distinct().singleOrNull().orEmpty(), sought = seeking)
-        evidence.web.found(r.optString("answer"), urls, null)
-        return addresses(small(secondLook(w, need, r, kept)), r).withReason(r).also { evidence.web.found("", emptyList(), it.optString("list")) }
+        evidence.web.found("$q $need", r.optString("answer"), urls)
+        return addresses(small(secondLook(w, need, r, kept)), r).withReason(r).also { evidence.web.listed(it.optString("list")) }
     }
 
     fun read(args: JSONObject): JSONObject {
@@ -131,9 +130,9 @@ internal class WebActions(
         found.pageRead()
         remember(r)
         if (r.has("error")) return r
-        evidence.web.found(r.optString("answer"), listOf(url), null)
+        evidence.web.found(args.optString("need"), r.optString("answer"), listOf(url), page = true)
         return addresses(small(found.keepList(args.optString("need"), linked(r.optString("answer"), listOf(url)), fromPage = true, site = site(url), sought = seeking).put("via", url)), r)
-            .also { evidence.web.found("", emptyList(), it.optString("list")) }
+            .also { evidence.web.listed(it.optString("list")) }
     }
 
     /** Each dated line with the page it is from: one of [urls] and never an address that only stood in a page. */
@@ -141,7 +140,7 @@ internal class WebActions(
         if (!DATED.containsMatchIn(line.trim())) return@joinToString line
         val parts = line.split("|").map { it.trim() }
         val said = parts.lastOrNull { it.startsWith("link ", true) }?.substring(5)?.trim().orEmpty()
-        val link = urls.firstOrNull { said.isNotEmpty() && same(it) == same(said) } ?: urls.firstOrNull { it.startsWith("https://") }
+        val link = urls.firstOrNull { said.isNotEmpty() && same(it) == same(said) } ?: urls.singleOrNull()
         (parts.filterNot { it.startsWith("link ", true) } + listOfNotNull(link?.let { "link $it" })).joinToString(" | ")
     }
 
@@ -164,7 +163,7 @@ internal class WebActions(
             found.pageRead()
             remember(page)
             page.optJSONArray("calendars")?.takeIf { it.length() > 0 }?.let { search.put("calendars", it) }
-            evidence.web.found(page.optString("answer"), listOf(url), null)
+            evidence.web.found(need, page.optString("answer"), listOf(url), page = true)
             val better = found.keepList(need, linked(page.optString("answer"), listOf(url)), fromPage = true, site = site(url), sought = seeking)
             val untimed = { o: JSONObject -> if (o.has("list")) o.optInt("without_time") else Int.MAX_VALUE }
             val dated = better.has("list") && (!first.has("list") || untimed(better) < untimed(first))

@@ -78,10 +78,11 @@ class WebTurnTest {
     }
 
     @Test fun whyTheSearchFailedIsKept() {
-        for ((code, why) in listOf(432 to "allowance", 429 to "allowance", 401 to "key", 500 to "failed", 200 to "")) {
+        for ((code, why) in listOf(432 to "allowance", 429 to "allowance", 401 to "key", 500 to "failed", 200 to "", 204 to "nothing")) {
             val http = OkHttpClient.Builder().addInterceptor { chain ->
                 val url = chain.request().url
                 val (c, body) = when {
+                    url.host == "api.tavily.com" && code == 204 -> 200 to """{"results":[]}"""
                     url.host == "api.tavily.com" -> code to """{"results":[{"title":"T","url":"https://t.example","content":"The marathon is on 26 September 2027 at 9:00"}]}"""
                     url.encodedPath.contains("api.php") -> 200 to """{"query":{"search":[{"title":"Marathon"}]}}"""
                     else -> 200 to "<p>${"The marathon is on 26 September 2027. ".repeat(9)}</p>"
@@ -141,5 +142,25 @@ class WebTurnTest {
         session.sendText("Look up Ravi's shop and add a task to call Ravi"); find(); call("add_task", "title" to "Call Ravi")
         session.sendText("Make it louder somehow"); reply("Okay, it is louder now.")
         assertTrue(script.corrections.isNotEmpty()); assertFalse(script.corrections.toString(), script.corrections.toString().contains("Ravi"))
+    }
+
+    @Test fun aLookupFromBeforeMayBeSpokenOf() {
+        session.sendText("When is the next city marathon?"); find(); reply("It's on 26 September.")
+        session.sendText("Where did you get that?"); reply("I looked that up on the web just now.")
+        assertTrue(script.corrections.toString(), script.corrections.isEmpty())
+        session.sendText("And the one in spring?"); reply("I'll look that up."); assertEquals(1, script.corrections.size)
+    }
+
+    @Test fun aConfirmationOrACorrectionIsNoRepeat() {
+        val before = "The next city marathon is on 26 September."
+        assertTrue(TalkBackRules.repeats("The next city marathon is on 26 September", before))
+        assertFalse(TalkBackRules.repeats("The next city marathon is not on 26 September", before))
+        assertFalse(TalkBackRules.repeats("I've added the city marathon on 26 September", before))
+    }
+
+    @Test fun eachReasonIsToldOnce() {
+        extra = { put("search_down", "nothing") }; session.sendText("When is the marathon?"); assertTrue(find().optString("tell").contains("found nothing"))
+        extra = { put("search_down", "allowance") }; session.sendText("And in spring?"); assertTrue(find().optString("tell").contains("allowance"))
+        session.sendText("And in the north?"); assertFalse(find().has("tell"))
     }
 }

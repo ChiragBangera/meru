@@ -64,6 +64,8 @@ internal object TalkBackRules {
     fun repeats(text: String, before: String): Boolean {
         if (text.isBlank()) return true
         if (text.contains('?')) return false
+        // A correction, or that it is saved, is new.
+        if (Regex("n't\\b|\\b(not|no|sorry|actually)\\b").let { it.containsMatchIn(text.lowercase()) && !it.containsMatchIn(before.lowercase()) } || Claims.soundsSaved(text) && !Claims.soundsSaved(before)) return false
         fun words(t: String) = t.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() && (it.length > 2 || it[0].isDigit()) && it !in FILLER }
         val has = words(before).toSet()
         val now = words(text).ifEmpty { return false }

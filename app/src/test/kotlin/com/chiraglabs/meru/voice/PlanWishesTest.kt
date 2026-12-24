@@ -1188,4 +1188,25 @@ class PlanWishesTest {
         suspend fun add(name: String, minutes: Int) = voice.call(VoiceContract.ADD_TASK, JSONObject().put("title", name).put("minutes", minutes).web(listOf(90)), heard).let { db.taskDao().getById(it.getString("id").drop(1).toLong())!!.durationMinutes }
         assertEquals(90, add("Paint the shelf", 90)); assertNull(add("Paint the door", 60))
     }
+
+    @Test fun `their own day is taken, also right after a lookup`() = runBlocking<Unit> {
+        three()
+        val r = say("Plan today, I have a wedding", "suggest") { put("busy", JSONArray(listOf(busy()))).web() }
+        assertTrue(r.toString(), r.all().isEmpty())
+    }
+
+    @Test fun `something found that ends at midnight or later is kept free`() = runBlocking<Unit> {
+        three()
+        for ((end, sent) in listOf("00:00" to "00:00", "01:00" to "01:00", "00:00" to null)) {
+            val found = JSONObject().put("day", date.toString()).put("from", "21:00").put("to", end)
+            val r = say("Look up when the concert is tonight and plan my evening around it", "suggest") { put("busy", JSONArray(listOf(busy("21:00", sent)))).web(emptyList(), found) }
+            assertTrue("$end $sent $r", !r.has("error") && r.all().isNotEmpty() && r.all().none { it.take(5) >= "21:00" })
+        }
+    }
+
+    @Test fun `work days are gone only when they say so`() = runBlocking<Unit> {
+        val was = hours.state.value
+        say("My work days are long", "hours") { put("work_days", JSONArray()) ; put("work_days", "none") }
+        assertEquals(was, hours.state.value)
+    }
 }

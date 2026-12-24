@@ -85,8 +85,8 @@ class WebSearch internal constructor(
                         .append(content.take(16_000)).append("\n\n")
                 }
                 TestLog.d("tavily: ${results.length()} results, ${sb.length} chars in ${System.currentTimeMillis() - t0} ms: $sources")
-                if (sb.isEmpty()) return@use null
-                val answer = extractor.extract(need, "web results for '$query'", sb.toString().take(80_000))?.let { grounded(numbered(it, sources), sb.toString()) } ?: return@use null
+                if (sb.isEmpty()) { down("nothing"); return@use null }
+                val answer = extractor.extract(need, "web results for '$query'", sb.toString().take(80_000))?.let { grounded(numbered(it, sources), sb.toString()) } ?: run { down("unread"); return@use null }
                 JSONObject().put("via", "web search (Tavily)").put("answer", answer).put("sources", sources)
             }
         }.getOrElse {

@@ -926,12 +926,14 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
             val b = l.optJSONObject(n) ?: continue
             val day = date(b, "day") ?: today
             // Something found on the web that day, with no time given: the day isn't taken by it.
-            if (web != null && b.optString("from").isBlank() && b.optString("to").isBlank() && !b.optBoolean("out") && !TAKEN.containsMatchIn(said.text.lowercase())) continue
+            if (web?.timeless(day) == true && b.optString("from").isBlank() && b.optString("to").isBlank() && !b.optBoolean("out") && !TAKEN.containsMatchIn(said.text.lowercase())) continue
             // Left out means from now, or until midnight. Something else than a time doesn't.
             for (key in listOf("from", "to")) if (b.optString(key).isNotBlank() && clock(b, key) == null) return fail("$key must be HH:MM or +minutes")
             var found = false
             val from = clock(b, "from") ?: if (day == today) desk.now().let { it.hour * 60 + it.minute } else 0
-            val to = clock(b, "to")?.let { if (it == 0) DAY else it } ?: DAY
+            val ends = web?.takeUnless { b.optBoolean("out") }?.end(day, from)
+            // What was found may end after midnight, or its end was left out.
+            val to = clock(b, "to")?.let { if (it == 0 || it <= from && ends == DAY) DAY else it } ?: ends ?: DAY
             web?.takeUnless { b.optBoolean("out") || said.whole.relative }?.let { w ->
                 val theirs = listOf("from" to from, "to" to to).filter { b.optString(it.first).isNotBlank() }.all { heard(said, it.second) }
                 if (w.holds(day, from, to)) found = true
@@ -1099,6 +1101,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         } else if (some.isNotEmpty()) {
             val old = was.hours
             val none = NONE.matches(a.optString("work_days").trim().lowercase())
+            if (none && !NO_WORK.containsMatchIn(low.replace('’', '\''))) return fail("they didn't say that they don't work. Pass the days they said, or ask")
             val days = if (none) emptySet() else weekdays(a.optString("work_days")) ?: return fail("work_days must be names of days, or none")
             val start = clock(a, "work_start") ?: old?.start; val end = clock(a, "work_end") ?: old?.end
             if (!none && (start == null || end == null || start == end)) return fail("ask when they start and stop work, or pass work_days none if they don't work")
@@ -1206,7 +1209,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
 
     private companion object {
         /** They say themselves that the day, or a part of it, is taken. */
-        val TAKEN = Regex("""\b(busy|out|away|gone|travel\w*|off|taken|unavailable|not (?:here|home|free|there)|all day|whole day|i(?:'m| am|'ll be) (?:at|in|on|with)|block)\b""")
+        val TAKEN = Regex("""\b(busy|out|away|gone|travel\w*|off|taken|unavailable|(?:i|we) have|(?:i|we)'ve got|there's (?:a|my)|not (?:here|home|free|there)|all day|whole day|i(?:'m| am|'ll be) (?:at|in|on|with)|block)\b""")
         /** A call can be paused for hours and gone on with. What was asked meanwhile decides whether a yes is for it, not the clock. */
         const val OPEN_MINUTES = 12 * 60L
         val TAP = Regex("""p\d+""")
@@ -1319,6 +1322,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val CLAUSE = Regex("""[,;]\s*|\s+and\s+(?:then\s+)?|\s+then\s+""")
         /** "To Thursday" is where something goes. */
         val INTO_DAY = Regex("""\bto (the |next |this )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tonight|tomorrow|day after|\d+(st|nd|rd|th))\b""")
+        val NO_WORK = Regex("""\b(no|not|none|never|don't|dont|without|retired|unemployed|stopped|quit|off)\b""")
         val NONE = Regex("""(none|no|never|no days|i don't work)""")
         /** Too common to tell one thing from another. */
         val PLAIN = setOf("the", "and", "for", "with", "put", "set", "get", "make", "take", "move", "plan", "add", "day", "week", "time", "today", "tomorrow", "morning", "afternoon", "evening", "tonight", "night", "minutes", "hours", "hour")

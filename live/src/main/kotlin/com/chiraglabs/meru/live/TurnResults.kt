@@ -277,7 +277,8 @@ internal class TurnResults(
 
     fun held(drop: Boolean, held: String) =
         if (drop) TalkBackRules.Held.DROP else if (answer.isNotEmpty() && !needsSpeech) {
-            if (TalkBackRules.repeats(held, answer)) { answerDue = false; TalkBackRules.Held.SILENT } else TalkBackRules.Held.SPEAK
+            // Saved without a word is how it is with talk back off.
+            if (TalkBackRules.repeats(held, answer) || !talkBack && wroteSinceUser && !held.contains('?') && Claims.soundsSaved(held)) { answerDue = false; TalkBackRules.Held.SILENT } else TalkBackRules.Held.SPEAK
         } else if (talkBack) TalkBackRules.Held.SPEAK
         else TalkBackRules.held(held, talkBack, allSaved, queryAnswered, needsSpeech)
 
@@ -327,7 +328,7 @@ internal class TurnResults(
             note(
                 "[Note from the app, not spoken by the user: that reply was not played because ${if (wroteSinceUser) "what you looked up hasn't been used" else "nothing was saved in Meru"} " +
                     "for this request. ${standing?.let { if (webUsed) "What they asked for before this is still saved. If they want that different, change it with its tool. " else "Meru still has this from before: \"$it\" If they want that different, change it with its tool. " } ?: ""}" +
-                    "If the user asked for it, do it now with the right tool${if (!searched && Claims.searching(droppedReply)) ": web_search" else TalkBackRules.rightTool(words.current)}. If no tool can do it, tell them plainly it wasn't done.]",
+                    "If the user asked for it, do it now with the right tool${if (!searched && Claims.searching(droppedReply, webUsed)) ": web_search" else TalkBackRules.rightTool(words.current)}. If no tool can do it, tell them plainly it wasn't done.]",
                 turnComplete = true,
             )
         } else if (finalReply && mealGuard.retry()) {
@@ -346,7 +347,7 @@ internal class TurnResults(
                 languageSent = true
                 TestLog.d("language check: reply not in the user's language; asking it to say it again")
                 note("[Note from the app, not spoken by the user: you replied in another language. The user doesn't speak it. Say that again in the user's language, the one in your instructions.]", turnComplete = true)
-            } else if (claimCheck && !searched && !searchSent && !interrupted && Claims.searching(reply)) {
+            } else if (claimCheck && !searched && !searchSent && !interrupted && Claims.searching(reply, webUsed)) {
                 searchSent = true
                 TestLog.d("search check: \"${forLog(reply)}\" but nothing was looked up; asking it to")
                 note("[Note from the app, not spoken by the user: you said you are looking something up, but nothing was. Call web_search now if they need it. If not, say plainly that you didn't look it up.]", turnComplete = true)
