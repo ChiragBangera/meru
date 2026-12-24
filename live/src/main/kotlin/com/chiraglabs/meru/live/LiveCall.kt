@@ -115,7 +115,7 @@ internal class LiveCall(
         // Whatever is still being finished: nobody is listening.
         paused -> Phase.Paused
         active && playing -> Phase.Speaking
-        muted && chat.phase == Phase.Listening -> Phase.Muted
+        muted && !typing && chat.phase == Phase.Listening -> Phase.Muted
         else -> chat.phase
     }
     fun volume() = if (transmit) audio?.level ?: 0f else 0f
@@ -272,14 +272,10 @@ internal class LiveCall(
                 val since = now - maxOf(at, lastBusy)
                 // What went wrong is still to be said, or the next step to be done. Not for ever: it may never come.
                 val owes = socket?.owes == true && since < FAREWELL_MOST
-                // They went on speaking, and the words haven't come yet.
-                val speaking = lastVoice > at && now - lastVoice < options.waitMs + 2_500
-                when {
-                    // Meru asked something: that wants an answer.
-                    chat.phase == Phase.Asking -> goodbyeAt = null
-                    // Meru may still say goodbye itself.
-                    !busy && !owes && !speaking && since >= FAREWELL -> if (saysGoodbye()) return end() else goodbyeAt = null
-                }
+                // They went on speaking, and the words haven't come yet. A television goes on for ever.
+                val speaking = lastVoice > at && now - lastVoice < options.waitMs + 2_500 && since < FAREWELL_MOST
+                // Meru may still say goodbye itself.
+                if (!busy && !owes && !speaking && since >= FAREWELL) { if (saysGoodbye()) return end() else goodbyeAt = null }
             }
             micOffSince = if (transmit) null else micOffSince ?: now
             if (quiet.expired(now, lastVoice, busy, micOffSince)) return pause()
@@ -392,6 +388,7 @@ internal class LiveCall(
             if (unfinished && !half) { half = true; forMeru() }
             sending = false
             chat.hushed(unfinished)
+            if (!unfinished && socket?.leaving == true && goodbyeAt == null) goodbyeAt = SystemClock.elapsedRealtime()
         }
         override fun goodbye() = post { goodbyeAt = SystemClock.elapsedRealtime() }
         override fun claimCaught(reply: String) = post {
@@ -408,6 +405,8 @@ internal class LiveCall(
         private fun finishReply(reply: String) {
             sending = false
             chat.finishReply(reply)
+            // Meru asked something: that wants an answer.
+            if (reply.isNotEmpty() && chat.question) goodbyeAt = null
             // "Bye", or "good night" when the sleep was logged for it: Gemini doesn't always say that it is one.
             if (Goodbye.isOne(socket?.heard()?.lastOrNull().orEmpty())) goodbyeAt = SystemClock.elapsedRealtime()
         }

@@ -121,7 +121,8 @@ fun rememberVoiceStart(voice: Voice, onSetUp: () -> Unit): (String?) -> Unit {
     var asked by rememberSaveable { mutableStateOf<String?>(null) }
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         voice.permissionChanged()
-        if (ok) voice.start() else voice.startTyping()
+        // Allowed just now, so to be heard: also in a call that was typed until then.
+        if (ok) { voice.talk(); voice.start() } else voice.startTyping()
         asked?.let(voice::ask)
         asked = null
     }

@@ -99,10 +99,14 @@ internal class TurnResults(
     /** Gemini took your words for a goodbye. [byeDue]: before they came. */
     @Volatile private var bye = false
     private var byeDue = false
+    /** Whether it was one before the last words, which can still turn out to be a television's. */
+    private var byeBefore = false
     val leaving get() = bye && !Goodbye.insideARequest(words.current)
 
     fun leave() { bye = true; byeDue = words.wordsDue }
     fun hush() { hushed = true }
+    /** The last words weren't for Meru, so a goodbye before them stands. */
+    fun passedOver() { if (byeBefore) bye = true }
     /** Somebody began to speak: what Gemini says next is for that, even if it comes before the words do. */
     fun spoken() { hushed = false }
     /** Something is still being done, or has to be said: a goodbye waits for it. */
@@ -124,6 +128,7 @@ internal class TurnResults(
 
     fun reset(resetMedia: () -> Unit) {
         hushed = false
+        byeBefore = bye
         bye = byeDue
         byeDue = false
         wroteSinceUser = false
@@ -262,7 +267,7 @@ internal class TurnResults(
             if (finalReply && reply.isNotEmpty()) { answerDue = false; if (reply.contains('?')) { asked = true; words.questioned(about) }; events.idle(reply) }
             return
         }
-        if (finalReply && silent && Goodbye.isOne(words.current)) { events.goodbye(); return }
+        if (finalReply && silent && Goodbye.isOne(words.current)) { bye = true; events.goodbye(); return }
         if (finalReply && !over && silent && !wroteSinceUser && !queryAnswered && !needsSpeech && !answerDue && !claimSent && !mealPrompted &&
             !(asked && (TalkBackRules.isNod(words.current) || TalkBackRules.isRefusal(words.current))) && words.doubt()) {
             events.hushed(false)

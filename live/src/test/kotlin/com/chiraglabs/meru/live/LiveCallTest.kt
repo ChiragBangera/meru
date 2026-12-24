@@ -500,4 +500,38 @@ class LiveCallTest {
         pass(700); voice.start()
         assertTrue(voice.on)
     }
+
+    @Test fun aGoodbyeToAQuestionEndsTheCallEvenBeforeItsWords() {
+        tap(LiveService.CALL); connected()
+        gemini.hears("What is on my list?"); gemini.sendReply("Only milk. Anything else?")
+        until("asked") { call.phase == Phase.Asking }
+        gemini.voice("ACTIVITY_START"); gemini.voice("ACTIVITY_END")
+        gemini.sendToolCall("end_call", JSONObject())
+        repeat(5) { pass(100) }
+        gemini.hears("No, that's all, bye")
+        repeat(10) { pass(500) }
+        assertFalse(call.active)
+    }
+
+    @Test fun aTelevisionDoesNotStopAGoodbye() {
+        tap(LiveService.CALL); connected()
+        gemini.hears("Okay, that is all, bye"); loud = 9_000
+        gemini.sendToolCall("end_call", JSONObject())
+        repeat(4) { pass(300) }
+        gemini.voice("ACTIVITY_START"); gemini.voice("ACTIVITY_END")
+        gemini.hears("goal for the visitors"); gemini.sendSilence("not_for_me")
+        repeat(30) { pass(500) }
+        assertFalse(call.active)
+    }
+
+    @Test fun typingAfterMutingShowsTheAnswer() {
+        tap(LiveService.CALL); connected()
+        call.toggleMute(); call.showTranscript()
+        call.sendText("What is on my list?")
+        until("sent") { gemini.sent("What is on my list?") }
+        gemini.sendReply("Only milk.")
+        until("answered") { call.chat.caption.contains("Only milk") }
+        repeat(5) { pass(100) }
+        assertEquals(Phase.Listening, call.phase)
+    }
 }

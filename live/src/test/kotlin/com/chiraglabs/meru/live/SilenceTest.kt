@@ -300,4 +300,63 @@ class SilenceTest {
         val note = gemini.awaitClient("it is now")
         assertFalse(note, "Milk" in note || "Added" in note)
     }
+
+    @Test fun notSureIsNotAYes() {
+        start()
+        says("Plan my evening"); gemini.sendReply("Guitar at eight. Shall I set that?"); waitFor { events.idles.isNotEmpty() }
+        says("I'm not"); gemini.sendSilence("unfinished"); quiet(1); back()
+        says("sure."); waitFor { session.heard().last().contains("sure") }
+        assertEquals("I'm not sure.", session.heard().last())
+        says("Create a habit to"); gemini.sendSilence("unfinished"); quiet(2); back()
+        says("cancel one subscription a day"); waitFor { session.heard().last().contains("subscription") }
+        assertTrue(session.heard().last().endsWith("Create a habit to cancel one subscription a day"))
+    }
+
+    @Test fun aTelevisionJudgedBeforeItsWordsLeavesTheHalfSentence() {
+        start()
+        says("Add a task to buy"); gemini.sendSilence("unfinished"); quiet(1); back()
+        gemini.voice("ACTIVITY_START"); gemini.voice("ACTIVITY_END")
+        gemini.sendSilence("not_for_me"); quiet(2); back()
+        gemini.hears("goal for the visitors"); Thread.sleep(100)
+        says("shoes"); gemini.sendToolCall("add_task", JSONObject().put("title", "Shoes")); back()
+        assertEquals(listOf("Add a task to buy shoes"), heard)
+    }
+
+    @Test fun wordsAlreadyJudgedStayOutWhenSomebodySpeaksAgain() {
+        start()
+        gemini.voice("ACTIVITY_START"); gemini.voice("ACTIVITY_END")
+        gemini.sendSilence("not_for_me"); quiet(1); back()
+        gemini.voice("ACTIVITY_START")
+        gemini.hears("goal for the visitors")
+        gemini.voice("ACTIVITY_END")
+        gemini.hears("Add milk")
+        waitFor { session.heard().any { "Add milk" in it } }
+        assertEquals("Add milk", session.heard().last())
+        assertTrue(session.heard().none { "goal" in it })
+    }
+
+    @Test fun lateTelevisionWordsDoNotSilenceAnAnswerThatIsDue() {
+        answer = { _, _ -> JSONObject().put("ok", true).put("say", "It opens at nine.") }
+        start()
+        says("When does the shop open?")
+        gemini.voice("ACTIVITY_START"); gemini.voice("ACTIVITY_END")
+        gemini.sendSilence("not_for_me"); quiet(1); back()
+        gemini.sendToolCall("report", JSONObject()); back()
+        gemini.hears("goal for the visitors"); Thread.sleep(50)
+        gemini.sendReply("It opens at nine.")
+        waitFor { events.gemini.any { "opens" in it } }
+    }
+
+    /** The order Google really sends: the words come while you are still speaking. */
+    @Test fun aRequestAfterACoughIsHeardWhileItIsSpoken() {
+        start()
+        gemini.voice("ACTIVITY_START"); gemini.voice("ACTIVITY_END")
+        gemini.sendSilence("not_for_me"); quiet(1); back()
+        gemini.voice("ACTIVITY_START")
+        Thread.sleep(100)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(1_200))
+        gemini.hears("Add milk")
+        gemini.voice("ACTIVITY_END")
+        waitFor { session.heard().lastOrNull() == "Add milk" }
+    }
 }

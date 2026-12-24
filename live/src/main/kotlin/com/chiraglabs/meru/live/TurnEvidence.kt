@@ -44,6 +44,8 @@ internal class TurnEvidence(
     /** Judged before the words themselves came. */
     private var early: Quiet? = null
     private var earlyAt = 0L
+    /** When somebody began to speak again after words that were judged and are still on their way (0: nobody). */
+    private var againAt = 0L
     private var spoken = false
     /** The time Meru gave last: that, and not every minute of a long call, may be read out. */
     @Volatile var now = ""
@@ -89,7 +91,9 @@ internal class TurnEvidence(
     private fun own(): String {
         val all = youText.toString()
         if (turnFrom !in 1 until all.length || pastUser.lastOrNull()?.asked != true) return all
-        return all.substring(turnFrom).takeIf { ANSWER.containsMatchIn(it.trim()) } ?: all
+        val then = all.substring(turnFrom).trim()
+        val answers = ANSWER.matches(then) || TalkBackRules.isNod(then) || TalkBackRules.isRefusal(then)
+        return if (answers && THINKING.matches(all.substring(0, turnFrom).trim())) then else all
     }
 
     val current: String get() = synchronized(pastUser) { own() }
@@ -102,10 +106,23 @@ internal class TurnEvidence(
     }
     fun forNumbers() = synchronized(evidence) { evidence.toString() } + "\n" + youText + "\n" + now
     fun undone() { savedWords = ""; repeated = false }
-    /** Google noticed your voice. [begins]: you started to speak, so what was judged before was something else. */
+    /**
+     * Google noticed your voice. Words that were judged before they came can still be on their way when
+     * somebody speaks again. Once that is over too, what comes is new.
+     */
     fun activity(begins: Boolean) {
-        if (begins) early = null
+        if (!begins) anew()
+        else if (early != null) againAt = SystemClock.elapsedRealtime()
+        else if (ignoring) youNewTurn = true
         spokeSince = true
+    }
+
+    /** What comes from here on is not what was judged. */
+    private fun anew() {
+        if (againAt == 0L) return
+        againAt = 0L
+        early = null
+        if (ignoring) youNewTurn = true
     }
     fun finished() { spokeSince = false }
     fun nextInput() { youNewTurn = true }
@@ -113,6 +130,7 @@ internal class TurnEvidence(
     /** Null: these words aren't for Meru, and leave no trace. */
     fun input(text: String): HeardWords? {
         val at = SystemClock.elapsedRealtime()
+        if (at - againAt >= FIRST_WORDS_MS) anew()
         val why = early?.takeIf { at - earlyAt < LATE_WORDS_MS }
         if (!youNewTurn || why == null && stillThatSentence()) {
             if (ignoring) return null
@@ -121,8 +139,8 @@ internal class TurnEvidence(
         early = null
         youNewTurn = false
         if (why == Quiet.NOT_FOR_ME) {
-            // An empty sentence of its own: nothing is judged by the one before.
-            newSentence()
+            // An empty sentence of its own: nothing is judged by the one before. Half a sentence goes on waiting.
+            if (joinUntil <= at) newSentence()
             arrived++
             ignoring = true
             settle(at)
@@ -156,7 +174,7 @@ internal class TurnEvidence(
     fun hush(why: Quiet) {
         val at = SystemClock.elapsedRealtime()
         // As in [actionRequested]: the words this is about are still on their way.
-        if (youNewTurn && spokeSince) { early = why; earlyAt = at; return }
+        if (youNewTurn && spokeSince) { early = why; earlyAt = at; againAt = 0L; return }
         // Said a second time, or about a sentence that has already led to something.
         if (youNewTurn && !doubtful && (ignoring || joinUntil > at || actedAt > 0)) return
         if (why == Quiet.NOT_FOR_ME) { forget(at); ignoring = true }
@@ -263,9 +281,14 @@ internal class TurnEvidence(
     }
 
     private companion object {
-        val ANSWER = Regex("""^(yes|yeah|yep|yup|sure|ok|okay|no|nope|nah|never ?mind|cancel|leave it|forget it|do (it|that)|go ahead|please do)\b""", RegexOption.IGNORE_CASE)
+        /** A whole answer, and nothing else: "yes, do that". */
+        val ANSWER = Regex("""^(yes|yeah|yep|yup|sure|ok|okay|go ahead|(please )?do (it|that)|set (it|that))([,. !]+(please|sure|do (it|that)|set (it|that)|go ahead))*[,. !]*$""", RegexOption.IGNORE_CASE)
+        /** Only the sound of thinking. "I'm not" is half of an answer itself. */
+        val THINKING = Regex("""^(([hu]+m+|m+|uh+|er+m*|ah+|oh|well|so|wait|hang on|hold on|one (moment|second|sec|minute)|(just )?a (moment|second|sec|minute)|give me a (moment|second|sec|minute)|let me (think|see|check|have a look)|let's see)[,. !…]*)+$""", RegexOption.IGNORE_CASE)
         /** How long after an action the rest of its sentence may still arrive. */
         const val LATE_WORDS_MS = 3000L
+        /** Google never has the first words of a sentence sooner than this: 1.2 s was the least in a hundred. */
+        const val FIRST_WORDS_MS = 1000L
         /** How long an action waits for the words it came from. */
         const val WORDS_WAIT_MS = 1000
         /** How long an unfinished sentence waits for its other half. */

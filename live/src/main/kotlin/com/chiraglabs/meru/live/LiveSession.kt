@@ -242,6 +242,7 @@ class LiveSession internal constructor(
             synchronized(this) {
                 words.hush(if (unfinished) Quiet.UNFINISHED else Quiet.NOT_FOR_ME)
                 results.hush()
+                if (!unfinished) results.passedOver()
             }
             media.hush()
             event.respond(event.calls.map { if (it in real) ActionReply(it, JSONObject().put("error", "not done: they haven't finished")) else fine(it) })
@@ -300,7 +301,7 @@ class LiveSession internal constructor(
         sc.input?.let {
             synchronized(this) {
                 val heard = words.input(it)
-                if (heard == null) results.hush() else events.you(heard.text, heard.fresh)
+                if (heard == null) { results.passedOver(); if (!results.owes) results.hush() } else events.you(heard.text, heard.fresh)
             }
         }
         val policy = results.policy(sc.hasOutput)
