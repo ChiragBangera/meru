@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 internal enum class Phase(val label: String) {
     Ready("Meru Live"), Connecting("Connecting…"), Listening("Listening"), Working("Working"),
-    Speaking("Speaking"), Asking("Your turn"), Muted("Mic muted"), Done("Session ended")
+    Speaking("Speaking"), Asking("Your turn"), Muted("Mic muted"), Paused("Paused"), Done("Session ended")
 }
 
 /** [kept]: Undo was tried and Meru can't take it back any more, so it stays saved. */

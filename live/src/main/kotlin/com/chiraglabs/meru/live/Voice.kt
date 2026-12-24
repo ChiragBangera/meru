@@ -14,7 +14,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
  * screen follows. The same session also drives the widget.
  */
 class Voice private constructor(context: Context) {
-    enum class State { Off, Connecting, Listening, Working, Speaking, Asking, Muted, Saved, Ended }
+    enum class State { Off, Connecting, Listening, Working, Speaking, Asking, Muted, Paused, Saved, Ended }
 
     companion object {
         @Volatile private var one: Voice? = null
@@ -28,6 +28,7 @@ class Voice private constructor(context: Context) {
             Phase.Speaking -> State.Speaking
             Phase.Asking -> State.Asking
             Phase.Muted -> State.Muted
+            Phase.Paused -> State.Paused
             Phase.Done -> if (active) State.Listening else State.Ended
         }
 
@@ -46,7 +47,12 @@ class Voice private constructor(context: Context) {
 
     // --- the session ---
 
+    /** A call is live: talk, or hang up. False while it is paused. */
     val on get() = call.active
+    /** Nothing was meant for Meru for a while, or a phone call took the microphone. [start] goes on with the same call, [end] ends it. */
+    val paused get() = call.paused
+    /** The microphone sends only while it is held. */
+    val holding get() = call.holdMode
     val state get() = stateOf(call.phase, call.active, call.chat.doneLine != null)
     /** Your words as you say them, or Meru's when it answers or asks. Never an error. */
     val words get() = call.chat.caption
@@ -74,6 +80,8 @@ class Voice private constructor(context: Context) {
     /** The same session without the mic, for when it isn't allowed or you can't talk. */
     fun startTyping() { if (call.demo) call.reset(); call.showTranscript(); call.start() }
     fun end() = call.end()
+    /** The red button in the app. An impatient second tap right after the start isn't a hang-up. */
+    fun hangUp() { if (call.sinceStart >= Tap.TOO_SOON) call.end() }
     /** A scripted session on a pretend day, to look at: no key, no connection, no mic, nothing saved. */
     fun preview() = call.preview()
     fun undo() = call.undo()
@@ -94,14 +102,14 @@ class Voice private constructor(context: Context) {
         return true
     }
     fun toggleMute() = call.toggleMute()
-    fun holdStart() = call.holdStart()
+    fun holdStart() { if (call.demo) call.reset(); call.showVoice(); call.holdStart() }
     fun holdEnd() = call.holdEnd()
     fun type() = call.showTranscript()
     fun talk() = call.showVoice()
     fun composing() = call.composing()
     fun send(text: String) = call.sendText(text)
     /** Back to nothing, once an ended session has been seen. */
-    fun clear() { if (!call.active) call.reset() }
+    fun clear() { if (!call.active && !call.paused) call.reset() }
     fun tapFeel(strong: Boolean = false) = LiveHaptics.tap(app, strong)
 
     // --- settings: each is kept the moment it changes ---
@@ -169,6 +177,7 @@ class Voice private constructor(context: Context) {
         }
     }
     internal fun volume() = call.volume()
+    internal fun loudness() = call.loudness()
 }
 
 /** The living ring: listening, hearing you, working, done. Decoration only; the words beside it say the same. */

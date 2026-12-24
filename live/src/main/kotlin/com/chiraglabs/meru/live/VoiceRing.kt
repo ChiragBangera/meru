@@ -52,7 +52,7 @@ internal class RingRenderer {
         Phase.Speaking -> Mood.Speak
         Phase.Asking -> Mood.Ask
         Phase.Done -> Mood.Done
-        Phase.Muted -> Mood.Muted
+        Phase.Muted, Phase.Paused -> Mood.Muted
         else -> Mood.Listen
     }
 

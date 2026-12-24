@@ -79,7 +79,7 @@ internal data class WidgetFace(val look: WidgetLook, val label: String = look.la
                 Phase.Speaking -> WidgetFace(WidgetLook.Speaking)
                 Phase.Asking -> WidgetFace(WidgetLook.Asking, hint = private(s.question?.let(::asked)))
                 Phase.Muted -> WidgetFace(WidgetLook.Muted)
-                Phase.Listening, Phase.Ready, Phase.Done -> WidgetFace(WidgetLook.Hearing)
+                Phase.Listening, Phase.Ready, Phase.Paused, Phase.Done -> WidgetFace(WidgetLook.Hearing)
             }
         }
 

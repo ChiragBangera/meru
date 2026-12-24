@@ -51,6 +51,12 @@ internal class LiveCall(
         private set
     var demo by mutableStateOf(false)
         private set
+    /** The microphone and the connection are off, and a tap goes on with the same call. */
+    var paused by mutableStateOf(false)
+        private set
+    private var startedAt = -Tap.TOO_SOON
+    /** Milliseconds since the last start, or going on after a pause. */
+    val sinceStart get() = SystemClock.elapsedRealtime() - startedAt
     var sending by mutableStateOf(false)
         private set
     var undoing by mutableStateOf(false)
@@ -114,6 +120,7 @@ internal class LiveCall(
         }
         chat = Conversation().apply { phase = Phase.Connecting }
         active = true
+        startedAt = SystemClock.elapsedRealtime()
         muted = false
         demo = false
         ready = false
