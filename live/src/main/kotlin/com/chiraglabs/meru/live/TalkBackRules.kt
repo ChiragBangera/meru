@@ -11,8 +11,12 @@ internal object TalkBackRules {
     fun isCommand(text: String): Boolean {
         val t = text.trim().lowercase()
         if (t.isEmpty() || t.endsWith("?") || t.endsWith("？")) return false
+        if (GREETING.matches(t)) return false
         return !QUESTION_START.containsMatchIn(t)
     }
+
+    /** Only a greeting. There is nothing in it to save, so its answer is said at once. "Good night" can be a bedtime. */
+    private val GREETING = Regex("""^((hello|hi|hey|hiya|hey there|hi there|hello there|meru)[,.! ]*)+$""")
 
     private val REFUSAL = "(no|nope|nah|no thanks|no thank you|cancel|cancel that|never mind|nevermind|forget it|leave it|not now)".let { Regex("^$it([,.! ]+$it)*$") }
 

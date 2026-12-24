@@ -45,4 +45,10 @@ class TalkBackRulesTest {
         assertTrue(TalkBackRules.looksLikeFailure("Sorry, I can't do that."))
         assertFalse(TalkBackRules.looksLikeFailure("Done."))
     }
+
+    /** There is nothing to save in a greeting, so its answer needn't wait until all of it is there. */
+    @Test fun aGreetingIsNotACommand() {
+        for (w in listOf("Hello.", "Hi", "Hey Meru!", "Hello, hello?", "Hi there, Meru.", "Hello Meru, are you there?")) assertFalse(w, TalkBackRules.isCommand(w))
+        for (w in listOf("Hello, add milk", "Hey Meru, I had lunch", "Good night.", "Meru, yes", "Hi, pause Run")) assertTrue(w, TalkBackRules.isCommand(w))
+    }
 }

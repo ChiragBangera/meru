@@ -359,4 +359,11 @@ class SilenceTest {
         gemini.voice("ACTIVITY_END")
         waitFor { session.heard().lastOrNull() == "Add milk" }
     }
+
+    @Test fun helloIsAnswered() {
+        start()
+        says("Hello.")
+        gemini.sendReply("Hi there!")
+        waitFor { events.idles.any { "Hi there" in it } }
+    }
 }
