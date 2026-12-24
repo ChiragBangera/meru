@@ -7,6 +7,7 @@ import com.chiraglabs.meru.plan.Placed
 import com.chiraglabs.meru.plan.WeekDraft
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -23,7 +24,7 @@ internal class ToldPlan(private val replies: List<String>, val seen: Boolean) {
     private class Mention(val key: String, val behind: Clause, val ahead: Clause, val out: Boolean, val no: Boolean, val part: IntRange?)
     /** One reply: what it names, and its [text] without those names, so that a day or number in a name counts for nothing. */
     private class Reply(val named: List<Mention>, val text: String, val raw: String)
-    private class Clause(val times: List<SaidTime>, val days: Set<LocalDate>) {
+    private class Clause(val times: List<SaidTime>, val days: Set<LocalDate>, val minutes: Int? = null) {
         fun fits(minute: Int) = times.fit(minute)
         fun about(day: LocalDate) = days.isEmpty() || day in days
     }
@@ -40,8 +41,8 @@ internal class ToldPlan(private val replies: List<String>, val seen: Boolean) {
         val told = replies.map { mentions(plain(it), all.filterKeys { k -> one[k] == k }, today) }
         val said = told.filter { it.text.isNotBlank() || it.named.isNotEmpty() }
         if (said.last().total()?.let { it != w.placed.size } == true) return false
-        // Only a question adds nothing to what was said before it.
-        val last = said.dropLastWhile { it.named.isEmpty() && WORD.findAll(it.text).all { w -> w.value in ASKING || w.value.all(Char::isDigit) || Tools.numbers(w.value).isNotEmpty() } && COUNT.find(it.text)?.value.orEmpty().let { c -> c.isEmpty() || c.startsWith("all") } }.ifEmpty { return false }
+        // Only a question adds nothing to what was said before it. A number in it does, unless it's how many there are.
+        val last = said.dropLastWhile { it.named.isEmpty() && WORD.findAll(TOTAL.replace(it.text, " set ")).all { w -> w.value in ASKING } }.ifEmpty { return false }
         val newest = last.last()
         // "Eight is taken, how about ten to seven?" needs no name when there is only one thing.
         if (newest.named.isEmpty()) return w.placed.size == 1 && offer(newest.text, today).fit(w.placed[0].second.from) && days(newest.text, today).let { it.isEmpty() || w.placed[0].first in it }
@@ -60,9 +61,10 @@ internal class ToldPlan(private val replies: List<String>, val seen: Boolean) {
         var silent = 0
         for ((day, p) in placed) {
             val group = placed.filter { one[it.second.key] == one[p.key] }
-            val mine = told.map { l -> l.named.filter { it.key == one[p.key] } }
+            // What the newest reply says about it itself comes before "the rest is as before".
+            val mine = told.map { l -> l.named.filter { it.key == one[p.key] } }.let { l -> if (l.last().isNotEmpty()) l.takeLast(1) else l }
             // The last word about it was that it isn't in, or goes somewhere else.
-            mine.flatten().lastOrNull { it.clause().about(day) || it.clause().days.none { d -> group.any { g -> g.first == d } } }?.let { if (it.out || (it.no || !it.clause().about(day) || it.part?.let { q -> p.from !in q } == true) && !(it.clause().fits(p.from) && it.clause().about(day))) return false }
+            mine.flatten().lastOrNull { it.clause().about(day) || it.clause().days.none { d -> group.any { g -> g.first == d } } }?.let { if (it.out || (it.no || !it.clause().about(day) || it.clause().times.isEmpty() && !(it.behind.about(day) && it.ahead.about(day)) || it.part?.let { q -> p.from !in q } == true) && !(it.clause().fits(p.from) && it.clause().about(day))) return false }
             val timed = mine.map { l -> l.filter { !it.out }.map { it.clause() }.filter { it.times.isNotEmpty() } }.filter { it.isNotEmpty() }.asReversed()
             fun right(c: Clause) = c.fits(p.from) && c.about(day)
             // The one that was meant, when it isn't this one.
@@ -70,7 +72,7 @@ internal class ToldPlan(private val replies: List<String>, val seen: Boolean) {
             val last = if (group.size == 1) timed.firstOrNull() else timed.firstOrNull { l -> l.any(::right) || l.any { !other(it) } }
             when {
                 // What was said last counts.
-                last != null -> if (last.none(::right)) return false
+                last != null -> if (last.none(::right) || last.filter(::right).none { c -> c.minutes == null || Math.abs(c.minutes - p.minutes) <= 5 }) return false
                 timed.isEmpty() && mine.any { it.isNotEmpty() } -> if (!seen) return false
                 !garbled(told, p, placed, today) -> silent++
             }
@@ -144,7 +146,7 @@ internal class ToldPlan(private val replies: List<String>, val seen: Boolean) {
             // "Thursday: run at 8, guitar at 9": the day said last before it holds, unless its own words name one.
             val before = said.substring(0, h.from).split(PARTS).asReversed().firstNotNullOfOrNull { days(it, today).ifEmpty { null } }.orEmpty()
             val piece = said.substring(0, h.from).split(PIECE).last() + " " + said.substring(h.until).split(PIECE).first()
-            Mention(h.key, Clause(behind, days(own, today) + before), Clause(if (out || no) emptyList() else times(ahead, today), days(ahead, today) + before), out, NO.containsMatchIn(EASY.replace(piece, " ")), PART.find(piece)?.value?.let { if (it == "morning") 0 until 720 else if (it == "afternoon") 720 until 1080 else 1020..2000 })
+            Mention(h.key, Clause(behind, days(own, today).ifEmpty { before }, lasts(own)), Clause(if (out || no) emptyList() else times(ahead, today), days(ahead, today).ifEmpty { before }, lasts(own)), out, NO.containsMatchIn(EASY.replace(piece, " ")), PART.find(piece)?.value?.let { if (it == "morning") 0 until 720 else if (it == "afternoon") 720 until 1080 else 1020..2000 })
         }, said, text)
     }
 
@@ -155,7 +157,19 @@ internal class ToldPlan(private val replies: List<String>, val seen: Boolean) {
     private fun starts(s: String) = MOVED.replace(s, " at $1").let { BUSY.replace(it, " ") }.let { RANGE.replace(it, "$1") }.let { UNTIL.replace(it, " ") }
     private fun times(s: String, today: LocalDate) = SaidWords(COUNT.replace(LENGTH.replace(starts(s), " "), " ").replace(ON_DAY, " "), today).whole.let { it.old.times + it.new.times + it.loose }
     /** "Due Friday" isn't when it goes. */
-    private fun days(s: String, today: LocalDate) = SaidWords(DUE.replace(s, " "), today).whole.let { it.old.days + it.new.days }
+    private fun days(s: String, today: LocalDate): Set<LocalDate> {
+        val soon = (0L..13L).map(today::plusDays)
+        val all = (if (WEEKEND.containsMatchIn(s)) soon.filter { it.dayOfWeek >= DayOfWeek.SATURDAY } else emptyList()) + if (WEEKDAYS.containsMatchIn(s)) soon.filter { it.dayOfWeek < DayOfWeek.SATURDAY } else emptyList()
+        return SaidWords(DUE.replace(s, " "), today).whole.let { it.old.days + it.new.days } + all
+    }
+    /** How long it takes, in "at 7 for half an hour". Null when nothing was said, or nothing that can be read. */
+    private fun lasts(s: String): Int? = FOR.find(s)?.value?.let { t ->
+        val quarter = if (Regex("""\b(half an?|half) hour""").containsMatchIn(t)) 30 else if (t.contains("quarter of an hour")) 15 else null
+        if (quarter != null) return quarter
+        fun of(unit: String) = Regex("""\b([\d.]+|[a-z]+)[ -]?(?:$unit)\b""").find(t)?.groupValues?.get(1)?.let { n -> if (n == "an" || n == "a") 1.0 else n.toDoubleOrNull() ?: Tools.numbers(n).firstOrNull() }
+        val hours = of("hours?|hrs?|h"); val minutes = of("minutes?|mins?")
+        if (hours == null && minutes == null) null else ((hours ?: 0.0) * 60 + (minutes ?: 0.0) + if (t.contains("and a half")) 30 else 0).toInt()
+    }
     private fun plain(s: String) = s.lowercase().replace('’', '\'').replace(Regex("""\b([ap])\.\s?m\b\.?"""), "$1m")
     private fun bare(s: String) = WORD.findAll(plain(s).replace(":00", "").replace(Regex("""(\d)(?=[ap]m\b)"""), "$1 ")).joinToString(" ") { it.value }
     /** The same word, or another form of it: "pack" and "packing", but not "plan" and "plants". */
@@ -177,6 +191,10 @@ internal class ToldPlan(private val replies: List<String>, val seen: Boolean) {
 
         private fun List<SaidTime>.fit(minute: Int) = LocalTime.of(minute / 60 % 24, minute % 60).let { t -> any { it.fits(t) } }
 
+        private val WEEKEND = Regex("""\bweekends?\b""")
+        private val WEEKDAYS = Regex("""\b(weekdays|week days|work ?days|working days)\b""")
+        private const val UNIT = """[ -]?(?:hours?|hrs?|h|minutes?|mins?)\b"""
+        private val FOR = Regex("""\bfor (?:about |around )?(?:half an? hour|(?:a )?quarter of an hour|(?:[\d.]+|[a-z]+)$UNIT(?: and a half)?(?: (?:and )?[\d.]+$UNIT)?|[a-z]+ and a half hours?)""")
         private val ENDINGS = listOf("ing", "ed", "es", "s", "e", "y")
         /** Beside a name: it isn't in, or it changes. */
         private val NO = Regex("""\b(skip\w*|no|not|isn't|aren't|won't|doesn't|don't|can't|cannot|couldn't|without|drop\w*|remov\w*|leav\w+|left|out|off|another (day|time)|some other|later|earlier|instead|postpon\w+|mov(e|ed|ing)|tak(e|en|ing)\b.*\b(out|off)|took\b.*\b(out|off))\b""")
