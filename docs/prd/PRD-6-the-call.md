@@ -207,7 +207,7 @@ Each phase has its own branch and pull request. Tests are written first. Each co
 
 | ID | Case | What happens |
 |---|---|---|
-| TALK-E01 | No network at the tap | Red, buzz, then “No connection. Say it again.” and a call button again. Kept words are dropped |
+| TALK-E01 | No network at the tap | Red, buzz, then “No connection” with “Tap to try again”, or “Tap and say it again” if something was said, and a call button again. Kept words are dropped |
 | TALK-E02 | Microphone not allowed, or no key yet | The tap opens setup in Meru, as today. Until setup is done the button never turns red |
 | TALK-E03 | Hung up while still connecting | Everything stops at once, including the microphone |
 | TALK-E04 | Hung up while something is being saved | The save finishes and shows on the widget |

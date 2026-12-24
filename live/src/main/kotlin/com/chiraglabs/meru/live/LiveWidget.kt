@@ -152,7 +152,10 @@ class LiveWidget : AppWidgetProvider() {
                 val small = size == R.layout.widget_compact
                 val row = size == R.layout.widget_wide || size == R.layout.widget_slim
                 // Two short lines instead of a ring, where there is no room for both.
-                val boxed = size == R.layout.widget_square && (look == WidgetLook.Saved || look == WidgetLook.Failed && face.label == look.label)
+                val boxed = size == R.layout.widget_square && (look == WidgetLook.Saved || face.told || look == WidgetLook.Failed && face.label == look.label)
+                // The low row has no words beside the wave: words alone when there is news, or when nothing moves.
+                val spelled = size == R.layout.widget_slim && look.yours && (face.told || !moving)
+                val waves = look.yours && !boxed && !spelled
 
                 setCompoundButtonChecked(R.id.call, face.live)
                 setContentDescription(R.id.call, context.getString(if (face.live) R.string.end_call else R.string.call_meru))
@@ -183,11 +186,12 @@ class LiveWidget : AppWidgetProvider() {
                     WidgetLook.Saved -> R.drawable.ring_done_still
                     else -> R.drawable.ring_off_still
                 })
-                shown(R.id.tick, look == WidgetLook.Saved)
+                // In the smallest one the phone is in that place.
+                shown(R.id.tick, look == WidgetLook.Saved && !small)
                 if (small) return@apply
 
                 val dots = look == WidgetLook.Calling && moving
-                if (row) { shown(R.id.yours, look.yours); shown(R.id.merus, !look.yours) } else shown(R.id.wave, look.yours)
+                if (row) { shown(R.id.yours, waves); shown(R.id.merus, !waves) } else shown(R.id.wave, waves)
                 shown(R.id.bars, look.yours && !dots)
                 shown(R.id.dots, dots)
                 shown(R.id.veil, look == WidgetLook.Working && moving)
@@ -200,12 +204,12 @@ class LiveWidget : AppWidgetProvider() {
                         words(R.id.label, face.label, color); words(R.id.hint, face.hint, HINT)
                         words(R.id.label2, face.label, color); words(R.id.hint2, face.hint, HINT)
                     }
-                    R.layout.widget_slim -> words(R.id.line, if (look == WidgetLook.Saved) face.hint ?: face.label else face.label, CREAM)
+                    R.layout.widget_slim -> words(R.id.line, face.hint.takeIf { look == WidgetLook.Saved || face.told || look == WidgetLook.Failed && face.label == look.label } ?: face.label, CREAM)
                     R.layout.widget_square -> {
                         shown(R.id.saved, boxed)
                         words(R.id.label2, face.label, color)
                         words(R.id.hint2, face.hint, CREAM)
-                        words(R.id.label, face.label.takeUnless { boxed || look == WidgetLook.Working }, color)
+                        words(R.id.label, face.label.takeUnless { boxed || look == WidgetLook.Working && moving }, color)
                     }
                 }
             }

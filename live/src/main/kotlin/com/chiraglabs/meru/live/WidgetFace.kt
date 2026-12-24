@@ -46,7 +46,10 @@ internal data class Seen(
 )
 
 /** One moment of the widget: the picture, its words, and whether the button hangs up. */
-internal data class WidgetFace(val look: WidgetLook, val label: String = look.label, val hint: String? = null, val live: Boolean = true) {
+internal data class WidgetFace(val look: WidgetLook, val label: String = look.label, val hint: String? = null, val live: Boolean = true,
+    /** The hint is the news itself: where there is no room for it and the wave, the wave gives way. */
+    val told: Boolean = false,
+) {
     companion object {
         /** How long a save is shown before your wave comes back. */
         const val TICK = 2_400L
@@ -55,16 +58,16 @@ internal data class WidgetFace(val look: WidgetLook, val label: String = look.la
             val saved = s.done != null && s.sinceSave < TICK
             fun private(line: String?) = line?.takeUnless { s.locked }?.trimEnd('.')?.ifBlank { null }
             if (!s.active) return when {
-                s.error != null && ("network" in s.error) -> WidgetFace(WidgetLook.Failed, "No connection", "Tap to try again", live = false)
+                s.error != null && ("network" in s.error) -> WidgetFace(WidgetLook.Failed, "No connection", if (s.heard) "Tap and say it again" else "Tap to try again", live = false)
                 s.error != null -> WidgetFace(WidgetLook.Failed, hint = s.error.trimEnd('.'), live = false)
                 saved -> WidgetFace(WidgetLook.Saved, hint = private(s.done), live = false)
                 else -> WidgetFace(WidgetLook.Idle, live = false)
             }
-            if (s.error != null) return WidgetFace(WidgetLook.Asking, hint = s.error.trimEnd('.'))
+            if (s.error != null) return WidgetFace(WidgetLook.Asking, hint = s.error.trimEnd('.'), told = true)
             if (saved && s.phase != Phase.Asking && s.phase != Phase.Connecting) return WidgetFace(WidgetLook.Saved, hint = private(s.done))
             return when (s.phase) {
                 Phase.Connecting -> when {
-                    s.overflow -> WidgetFace(WidgetLook.Calling, "One moment…", "Wait a moment, then say the rest again")
+                    s.overflow -> WidgetFace(WidgetLook.Calling, "One moment…", "Wait a moment, then say the rest again", told = true)
                     s.again -> WidgetFace(WidgetLook.Calling, "Reconnecting…", "You can keep talking")
                     s.heard -> WidgetFace(WidgetLook.Hearing)
                     else -> WidgetFace(WidgetLook.Calling, hint = "You can talk already")

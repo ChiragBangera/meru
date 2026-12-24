@@ -10,7 +10,7 @@ class KeptWordsTest {
     private val sent = mutableListOf<Int>()
     private val kept = KeptWords(limit = 3)
     private fun say(vararg n: Int) = n.forEach { kept.add(byteArrayOf(it.toByte())) }
-    private fun open() = kept.release { sent += it[0].toInt() }
+    private fun open() = kept.release(end = { sent += END }) { sent += it[0].toInt() }
 
     @Test fun whatWasSaidFirstGoesFirst() {
         say(1, 2)
@@ -49,4 +49,25 @@ class KeptWordsTest {
     }
 
     @Test fun halfAMinuteFits() = assertEquals(30_000, KeptWords.FRAMES * 40)
+
+    @Test fun lettingGoBeforeItIsConnectedIsToldAfterTheLastWordAndOnce() {
+        say(1, 2)
+        assertFalse("not yet", kept.finish())
+        open()
+        assertEquals(listOf(1, 2, END), sent)
+        assertTrue("connected: at once", kept.finish())
+    }
+
+    @Test fun goingOnTalkingAfterLettingGoIsOneSentence() {
+        say(1); kept.finish(); say(2)
+        open()
+        assertEquals(listOf(1, 2), sent)
+    }
+
+    @Test fun lettingGoWithoutAWordEndsNothing() {
+        kept.finish(); open()
+        assertEquals(emptyList<Int>(), sent)
+    }
+
+    private companion object { const val END = -1 }
 }

@@ -16,6 +16,11 @@ interface LiveEvents {
     fun searched(queries: String)
     fun tool(name: String, args: JSONObject, result: JSONObject)
     fun ended(reason: String)
+    /** Actions were asked for together and are about to be done; [acted] when all of them are, also after [LiveSession.stop]. */
+    fun acting(actions: List<String>) {}
+    fun acted() {}
+    /** An action that was still running when the session was stopped: it was done all the same. */
+    fun late(name: String, result: JSONObject) {}
     /** Setup is done: input can go in. */
     fun ready() {}
     /** Gemini finished answering (no tool call pending), with what it said. */
@@ -176,26 +181,31 @@ class LiveSession internal constructor(
         val alone = results.startBatch()
         // Decided here, in the order Google sent it: the end of this turn can overtake the thread below.
         val wordsDueAfter = synchronized(this) { words.actionRequested() }
+        events.acting(event.calls.map { Brain.resolve(it.name, it.args).first })
         // Off the socket thread: a web search can take seconds, and audio must keep flowing.
         Thread {
-            if (wordsDueAfter != null) {
-                words.awaitWords(wordsDueAfter) { said -> event.calls.all { it.name == "undo" } && results.asksToUndo(said) }
-                words.acted()
-            }
-            val responses = mutableListOf<ActionReply>()
-            val batch = results.Batch(alone)
-            for (call in event.calls) {
-                val (name, args) = Brain.resolve(call.name, call.args)
-                val result = runCatching { runTool(name, args) }
-                    .getOrElse { JSONObject().put("error", it.message ?: "failed") }
-                batch.record(name, args, result)
-                words.result(Brain.forModel(result))
-                if (!stopped) events.tool(name, args, result)
-                logLong(if (name in EventActions.ALL || result.optString("resolved_as") in EventActions.ALL) eventLogLine(name, result) else "tool $name $args -> $result")
-                responses += ActionReply(call, Brain.forModel(result))
-            }
-            if (batch.finish(event, responses) && !stopped) events.silentSaved()
+            try { act(event, alone, wordsDueAfter) } finally { events.acted() }
         }.start()
+    }
+
+    private fun act(event: ProviderEvent.Actions, alone: Boolean, wordsDueAfter: Int?) {
+        if (wordsDueAfter != null) {
+            words.awaitWords(wordsDueAfter) { said -> event.calls.all { it.name == "undo" } && results.asksToUndo(said) }
+            words.acted()
+        }
+        val responses = mutableListOf<ActionReply>()
+        val batch = results.Batch(alone)
+        for (call in event.calls) {
+            val (name, args) = Brain.resolve(call.name, call.args)
+            val result = runCatching { runTool(name, args) }
+                .getOrElse { JSONObject().put("error", it.message ?: "failed") }
+            batch.record(name, args, result)
+            words.result(Brain.forModel(result))
+            if (!stopped) events.tool(name, args, result) else events.late(name, result)
+            logLong(if (name in EventActions.ALL || result.optString("resolved_as") in EventActions.ALL) eventLogLine(name, result) else "tool $name $args -> $result")
+            responses += ActionReply(call, Brain.forModel(result))
+        }
+        if (batch.finish(event, responses) && !stopped) events.silentSaved()
     }
 
     private fun content(sc: ProviderEvent.Content) {

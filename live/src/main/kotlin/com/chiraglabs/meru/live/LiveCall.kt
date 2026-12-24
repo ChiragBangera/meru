@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -21,7 +22,12 @@ import java.util.concurrent.Executors
  * foreground service keeps it running when the app isn't open. Only the existing Tools and
  * MeruPort implementations perform writes.
  */
-internal class LiveCall(context: Context) {
+internal class LiveCall(
+    context: Context,
+    /** Test hooks: a key without Android's key store, and a local WebSocket instead of Gemini. */
+    private val readKey: (SharedPreferences, String) -> String = LiveKeys::read,
+    private val socketUrl: String = GEMINI_SOCKET_URL,
+) {
     private val host = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     /** The app screen, while it's open: keep it awake during a session. */
@@ -68,11 +74,12 @@ internal class LiveCall(context: Context) {
     /** What Meru is doing, for the widget. */
     var doing: String? = null
         private set
-    /** An action is running. It finishes even if you hang up. */
-    @Volatile var saving = false
-        private set
+    /** The call that is changing something in Meru right now. That finishes even if you hang up. */
+    @Volatile private var changing: CallEvents? = null
+    val saving get() = changing != null
     /** You have been heard in this call. */
-    val heard get() = (audio?.lastVoiceAt ?: 0L) > 0L
+    val heard get() = spoke || (audio?.lastVoiceAt ?: 0L) > 0L
+    private var spoke = false
     /** More was said while connecting than can be kept. */
     val overflow get() = kept.full
     private var toolBusy by mutableStateOf(false)
@@ -110,9 +117,9 @@ internal class LiveCall(context: Context) {
         tools = null
         again = false
         doing = null
+        spoke = false
         kept = KeptWords()
         val words = kept
-        val began = SystemClock.elapsedRealtime()
         quiet = QuietTimer(SystemClock.elapsedRealtime(), options.waitMs)
         screen?.invoke(true)
         // First of all the microphone: what is said from now on is kept until Gemini is ready.
@@ -120,9 +127,11 @@ internal class LiveCall(context: Context) {
             return end("Microphone unavailable. You can still type.")
         }
         job = scope.launch {
+            // From the tap, whatever it is that takes so long.
+            launch { delay(CONNECT); if (generation == current && !ready && !again) end(NO_ANSWER) }
             try {
                 val keys = async(Dispatchers.IO) {
-                    LiveKeys.read(prefs, "key") to LiveKeys.read(prefs, "tavily")
+                    readKey(prefs, "key") to readKey(prefs, "tavily")
                 }
                 val port = if (settings.pretend) fake else {
                     val (real, why) = withContext(Dispatchers.IO) { LiveHost.findMeru(host) }
@@ -143,20 +152,18 @@ internal class LiveCall(context: Context) {
                     Brain.tools(report = "report" in port.actions, actions = port.actions), false,
                     { name, args ->
                         synchronized(engine) {
-                            if (generation != current) JSONObject().put("error", "session ended")
+                            // Hung up before it began: not done. In the middle of several: the rest is done too.
+                            if (!events.begin(generation == current)) JSONObject().put("error", "session ended")
                             else {
                                 events.working(name)
-                                saving = true
-                                try {
-                                    engine.run(name, args).also { if (generation != current) events.late(name, it) }
-                                } finally { main.post { saving = false } }
+                                engine.run(name, args)
                             }
                         }
                     },
                     { if (current == generation) audio else null }, events, settings.waitMs,
                     isWrite = Brain::changed,
                     claimCheck = true, latinOnly = true, numberCheck = true,
-                    talkBack = settings.talkBack,
+                    talkBack = settings.talkBack, socketUrl = socketUrl,
                 )
                 socket = session
                 session.start()
@@ -164,7 +171,6 @@ internal class LiveCall(context: Context) {
                     delay(50)
                     playing = audio?.speaking == true
                     if (!playing && goodbye) { end(); break }
-                    if (!ready && !again && SystemClock.elapsedRealtime() - began > CONNECT) { end(NO_ANSWER); break }
                     if (quiet.expired(SystemClock.elapsedRealtime(), if (transmit) audio?.lastVoiceAt ?: 0L else 0L,
                             playing || toolBusy || undoing)) {
                         end(if (ready) null else NO_ANSWER)
@@ -203,9 +209,7 @@ internal class LiveCall(context: Context) {
             }
         }
         override fun ready() {
-            words.release { socket?.sendMic(it) }
-            // Held to talk and let go before it was connected: that was all of it.
-            if (generation == id && holdMode && muted) socket?.endAudio()
+            words.release(end = { socket?.endAudio() }) { socket?.sendMic(it) }
             post {
                 ready = true
                 chat.phase = Phase.Listening
@@ -236,14 +240,27 @@ internal class LiveCall(context: Context) {
                 else "Looking up " + message.substringAfter("searching: ")
         }
         fun working(name: String) = post { toolBusy = true; doing = doingOf(name); chat.phase = Phase.Working }
-        /** You hung up while it was being done: it is done all the same, so it is shown. */
-        fun late(name: String, result: JSONObject) { main.post { conversation.result(name, result) } }
-        override fun tool(name: String, args: JSONObject, result: JSONObject) = post {
-            toolBusy = false
-            chat.result(name, result)
-            // An action's error is written for the model ("the user hasn't asked…"), which says what
-            // went wrong in plain words; showing it on screen confused people (16 Dec 2026).
-            if (result.optBoolean("ok")) chat.error = null
+        /** The thread that is doing the actions that were asked for together. */
+        private var acting: Thread? = null
+        fun begin(live: Boolean): Boolean {
+            if (live) acting = Thread.currentThread()
+            return acting === Thread.currentThread()
+        }
+        override fun acting(actions: List<String>) { if (generation == id && actions.any { it in ActionResults.WRITES }) changing = this }
+        override fun acted() { main.post { if (changing === this) changing = null } }
+        override fun tool(name: String, args: JSONObject, result: JSONObject) = late(name, result)
+        override fun late(name: String, result: JSONObject) {
+            // Decided on the main thread, where a hang-up happens too: what was done is always shown.
+            main.post {
+                conversation.result(name, result)
+                if (generation == id && active) {
+                    quiet.touch(SystemClock.elapsedRealtime())
+                    toolBusy = false
+                    // An action's error is written for the model ("the user hasn't asked…"), which says what
+                    // went wrong in plain words; showing it on screen confused people (16 Dec 2026).
+                    if (result.optBoolean("ok")) chat.error = null
+                }
+            }
         }
         override fun claimCaught(reply: String) = post {
             chat.phase = Phase.Working
@@ -357,6 +374,7 @@ internal class LiveCall(context: Context) {
     fun showTranscript() {
         typing = true
         closeAudio()
+        if (!ready) kept.finish()
     }
 
     fun showVoice() {
@@ -371,6 +389,7 @@ internal class LiveCall(context: Context) {
         quiet.touch(SystemClock.elapsedRealtime())
         muted = !muted
         transmit = !muted && audio != null
+        if (muted && !ready) kept.finish()
         // A tap after holding switches to hands-free.
         if (!muted) holdMode = false
     }
@@ -391,7 +410,7 @@ internal class LiveCall(context: Context) {
         quiet.touch(SystemClock.elapsedRealtime())
         muted = true
         transmit = false
-        socket?.endAudio()
+        if (kept.finish()) socket?.endAudio()
     }
 
     /** What was just saved, with its time the way this phone shows times. */
@@ -401,16 +420,20 @@ internal class LiveCall(context: Context) {
     private fun openAudio(failed: () -> Unit): Boolean {
         if (host.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
         val words = kept
+        val route = options.route
         val channel = CallAudio(host, { if (transmit) words.add(it) },
-            { if (transmit) socket?.localBargeIn() }, options.route, options.boost)
+            { if (transmit) socket?.localBargeIn() }, route, options.boost)
         audio = channel
         transmit = !muted
         proximity()
         sound.execute {
-            if (audio === channel && runCatching { channel.start() }.isFailure) {
+            if (audio !== channel) return@execute
+            if (runCatching { channel.start() }.isFailure) {
                 channel.stop()
                 main.post { if (audio === channel) { closeAudio(); failed() } }
             }
+            // Another output was chosen while it was starting.
+            else main.post { if (audio === channel && options.route != route) route(options.route) }
         }
         return true
     }
@@ -452,6 +475,7 @@ internal class LiveCall(context: Context) {
         transmit = false
         playing = false
         val old = audio
+        spoke = heard
         audio = null
         proximity()
         if (old != null) sound.execute { old.stop() }

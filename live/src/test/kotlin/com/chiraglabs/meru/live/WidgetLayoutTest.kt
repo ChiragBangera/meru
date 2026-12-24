@@ -130,4 +130,24 @@ class WidgetLayoutTest {
         assertEquals(R.layout.widget_compact, LiveWidget.sizeFor(84f, 84f))
         assertEquals(R.layout.widget_compact, LiveWidget.sizeFor(40f, 40f))
     }
+
+    /** A save that failed must never look like an ordinary wave. */
+    @Test fun badNewsInTheMiddleOfACallIsReadableInEverySize() {
+        val failed = "That didn’t save. Say it another way."
+        val full = WidgetFace.of(Seen(true, Phase.Connecting, heard = true, overflow = true))
+        for (size in sizes - R.layout.widget_compact) {
+            assertTrue(failed.trimEnd('.') in draw(size, live(Phase.Listening) { copy(error = failed) }).words())
+            assertTrue(full.hint in draw(size, full).words())
+        }
+    }
+
+    @Test fun whenNothingMovesEveryStateHasWords() {
+        for (size in sizes - R.layout.widget_compact) for (phase in Phase.entries - Phase.Ready - Phase.Done)
+            assertTrue("$phase", draw(size, live(phase), moving = false).words().isNotEmpty())
+    }
+
+    @Test fun theSmallestShowsOneSignAtATime() {
+        val over = WidgetFace.of(Seen(false, Phase.Done, done = "Lunch", sinceSave = 0))
+        assertFalse(draw(R.layout.widget_compact, over).has(R.id.tick))
+    }
 }

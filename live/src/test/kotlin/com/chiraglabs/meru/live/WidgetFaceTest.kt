@@ -121,4 +121,7 @@ class WidgetFaceTest {
         assertFalse(w.push(0f))
         assertTrue(w.push(.5f))
     }
+
+    @Test fun wordsThatWereLostHaveToBeSaidAgain() =
+        assertEquals("Tap and say it again", WidgetFace.of(Seen(active = false, phase = Phase.Done, heard = true, error = NO_ANSWER)).hint)
 }

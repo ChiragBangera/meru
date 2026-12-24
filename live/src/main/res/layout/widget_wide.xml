@@ -8,7 +8,7 @@
       <TextView android:id="@+id/label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FAF6F0" android:textSize="15sp" android:maxLines="1" android:ellipsize="end" android:visibility="gone" android:fontFamily="sans-serif-medium" />
       <TextView android:id="@+id/hint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#D8CBBB" android:textSize="12.5sp" android:maxLines="1" android:ellipsize="end" android:visibility="gone" android:layout_marginStart="8dp" />
     </LinearLayout>
-    <FrameLayout android:id="@+id/wave" android:layout_width="match_parent" android:layout_height="32dp" android:importantForAccessibility="noHideDescendants">
+    <FrameLayout android:id="@+id/wave" android:layoutDirection="ltr" android:layout_width="match_parent" android:layout_height="32dp" android:importantForAccessibility="noHideDescendants">
         <LinearLayout android:id="@+id/bars" android:layout_width="match_parent" android:layout_height="32dp" android:layout_gravity="center" android:orientation="horizontal">
             <ImageView android:id="@+id/bar0" style="@style/WidgetBar" />
             <ImageView android:id="@+id/bar1" style="@style/WidgetBar" />

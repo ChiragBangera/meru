@@ -43,10 +43,12 @@ class LiveService : Service() {
     private var watching: Job? = null
     private var watched: Conversation? = null
     private var startedAt = -Tap.TOO_SOON
+    private var lastStart = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStart = startId
         val call = Live.call(this)
         val now = SystemClock.elapsedRealtime()
         val tap = when (intent?.action) {
@@ -56,7 +58,7 @@ class LiveService : Service() {
             else -> null
         }
         // Android needs the notification at once, whatever the action.
-        if (!foreground(notification(if (tap == Tap.Start) CALLING else face(call, Long.MAX_VALUE)))) { stopSelf(); return START_NOT_STICKY }
+        if (!foreground(notification(if (tap == Tap.Start) CALLING else face(call, Long.MAX_VALUE)))) { stopSelf(startId); return START_NOT_STICKY }
         when (tap) {
             Tap.Start -> {
                 startedAt = now
@@ -68,6 +70,7 @@ class LiveService : Service() {
                 } else {
                     // Setup isn't done: open the app if Android allows it, and the widget opens it from now on.
                     runCatching { startActivity(LiveHost.open(this, LiveWidget.TALK).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    scope.launch(Dispatchers.Default) { LiveWidget.refresh(this@LiveService) }
                 }
             }
             Tap.End -> call.end()
@@ -97,7 +100,8 @@ class LiveService : Service() {
 
     /** Follows the call: the widget and the notification change with it, and end with it. */
     private fun watch(call: LiveCall) {
-        if (call.active && watched === call.chat && watching?.isActive == true) return
+        // The same one also shows how the call ended: what was saved just before a hang-up stays its moment.
+        if (watched === call.chat && watching?.isActive == true) return
         watching?.cancel()
         val chat = call.chat
         watched = chat
@@ -144,10 +148,8 @@ class LiveService : Service() {
             }
             if (!call.active) {
                 withContext(Dispatchers.Default) { LiveWidget.rest(this@LiveService) }
-                if (!call.active) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                }
+                // Not if a tap is already on its way: its start is still to come.
+                if (!call.active && stopSelfResult(lastStart)) stopForeground(STOP_FOREGROUND_REMOVE)
             }
         }
     }
