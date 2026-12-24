@@ -527,4 +527,12 @@ class AfterLookupTest {
         look("Log twenty push ups and look up how many I should do a day"); ok("count", run("add_count", "habit" to "h6", "amount" to 20, "said" to "twenty push ups"))
         look("Log my run and look up the weather tomorrow"); ok("run", run("check_habit", "habit" to "h4", "said" to "run"))
     }
+
+    /** From the phone: Gemini planned something without saying what. Meru's own answer tells it what is missing. */
+    @Test fun aPlanWithoutANameIsAnsweredByMeru() {
+        look("Find out how long it takes to clean a chain, and plan it for tomorrow evening")
+        run("plan", "do" to "suggest", "items" to JSONArray().put(JSONObject().put("day", "2026-12-16").put("time", "18:00").put("minutes", 30)))
+        assertEquals(1, planned.size)
+        no("but a wrong name isn't", run("plan", "do" to "suggest", "items" to JSONArray().put(JSONObject().put("item", "t2").put("time", "18:00"))))
+    }
 }

@@ -31,8 +31,10 @@ internal class GeminiPageExtractor(
             - Only what the request names: leave out related or similar items it doesn't name.
             - Upcoming only: leave out anything dated before today, unless the request asks about the past.
               Pages are often out of date; if every dated item on them has passed, say so in the MISSING line.
+            - Asked how long something takes, how it is done or anything else that isn't an event: answer just that, such as
+              "30 to 60 minutes" or the steps, from every part that says it. Dates and start times don't matter then and aren't missing.
             - Compact lines, one item per line, no prose, no intro, at most 1800 characters.
-            - Dated items, one per line, exactly:  YYYY-MM-DD | full title | HH:MM | Area/City
+            - Dated items (events, matches, deadlines), one per line, exactly:  YYYY-MM-DD | full title | HH:MM | Area/City
               With no start time in the source:   YYYY-MM-DD | full title | no time
               Spanning several days:              YYYY-MM-DD | full title | no time | YYYY-MM-DD (the last day)
               When there are at most five, add at the end what the source gives for that same item:
@@ -42,7 +44,7 @@ internal class GeminiPageExtractor(
             - Times as HH:MM 24-hour with the time zone the source states, as an IANA zone or UTC. Look for where the source
               says which time zone its times are in. If it gives the local time where it happens, write that place's IANA zone.
               Never convert times yourself, and never make up a time the source doesn't give.
-            - If the source lacks part of what's needed (e.g. it has dates but no start times), add a final line:
+            - If the source lacks part of what the request itself asks for (e.g. events with no start times), add a final line:
               MISSING: <what is missing>
             - If the source doesn't answer the request at all, reply exactly: NOT FOUND
             SOURCE: $title

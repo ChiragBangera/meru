@@ -189,7 +189,7 @@ internal class WebEvidence(
         val way = when (does) { "set" -> SET; "hours" -> HOURS; "change" -> CHANGES; else -> PLANS }
         val words = asked()
         val asking = requests(way, words, strict).ifEmpty { return notAsked() }
-        val items = a.optJSONArray("items").let { l -> (0 until (l?.length() ?: 0)).map { l!!.optJSONObject(it)?.optString("item").orEmpty() } }
+        val items = a.optJSONArray("items").let { l -> (0 until (l?.length() ?: 0)).map { l!!.optJSONObject(it)?.optString("item").orEmpty() } }.filter { it.isNotBlank() }
         return if (asking.any { MANY.containsMatchIn(it) || ALL.containsMatchIn(it) } || items.all { meant(it, asking, words) }) null else unnamed()
     }
 

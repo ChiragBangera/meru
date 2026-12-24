@@ -1184,7 +1184,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         all.firstOrNull { it.first == key }?.let { return it }
         if (key != null) return "there is no open task or habit $r. Use find"
         all.filter { it.second.equals(r, true) }.ifEmpty { all.filter { r.isNotEmpty() && names(it.second, r.lowercase()) } }.let { hits ->
-            return hits.singleOrNull() ?: if (hits.isEmpty()) "no task or habit called \"$r\". Use find" else "\"$r\" could be ${hits.take(5).joinToString { "${it.first.replace(":", "")} ${it.second}" }}. Ask which one"
+            return hits.singleOrNull() ?: if (hits.isEmpty()) (if (r.isEmpty()) "say which item" else "no task or habit called \"$r\". Use find") + ". Something new: add_task first, then plan it" else "\"$r\" could be ${hits.take(5).joinToString { "${it.first.replace(":", "")} ${it.second}" }}. Ask which one"
         }
     }
 

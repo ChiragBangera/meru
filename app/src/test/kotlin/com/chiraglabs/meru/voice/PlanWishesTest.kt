@@ -1209,4 +1209,10 @@ class PlanWishesTest {
         say("My work days are long", "hours") { put("work_days", JSONArray()) ; put("work_days", "none") }
         assertEquals(was, hours.state.value)
     }
+
+    @Test fun `something new is added before it is planned`() = runBlocking<Unit> {
+        three()
+        val r = say("Plan cleaning a chain for this evening", "suggest") { put("items", JSONArray().put(JSONObject().put("time", "20:00").put("minutes", 30))) }
+        assertTrue(r.toString(), r.optString("error").contains("add_task first"))
+    }
 }
