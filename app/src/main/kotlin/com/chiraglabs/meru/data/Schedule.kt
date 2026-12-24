@@ -78,6 +78,18 @@ object Schedule {
             .toInstant()
             .toEpochMilli()
 
+    /** The day before [day]. */
+    fun dayBefore(day: Long): Long = dateToMillis(localDate(day).minusDays(1))
+
+    fun dayAfter(day: Long): Long = dateToMillis(localDate(day).plusDays(1))
+
+    /** Whether [at] can be the real time of something kept on [day]: that day, or the night after it. */
+    fun timeKnown(at: Long, day: Long): Boolean {
+        val time = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
+        return time.toLocalDate() == localDate(day) ||
+            time.toLocalDate() == localDate(day).plusDays(1) && time.hour * 60 + time.minute < DAY_STARTS_MINUTE
+    }
+
     private fun localDate(epochMillis: Long): LocalDate =
         Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDate()
 

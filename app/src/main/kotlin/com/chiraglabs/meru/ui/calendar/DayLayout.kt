@@ -1,6 +1,6 @@
 package com.chiraglabs.meru.ui.calendar
 
-/** Where things go on a day: pure sums, shared by Day, Week, Month and Plan tomorrow. */
+/** Where things go on a day: pure sums, shared by Day, Week and Month. */
 
 /** A block's place when others happen at the same time: the [index]th of [of] side by side. */
 data class Lane(val index: Int, val of: Int)

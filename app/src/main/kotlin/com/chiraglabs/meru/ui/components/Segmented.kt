@@ -140,7 +140,7 @@ fun <T> MeruSegmented(
                                 fontSize = if (height < 36.dp) 12.sp else 13.sp,
                                 fontWeight = FontWeight.ExtraBold,
                             )
-                            // A long label ("After a moment") at a large font on a narrow phone
+                            // A long label ("After a habit") at a large font on a narrow phone
                             // shrinks to fit its segment instead of being cut off.
                             BasicText(
                                 text = label,

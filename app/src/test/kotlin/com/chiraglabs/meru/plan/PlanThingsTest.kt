@@ -7,7 +7,6 @@ import com.chiraglabs.meru.calendar.CalendarSource
 import com.chiraglabs.meru.data.CompletionEntity
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.PlanOverrideEntity
@@ -31,7 +30,6 @@ class PlanThingsTest {
     private val zone = ZoneId.of("Asia/Kolkata")
     private val tuesday = LocalDate.of(2026, 12, 22)
     private fun millis(d: LocalDate, minute: Int = 0) = d.atStartOfDay(zone).toInstant().toEpochMilli() + minute * 60_000L
-    private val moments = listOf(MomentEntity(id = 1, name = "Waking up", minuteOfDay = 390), MomentEntity(id = 7, name = "Bedtime", minuteOfDay = 1350))
     private val hours = Hours(DayOfWeek.entries.take(5).toSet(), start = 570, end = 1110, after = 30, until = 1410, before = 30)
 
     private fun habit(id: Long, minutes: Double? = null, at: Int? = null, weekly: Int? = null) = HabitEntity(
@@ -50,9 +48,9 @@ class PlanThingsTest {
         overrides: List<PlanOverrideEntity> = emptyList(), rest: List<RestDayEntity> = emptyList(), date: LocalDate = tuesday, now: Int = 1110,
         read: CalendarRead = CalendarRead(Access.ON, events), planning: Planning = Planning(hours), running: Running? = null,
     ): Facts {
-        val book = PlanBook(moments, habits.map { planVersionOf(it, it.createdAt) }, overrides, rest, habits, zone)
+        val book = PlanBook(habits.map { planVersionOf(it, it.createdAt) }, overrides, rest, habits, zone)
         val scores = habits.associate { it.id to PlanScore.score(it, book, done, emptyList(), millis(tuesday)) }
-        return PlanThings.of(date, tuesday.atTime(now / 60, now % 60), habits, scores, book, moments, tasks, read, planning, running, zone)
+        return PlanThings.of(date, tuesday.atTime(now / 60, now % 60), habits, scores, book, tasks, read, planning, running, zone)
     }
 
     private fun task(id: Long, due: LocalDate? = null, at: Int? = null, minutes: Int? = 30) =

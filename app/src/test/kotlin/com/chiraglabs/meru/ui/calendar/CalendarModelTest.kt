@@ -4,7 +4,6 @@ import com.chiraglabs.meru.data.CompletionEntity
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.HabitScore
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.PlanOverrideEntity
@@ -14,8 +13,6 @@ import com.chiraglabs.meru.data.TrackingMode
 import com.chiraglabs.meru.data.planVersionOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -29,31 +26,26 @@ class CalendarModelTest {
     private fun day(n: Long) = tuesday.plusDays(n).atStartOfDay(zone).toInstant().toEpochMilli()
     private val today = day(0)
     private fun at(d: Long, minute: Int) = d + minute * 60_000L
-    private val waking = MomentEntity(id = 1, name = "Waking up", minuteOfDay = 6 * 60 + 15)
-    private val coffee = MomentEntity(id = 2, name = "Coffee", minuteOfDay = 6 * 60 + 30)
-    private val lunch = MomentEntity(id = 4, name = "Lunch", minuteOfDay = 13 * 60)
-    private val bedtime = MomentEntity(id = 7, name = "Bedtime", minuteOfDay = 22 * 60 + 30)
-    private val moments = listOf(waking, coffee, lunch, bedtime)
 
     private fun habit(
-        id: Long, title: String, kind: PlanKind, minute: Int? = null, moment: MomentEntity? = null,
+        id: Long, title: String, kind: PlanKind, minute: Int? = null,
         tracking: TrackingMode = TrackingMode.DONE, target: Double = 1.0, unit: String = "", weekdays: String? = null,
     ) = HabitEntity(
-        id = id, title = title, createdAt = day(-30), planKind = kind.ordinal, momentId = moment?.id, planMinute = minute,
+        id = id, title = title, createdAt = day(-30), planKind = kind.ordinal, planMinute = minute,
         trackingMode = tracking.ordinal, target = target, unit = unit,
         frequencyMode = if (weekdays != null) FrequencyMode.WEEKDAYS.ordinal else FrequencyMode.DAILY.ordinal,
         weekdays = weekdays ?: "1,2,3,4,5,6,7",
     )
 
-    private val meditate = habit(1, "Meditate", PlanKind.MOMENT, 10, coffee, TrackingMode.MINUTES, 20.0)
+    private val meditate = habit(1, "Meditate", PlanKind.CLOCK, 6 * 60 + 40, TrackingMode.MINUTES, 20.0)
     private val deep = habit(2, "Deep work", PlanKind.CLOCK, 9 * 60 + 30, tracking = TrackingMode.MINUTES, target = 50.0, weekdays = "1,2,3,4,5")
-    private val read = habit(3, "Read", PlanKind.MOMENT, 20, lunch, TrackingMode.COUNT, 20.0, "pages")
-    private val sunset = habit(4, "Digital sunset", PlanKind.MOMENT, -30, bedtime)
+    private val read = habit(3, "Read", PlanKind.CLOCK, 13 * 60 + 20, TrackingMode.COUNT, 20.0, "pages")
+    private val sunset = habit(4, "Digital sunset", PlanKind.CLOCK, 22 * 60 + 0)
     private val water = habit(5, "Water", PlanKind.ANYTIME, tracking = TrackingMode.COUNT, target = 8.0, unit = "glasses")
     private val habits = listOf(meditate, deep, read, sunset, water)
 
     private fun book(overrides: List<PlanOverrideEntity> = emptyList()) =
-        PlanBook(moments, habits.map { planVersionOf(it, day(-30)) }, overrides, emptyList(), habits, zone)
+        PlanBook(habits.map { planVersionOf(it, day(-30)) }, overrides, emptyList(), habits, zone)
 
     private fun scores(b: PlanBook, completions: List<CompletionEntity>): Map<Long, HabitScore> =
         habits.associate { it.id to PlanScore.score(it, b, completions, emptyList(), today) }
@@ -61,9 +53,9 @@ class CalendarModelTest {
     private val keptToday = listOf(CompletionEntity(habitId = 1, day = today, value = 20.0, createdAt = at(today, 6 * 60 + 42)))
 
     @Test
-    fun `day places kept, now and planned blocks, all-day water, moments and a now line`() {
+    fun `day places kept, now and planned blocks, all-day water and a now line`() {
         val b = book()
-        val ui = CalendarModel.day(habits, scores(b, keptToday), b, moments, emptyList(), today, today, at(today, 6 * 60 + 45), is24 = false, zone = zone)
+        val ui = CalendarModel.day(habits, scores(b, keptToday), b, emptyList(), today, today, at(today, 6 * 60 + 45), is24 = false, zone = zone)
         assertEquals("1 KEPT · 4 TO GO", ui.kicker)
         assertTrue(ui.title.startsWith("Tuesday, 6 October"))
         assertEquals(listOf("Water"), ui.allDay.map { it.title })
@@ -73,8 +65,7 @@ class CalendarModelTest {
         assertEquals(BlockLook.PLANNED, ui.blocks.first { it.title == "Deep work" }.look)
         assertEquals("9:30–10:20 am · hold to move", ui.blocks.first { it.title == "Deep work" }.meta)
         assertEquals("1:20–1:40 pm · 20 pages", ui.blocks.first { it.title == "Read" }.meta)
-        assertEquals("10 pm · before bedtime", ui.blocks.first { it.title == "Digital sunset" }.meta)
-        assertEquals(listOf("Coffee", "Lunch", "Bedtime"), ui.moments.map { it.name })
+        assertEquals("10 pm · hold to move", ui.blocks.first { it.title == "Digital sunset" }.meta)
         assertEquals(6 * 60 + 45, ui.nowMinute)
         assertEquals(listOf(6 * 60 + 42), ui.starts.map { it.minute })
     }
@@ -82,7 +73,7 @@ class CalendarModelTest {
     @Test
     fun `the habit inside its window is now, with a start button and its window`() {
         val b = book()
-        val ui = CalendarModel.day(habits, scores(b, emptyList()), b, moments, emptyList(), today, today, at(today, 9 * 60 + 40), is24 = false, zone = zone)
+        val ui = CalendarModel.day(habits, scores(b, emptyList()), b, emptyList(), today, today, at(today, 9 * 60 + 40), is24 = false, zone = zone)
         val dw = ui.blocks.first { it.title == "Deep work" }
         assertEquals(BlockLook.NOW, dw.look)
         assertTrue(dw.startable)
@@ -95,7 +86,6 @@ class CalendarModelTest {
     fun `the day is one stretch to scale, so any time can be tapped`() {
         val segs = CalendarModel.segments(
             blocks = listOf(400 to 420, 570 to 620, 800 to 820, 1320 to 1340),
-            moments = listOf(390, 780, 1350),
             now = 462,
             dayStart = CalendarModel.DAY_START,
             dayEnd = 24 * 60,
@@ -109,15 +99,15 @@ class CalendarModelTest {
         assertEquals(t.y(10 * 60) - t.y(9 * 60), t.y(15 * 60) - t.y(14 * 60), 0.01f)
         assertEquals(14 * 60 + 15, t.minuteAt(t.y(14 * 60 + 15) + 0.1f))
         // Something before 5 am pulls the start back to its hour.
-        assertEquals(4 * 60, CalendarModel.segments(listOf(4 * 60 + 20 to 4 * 60 + 40), emptyList(), null, 5 * 60, 24 * 60).single().from)
+        assertEquals(4 * 60, CalendarModel.segments(listOf(4 * 60 + 20 to 4 * 60 + 40), null, 5 * 60, 24 * 60).single().from)
     }
 
     @Test
     fun `a one-day move shows at its new time and a weekend skips weekday habits`() {
         val b = book(listOf(PlanOverrideEntity(habitId = 2, day = today, minute = 10 * 60 + 30, durationMinutes = 50)))
-        val ui = CalendarModel.day(habits, scores(b, emptyList()), b, moments, emptyList(), today, today, at(today, 7 * 60), is24 = false, zone = zone)
+        val ui = CalendarModel.day(habits, scores(b, emptyList()), b, emptyList(), today, today, at(today, 7 * 60), is24 = false, zone = zone)
         assertEquals(10 * 60 + 30, ui.blocks.first { it.title == "Deep work" }.from)
-        val saturday = CalendarModel.day(habits, scores(b, emptyList()), b, moments, emptyList(), day(4), today, at(today, 7 * 60), is24 = false, zone = zone)
+        val saturday = CalendarModel.day(habits, scores(b, emptyList()), b, emptyList(), day(4), today, at(today, 7 * 60), is24 = false, zone = zone)
         assertTrue(saturday.blocks.none { it.title == "Deep work" })
         assertTrue(saturday.kicker.endsWith("PLANNED"))
     }
@@ -130,7 +120,7 @@ class CalendarModelTest {
             TaskEntity(id = 2, title = "Call mom", dueAt = at(today, 19 * 60 + 30)),
             TaskEntity(id = 3, title = "Groceries", dueAt = today, allDay = true),
         )
-        val ui = CalendarModel.day(habits, scores(b, emptyList()), b, moments, tasks, today, today, at(today, 7 * 60), is24 = false, zone = zone)
+        val ui = CalendarModel.day(habits, scores(b, emptyList()), b, tasks, today, today, at(today, 7 * 60), is24 = false, zone = zone)
         assertEquals("6 pm · task · monthly", ui.blocks.first { it.title == "Pay rent" }.meta)
         assertEquals("7:30 pm · task", ui.blocks.first { it.title == "Call mom" }.meta)
         assertTrue(ui.allDay.any { it.title == "Groceries" })
@@ -200,23 +190,23 @@ class CalendarModelTest {
         val done = CalendarModel.week(habits, scores(b, emptyList()), b, listOf(weekly.copy(done = true)), today, today, at(today, 7 * 60), zone = zone)
         assertTrue(done.columns[1].items.none { it.title == "Bins out" })
         // Day shows the preview at its time too.
-        val dayUi = CalendarModel.day(habits, scores(b, emptyList()), b, moments, listOf(weekly), day(1), today, at(today, 7 * 60), is24 = false, zone = zone)
+        val dayUi = CalendarModel.day(habits, scores(b, emptyList()), b, listOf(weekly), day(1), today, at(today, 7 * 60), is24 = false, zone = zone)
         assertEquals(BlockLook.TASK, dayUi.blocks.single { it.title == "Bins out" }.look)
     }
 
     @Test
     fun `day words for a past, empty and later day`() {
         val b = book()
-        val past = CalendarModel.day(habits, scores(b, keptToday), b, moments, emptyList(), day(-1), today, at(today, 7 * 60), is24 = false, zone = zone)
+        val past = CalendarModel.day(habits, scores(b, keptToday), b, emptyList(), day(-1), today, at(today, 7 * 60), is24 = false, zone = zone)
         assertTrue(past.kicker.startsWith("0 KEPT"))
         assertTrue(past.kicker.contains("MISSED"))
-        val later = CalendarModel.day(habits, scores(b, emptyList()), b, moments, emptyList(), day(3), today, at(today, 7 * 60), is24 = false, zone = zone)
+        val later = CalendarModel.day(habits, scores(b, emptyList()), b, emptyList(), day(3), today, at(today, 7 * 60), is24 = false, zone = zone)
         assertEquals("5 PLANNED", later.kicker)
-        val empty = CalendarModel.day(emptyList(), emptyMap(), b, moments, emptyList(), day(3), today, at(today, 7 * 60), is24 = false, zone = zone)
+        val empty = CalendarModel.day(emptyList(), emptyMap(), b, emptyList(), day(3), today, at(today, 7 * 60), is24 = false, zone = zone)
         assertEquals("NOTHING PLANNED", empty.kicker)
         // A task late in the evening never runs past midnight.
         val late = TaskEntity(id = 4, title = "Late", dueAt = at(today, 23 * 60 + 50), durationMinutes = 45)
-        val ui = CalendarModel.day(habits, scores(b, emptyList()), b, moments, listOf(late), today, today, at(today, 7 * 60), is24 = false, zone = zone)
+        val ui = CalendarModel.day(habits, scores(b, emptyList()), b, listOf(late), today, today, at(today, 7 * 60), is24 = false, zone = zone)
         assertEquals(24 * 60, ui.blocks.single { it.title == "Late" }.to)
     }
 
@@ -244,20 +234,6 @@ class CalendarModelTest {
         assertEquals(12 * 60, d.axisTo)
     }
 
-    @Test
-    fun `a habit started late on four of six days gets a suggestion`() {
-        val b = book()
-        val late = listOf(1L, 2L, 3L, 5L).map { CompletionEntity(habitId = 3, day = day(-it), value = 20.0, createdAt = at(day(-it), 21 * 60 + 40)) }
-        val onTime = listOf(4L, 6L).map { CompletionEntity(habitId = 3, day = day(-it), value = 20.0, createdAt = at(day(-it), 13 * 60 + 25)) }
-        val s = CalendarModel.suggestion(read, PlanScore.score(read, b, late + onTime, emptyList(), today), b, day(1), zone)
-        assertNotNull(s)
-        assertEquals(4, s!!.late)
-        assertEquals(6, s.of)
-        assertEquals(21 * 60 + 30, s.minute)
-        assertEquals(21 * 60 + 30, s.usualStart)
-        assertNull(CalendarModel.suggestion(read, PlanScore.score(read, b, onTime, emptyList(), today), b, day(1), zone))
-    }
-
     // ── Planned times (PRD 4 phase A) ────────────────────────────────────
 
     private val pack = TaskEntity(id = 31, title = "Pack", dueAt = day(1), allDay = true, durationMinutes = 30, plannedDay = tuesday.toEpochDay(), plannedMinute = 1335, plannedMinutes = 30)
@@ -265,7 +241,7 @@ class CalendarModelTest {
     @Test
     fun `a planned task is a block at its planned time, and still due on its own day`() {
         val b = book()
-        fun on(d: Long, now: Long = today) = CalendarModel.day(emptyList(), emptyMap(), b, moments, listOf(pack), d, now, at(now, 1110), is24 = false, zone = zone)
+        fun on(d: Long, now: Long = today) = CalendarModel.day(emptyList(), emptyMap(), b, listOf(pack), d, now, at(now, 1110), is24 = false, zone = zone)
         val block = on(today).blocks.single()
         assertEquals(listOf<Any>("t:31", 1335, 1365, true), listOf(block.key, block.from, block.to, block.movable))
         assertEquals("10:15–10:45 pm · task", block.meta)
@@ -287,7 +263,7 @@ class CalendarModelTest {
     @Test
     fun `a repeating task planned for tomorrow is there once`() {
         val t = pack.copy(dueAt = at(today, 9 * 60), allDay = false, recurrence = "FREQ=DAILY", plannedDay = tuesday.plusDays(1).toEpochDay())
-        val tomorrow = CalendarModel.day(emptyList(), emptyMap(), book(), moments, listOf(t), day(1), today, at(today, 480), is24 = false, zone = zone)
+        val tomorrow = CalendarModel.day(emptyList(), emptyMap(), book(), listOf(t), day(1), today, at(today, 480), is24 = false, zone = zone)
         assertEquals(listOf("t:31" to 1335), tomorrow.blocks.map { it.key to it.from })
         assertEquals(listOf("t:31"), CalendarModel.items(emptyList(), emptyMap(), book(), listOf(t), day(1), today, 480, zone).map { it.key })
     }
@@ -296,7 +272,7 @@ class CalendarModelTest {
     fun `a one-day time brings its own length`() {
         fun block(minutes: Int, h: HabitEntity = deep): DayBlock {
             val b = book(listOf(PlanOverrideEntity(habitId = h.id, day = today, minute = 1185, durationMinutes = minutes)))
-            return CalendarModel.day(habits, scores(b, emptyList()), b, moments, emptyList(), today, today, at(today, 1110), is24 = false, zone = zone).blocks.first { it.key == "h:${h.id}" }
+            return CalendarModel.day(habits, scores(b, emptyList()), b, emptyList(), today, today, at(today, 1110), is24 = false, zone = zone).blocks.first { it.key == "h:${h.id}" }
         }
         assertEquals(1185 to 1215, block(30).let { it.from to it.to })
         assertTrue(block(30).meta, block(30).meta.startsWith("7:45–8:15 pm"))

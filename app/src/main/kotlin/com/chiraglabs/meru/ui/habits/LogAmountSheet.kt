@@ -112,7 +112,9 @@ fun LogAmountSheet(
     var pickEarlier by remember { mutableStateOf(false) }
     var note by rememberSaveable { mutableStateOf("") }
 
-    val day = if (whenAt == LogWhen.YESTERDAY) yesterday else today
+    // Now, after midnight, may still be last night.
+    val now by androidx.compose.runtime.produceState(today, habit) { value = repo.logDay(habit).day }
+    val day = when (whenAt) { LogWhen.NOW -> now; LogWhen.EARLIER -> today; LogWhen.YESTERDAY -> yesterday }
     val current = if (accumulating) {
         events.filter { it.habitId == habitId && it.day == day }.sumOf { it.amount }.coerceAtLeast(0.0)
     } else {
@@ -132,7 +134,7 @@ fun LogAmountSheet(
         }
         val v = amount.toDouble()
         val sign = if (add) "+" else "−"
-        val message = "$sign${Schedule.formatAmount(v)} ${LogAmountText.unitWord(unit, amount)}".trimEnd() +
+        val message = "$sign${Schedule.formatAmount(v)} ${LogAmountText.unitWord(unit, amount)}".trimEnd() + (if (whenAt == LogWhen.NOW && day != today) " for yesterday" else "") +
             if (accumulating) " · ${habit.title}" else " · ${Schedule.formatAmount(after)} of ${Schedule.formatAmount(goal)}"
         scope.launch {
             when {

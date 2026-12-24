@@ -46,7 +46,7 @@ data class MeruItem(
     val windowStart: Int? = null,
     /** On plan until; after it the item drops off as missed. */
     val windowEnd: Int? = null,
-    /** "after lunch", "before bedtime"; empty when it has no moment. */
+    /** "after Meditate"; empty when it follows nothing. */
     val anchor: String = "",
     val done: Boolean = false,
     /** Today so far, in the habit's own unit (minutes, pages, glasses). */
@@ -163,14 +163,13 @@ data class MeruInputs(
     /** 5 Nov: every open task and today's done ones, for the card's Tasks page. */
     val tasks: List<MeruTask> = emptyList(),
     val checkIns: List<CheckIn> = emptyList(),
-    /** Waking up and Bedtime: the morning bloom, and quiet hours between them. */
+    /** When the day starts and ends: the morning bloom, and quiet hours between them. */
     val wakeMinute: Int = 7 * 60,
     val bedMinute: Int = 22 * 60 + 30,
     val quietOn: Boolean = true,
-    /** Close the day (Settings › Your day's evening time). */
+    /** From here the day card says This evening. */
     val eveningMinute: Int = 21 * 60,
     val morningOn: Boolean = true,
-    val eveningOn: Boolean = true,
     val lookBackOn: Boolean = true,
     val isSunday: Boolean = false,
     /** The habit whose timer is running: its own card takes over. */

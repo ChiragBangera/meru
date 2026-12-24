@@ -1,7 +1,6 @@
 package com.chiraglabs.meru.share
 
 import com.chiraglabs.meru.data.HabitEntity
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.TrackingMode
 import com.chiraglabs.meru.data.clockWords
 import java.time.DayOfWeek
@@ -65,13 +64,11 @@ object ShareWhens {
     private val WEEKEND_DAY = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
 
     /**
-     * Tonight: the first moment from 7 pm on (Dinner, 8:30 pm, by default),
-     * else 8 pm. Already past it: the next half hour, never after 11:30 pm.
+     * Tonight: 8:30 pm. Already past it: the next half hour, never after 11:30 pm.
      */
-    fun tonightMinute(moments: List<MomentEntity>, now: LocalDateTime): Int {
-        val planned = moments.map { it.minuteOfDay }.filter { it in EVENING_FROM until 22 * 60 }.minOrNull() ?: 20 * 60
+    fun tonightMinute(now: LocalDateTime): Int {
         val nowMinute = now.hour * 60 + now.minute
-        if (planned > nowMinute) return planned
+        if (TONIGHT > nowMinute) return TONIGHT
         val nextHalf = (nowMinute / 30 + 1) * 30
         return nextHalf.coerceAtMost(23 * 60 + 30)
     }
@@ -82,11 +79,11 @@ object ShareWhens {
         else -> today.plusDays((DayOfWeek.SATURDAY.value - today.dayOfWeek.value).toLong())
     }
 
-    fun due(choice: ShareWhen, moments: List<MomentEntity>, now: LocalDateTime): ShareDue {
+    fun due(choice: ShareWhen, now: LocalDateTime): ShareDue {
         val today = now.toLocalDate()
         return when (choice) {
             ShareWhen.TODAY -> ShareDue(today, null)
-            ShareWhen.TONIGHT -> ShareDue(today, tonightMinute(moments, now))
+            ShareWhen.TONIGHT -> ShareDue(today, tonightMinute(now))
             ShareWhen.TOMORROW -> ShareDue(today.plusDays(1), null)
             ShareWhen.WEEKEND -> ShareDue(weekend(today), null)
             ShareWhen.SOMEDAY -> ShareDue(null, null)
@@ -94,8 +91,8 @@ object ShareWhens {
     }
 
     /** The line under the chips. */
-    fun line(choice: ShareWhen, moments: List<MomentEntity>, now: LocalDateTime, is24Hour: Boolean): String {
-        val d = due(choice, moments, now)
+    fun line(choice: ShareWhen, now: LocalDateTime, is24Hour: Boolean): String {
+        val d = due(choice, now)
         return when (choice) {
             ShareWhen.TODAY -> "Today, ${DAY.format(d.day)} · shows up in Today’s list"
             ShareWhen.TONIGHT -> "Tonight, ${DAY.format(d.day)} at ${clockWords(d.minute ?: 0, is24Hour)} · lands in the evening section"
@@ -108,7 +105,7 @@ object ShareWhens {
     /** The done state's line before the title: "Tonight", "Someday". */
     fun short(choice: ShareWhen): String = choice.label
 
-    private const val EVENING_FROM = 19 * 60
+    private const val TONIGHT = 20 * 60 + 30
 }
 
 object SharePractices {

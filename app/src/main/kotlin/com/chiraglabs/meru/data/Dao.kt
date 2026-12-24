@@ -198,6 +198,9 @@ interface EffortSessionDao {
     @Query("SELECT * FROM effort_sessions WHERE habitId = :habitId AND day = :day AND source = :source ORDER BY startedAt DESC, id DESC")
     suspend fun getSessionsForDayAndSource(habitId: Long, day: Long, source: Int): List<EffortSessionEntity>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM effort_sessions WHERE habitId = :habitId AND day = :day AND startedAt >= :from)")
+    suspend fun anySince(habitId: Long, day: Long, from: Long): Boolean
+
     @Query("DELETE FROM effort_sessions WHERE id = :id")
     suspend fun deleteById(id: Long)
 
@@ -315,6 +318,9 @@ interface CountEventDao {
     @Query("DELETE FROM count_events")
     suspend fun clearAll()
 
+    @Query("SELECT COALESCE(SUM(amount), 0.0) FROM count_events WHERE habitId = :habitId AND day = :day")
+    suspend fun sumOn(habitId: Long, day: Long): Double
+
     @Query("SELECT COALESCE(SUM(amount), 0.0) FROM count_events WHERE habitId = :habitId")
     fun observeTotalForHabit(habitId: Long): Flow<Double>
 }
@@ -349,15 +355,9 @@ interface TaskCompletionDao {
     suspend fun insertAll(completions: List<TaskCompletionEntity>)
 }
 
-/** Moments, plan versions, overrides, rest days and weekly focus (Room v18). */
+/** Plan versions, overrides, rest days and weekly focus (Room v18). */
 @Dao
 interface PlanDao {
-    @Query("SELECT * FROM moments ORDER BY sortOrder ASC, minuteOfDay ASC")
-    fun observeMoments(): Flow<List<MomentEntity>>
-
-    @Query("SELECT * FROM moments ORDER BY sortOrder ASC, minuteOfDay ASC")
-    suspend fun getMoments(): List<MomentEntity>
-
     @Query("SELECT * FROM habit_plan_versions ORDER BY habitId ASC, fromDay ASC")
     fun observePlanVersions(): Flow<List<HabitPlanVersionEntity>>
 
@@ -370,12 +370,6 @@ interface PlanDao {
     /** Replaces a version that starts the same day (unique habitId + fromDay). */
     @androidx.room.Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
     suspend fun putPlanVersion(version: HabitPlanVersionEntity)
-
-    @Upsert
-    suspend fun putMoment(moment: MomentEntity): Long
-
-    @Query("DELETE FROM moments WHERE id = :id")
-    suspend fun deleteMoment(id: Long)
 
     @Query("SELECT * FROM plan_overrides")
     fun observePlanOverrides(): Flow<List<PlanOverrideEntity>>
@@ -424,12 +418,6 @@ interface PlanDao {
     suspend fun putWeeklyFocus(focus: WeeklyFocusEntity)
 
     // ── Backup restore (bulk) ───────────────────────────────────────────
-    @Query("DELETE FROM moments")
-    suspend fun clearMoments()
-
-    @androidx.room.Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
-    suspend fun insertMoments(moments: List<MomentEntity>)
-
     @Query("DELETE FROM habit_plan_versions")
     suspend fun clearPlanVersions()
 

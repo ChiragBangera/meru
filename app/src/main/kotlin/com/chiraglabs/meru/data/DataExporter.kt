@@ -19,9 +19,8 @@ data class ExportPayload(
     val countEvents: List<CountEventEntity> = emptyList(),
     /** The permanent task accomplishment logbook — backed up since v6.1. */
     val taskCompletions: List<TaskCompletionEntity> = emptyList(),
-    /** Plans and moments — backed up since format 8. Null = the file predates
+    /** Plans — backed up since format 8. Null = the file predates
      *  them, and restore fills in what the v18 migration would have. */
-    val moments: List<MomentEntity>? = null,
     val planVersions: List<HabitPlanVersionEntity>? = null,
     val planOverrides: List<PlanOverrideEntity> = emptyList(),
     val restDays: List<RestDayEntity> = emptyList(),
@@ -42,7 +41,7 @@ object DataExporter {
      * Backup format version (independent of the Room schema version).
      * v7 restores day fields snapped to local midnight so a backup moved
      * across timezones still joins streak/heatmap lookups.
-     * v8 adds moments, plan versions, overrides, rest days, weekly focus and
+     * v8 adds plan versions, overrides, rest days, weekly focus and
      * the Room v18 columns (habit plans, task stages, loggedLater).
      * v9 adds the named Board stages (Room v21).
      * v10 adds links saved for a practice (Room v22).
@@ -65,7 +64,6 @@ object DataExporter {
         "task_tags",
         "count_events",
         "task_completions",
-        "moments",
         "habit_plan_versions",
         "plan_overrides",
         "rest_days",
@@ -133,7 +131,6 @@ object DataExporter {
             o.put("deleted", h.deleted)
             o.put("createdAt", formatIso(h.createdAt))
             o.put("planKind", h.planKind)
-            o.put("momentId", h.momentId ?: JSONObject.NULL)
             o.put("afterHabitId", h.afterHabitId ?: JSONObject.NULL)
             o.put("planMinute", h.planMinute ?: JSONObject.NULL)
             o.put("windowMinutes", h.windowMinutes)
@@ -267,20 +264,6 @@ object DataExporter {
         root.put("task_completions", taskCompletionsArr)
 
         root.put(
-            "moments",
-            JSONArray().apply {
-                payload.moments.orEmpty().forEach { m ->
-                    put(
-                        JSONObject()
-                            .put("id", m.id)
-                            .put("name", m.name)
-                            .put("minuteOfDay", m.minuteOfDay)
-                            .put("sortOrder", m.sortOrder),
-                    )
-                }
-            },
-        )
-        root.put(
             "habit_plan_versions",
             JSONArray().apply {
                 payload.planVersions.orEmpty().forEach { v ->
@@ -290,7 +273,6 @@ object DataExporter {
                             .put("habitId", v.habitId)
                             .put("fromDay", formatIso(v.fromDay))
                             .put("planKind", v.planKind)
-                            .put("momentId", v.momentId ?: JSONObject.NULL)
                             .put("afterHabitId", v.afterHabitId ?: JSONObject.NULL)
                             .put("planMinute", v.planMinute ?: JSONObject.NULL)
                             .put("windowMinutes", v.windowMinutes),
@@ -395,7 +377,7 @@ object DataExporter {
 
     fun toCsvFiles(payload: ExportPayload): Map<String, String> {
         val habitsCsv = buildString {
-            appendLine("id,title,icon,category,tracking_mode,count_behavior,unit_label,linked_tag_id,target,unit,frequency_mode,weekdays,times_per_week,times_per_month,interval_days,reminder_minutes,distributed_reminder_json,steps_json,sort_order,color_key,paused_at,deleted,created_at,plan_kind,moment_id,after_habit_id,plan_minute,window_minutes,minimum_amount,why,nudge")
+            appendLine("id,title,icon,category,tracking_mode,count_behavior,unit_label,linked_tag_id,target,unit,frequency_mode,weekdays,times_per_week,times_per_month,interval_days,reminder_minutes,distributed_reminder_json,steps_json,sort_order,color_key,paused_at,deleted,created_at,plan_kind,after_habit_id,plan_minute,window_minutes,minimum_amount,why,nudge")
             payload.habits.forEach { h ->
                 appendLine(
                     listOf(
@@ -423,7 +405,6 @@ object DataExporter {
                         h.deleted,
                         formatIso(h.createdAt),
                         h.planKind,
-                        h.momentId ?: "",
                         h.afterHabitId ?: "",
                         h.planMinute ?: "",
                         h.windowMinutes,
@@ -662,6 +643,16 @@ object DataExporter {
         fun optLongOrNull(o: JSONObject, key: String): Long? =
             if (!o.has(key) || o.isNull(key)) null else o.optLong(key)
 
+        // Files from before Room v28 can plan a habit around a moment of the day, which is gone: it keeps the time it had.
+        val momentAt = list("moments") { o -> o.getLong("id") to o.getInt("minuteOfDay") }.toMap()
+        fun planOf(o: JSONObject): Pair<Int, Int?> {
+            val kind = o.optInt("planKind", PlanKind.ANYTIME.ordinal)
+            val minute = optIntOrNull(o, "planMinute")
+            if (kind != PlanKind.RETIRED.ordinal) return kind to minute
+            val at = optLongOrNull(o, "momentId")?.let(momentAt::get) ?: return PlanKind.ANYTIME.ordinal to null
+            return PlanKind.CLOCK.ordinal to (at + (minute ?: 0)).coerceIn(0, 24 * 60 - 1)
+        }
+
         val habits = list("habits") { o ->
             HabitEntity(
                 id = o.getLong("id"),
@@ -690,7 +681,6 @@ object DataExporter {
                 liveAction = o.optString("liveAction").takeIf { it == "check" || it == "log" },
                 linkedTagId = if (o.isNull("linkedTagId")) null else o.optLong("linkedTagId"),
                 distributedReminderJson = if (o.isNull("distributedReminderJson")) null else o.optString("distributedReminderJson"),
-                momentId = optLongOrNull(o, "momentId"),
                 afterHabitId = optLongOrNull(o, "afterHabitId"),
                 planMinute = optIntOrNull(o, "planMinute"),
                 windowMinutes = o.optInt("windowMinutes", DEFAULT_WINDOW_MINUTES),
@@ -701,7 +691,7 @@ object DataExporter {
                 val m = (if (o.has("minimumAmount")) h else h.copy(minimumAmount = legacyMinimum(h)))
                     // Before Meru: Normal, or Quiet when its reminder was None, as the v23 migration does.
                     .let { if (o.has("nudge")) it.copy(nudge = o.optInt("nudge", NUDGE_NORMAL).coerceIn(NUDGE_QUIET, NUDGE_FIRM)) else it.copy(nudge = legacyNudge(it)) }
-                if (o.has("planKind")) m.copy(planKind = o.optInt("planKind", PlanKind.ANYTIME.ordinal)) else withLegacyPlan(m)
+                if (o.has("planKind")) planOf(o).let { (kind, minute) -> m.copy(planKind = kind, planMinute = minute) } else withLegacyPlan(m)
             }
         }
 
@@ -806,24 +796,14 @@ object DataExporter {
             )
         }
 
-        val moments = listOrNull("moments") { o ->
-            MomentEntity(
-                id = o.getLong("id"),
-                name = o.getString("name"),
-                minuteOfDay = o.getInt("minuteOfDay"),
-                sortOrder = o.optInt("sortOrder", 0),
-            )
-        }
-
         val planVersions = listOrNull("habit_plan_versions") { o ->
             HabitPlanVersionEntity(
                 id = o.getLong("id"),
                 habitId = o.getLong("habitId"),
                 fromDay = normalizeDay(parseMillis(o, "fromDay")),
-                planKind = o.optInt("planKind", PlanKind.ANYTIME.ordinal),
-                momentId = optLongOrNull(o, "momentId"),
+                planKind = planOf(o).first,
                 afterHabitId = optLongOrNull(o, "afterHabitId"),
-                planMinute = optIntOrNull(o, "planMinute"),
+                planMinute = planOf(o).second,
                 windowMinutes = o.optInt("windowMinutes", DEFAULT_WINDOW_MINUTES),
             )
         }
@@ -890,7 +870,6 @@ object DataExporter {
             taskTags = taskTags,
             countEvents = countEvents,
             taskCompletions = taskCompletions,
-            moments = moments,
             planVersions = planVersions,
             planOverrides = planOverrides,
             restDays = restDays,

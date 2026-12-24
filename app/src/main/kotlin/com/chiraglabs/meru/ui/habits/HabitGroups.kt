@@ -7,7 +7,6 @@ import com.chiraglabs.meru.data.EffortSessionEntity
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.HabitScore
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.PlanScore
@@ -37,10 +36,8 @@ data class HabitPlanInfo(
     val group: HabitGroup,
     /** Today's window opening minute; null for any time. */
     val start: Int?,
-    /** The moment's lowercase name or the habit's title it follows, for the row line. */
+    /** The title of the habit it follows, for the row line. */
     val anchor: String? = null,
-    val anchorBefore: Boolean = false,
-    val momentId: Long? = null,
     val afterHabitId: Long? = null,
     val today: DayState? = null,
     val todayAmount: Double = 0.0,
@@ -110,7 +107,6 @@ object HabitGroups {
     fun build(
         habits: List<HabitEntity>,
         book: PlanBook,
-        moments: List<MomentEntity>,
         completions: List<CompletionEntity>,
         sessions: List<EffortSessionEntity>,
         countEvents: List<CountEventEntity>,
@@ -123,7 +119,6 @@ object HabitGroups {
         val byHabitCompletions = completions.groupBy { it.habitId }
         val byHabitSessions = sessions.groupBy { it.habitId }
         val byHabitEvents = countEvents.groupBy { it.habitId }
-        val momentName = moments.associate { it.id to it.name }
         val todayDate = Instant.ofEpochMilli(today).atZone(zone).toLocalDate()
         // "This week" on a row is the last 7 days (Read: "118 of 140 pages");
         // only "3 times a week · 1 left" counts the calendar week, Monday on.
@@ -158,18 +153,12 @@ object HabitGroups {
             }
             val nowWindow = if (restingDial == null && window != null && todayAmount <= 0.0) window.startMinute..window.endMinute else null
             val dial = restingDial ?: dialAt(nowWindow, nowMinute)
-            val anchor = when (version.planKind) {
-                PlanKind.MOMENT.ordinal -> version.momentId?.let { momentName[it] }?.lowercase()
-                PlanKind.AFTER_HABIT.ordinal -> version.afterHabitId?.let { titles[it] }
-                else -> null
-            }
+            val anchor = version.afterHabitId?.takeIf { version.planKind == PlanKind.AFTER_HABIT.ordinal }?.let { titles[it] }
             habit.id to HabitPlanInfo(
                 score = score,
                 group = groupOf(habit, window?.startMinute),
                 start = window?.startMinute,
                 anchor = anchor,
-                anchorBefore = version.planKind == PlanKind.MOMENT.ordinal && (version.planMinute ?: 0) < 0,
-                momentId = version.momentId.takeIf { version.planKind == PlanKind.MOMENT.ordinal },
                 afterHabitId = version.afterHabitId.takeIf { version.planKind == PlanKind.AFTER_HABIT.ordinal },
                 today = todayScore?.state,
                 todayAmount = if (habit.isAccumulating) byHabitEvents[habit.id].orEmpty().filter { it.day == today }.sumOf { it.amount } else todayAmount,

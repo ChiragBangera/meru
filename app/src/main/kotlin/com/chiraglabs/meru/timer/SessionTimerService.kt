@@ -52,7 +52,7 @@ class SessionTimerService : Service() {
         cardAnchor = runCatching {
             val habits = repo.allHabits.first()
             val h = habits.firstOrNull { it.id == habitId } ?: return@runCatching null
-            com.chiraglabs.meru.notifications.HabitNotifier.anchorOf(h, repo.moments.first(), habits)
+            com.chiraglabs.meru.notifications.HabitNotifier.anchorOf(h, habits)
         }.getOrNull()
     }
 
@@ -342,7 +342,7 @@ class SessionTimerService : Service() {
                     habitId = state.habitId,
                     title = state.habitTitle,
                     icon = state.habitIcon,
-                    day = Schedule.startOfDayMillis(sessionStartedAt),
+                    day = repo.timerDay(state.habitId, sessionStartedAt),
                     startedAt = sessionStartedAt,
                     endedAt = endedAt,
                     elapsedMs = elapsedMs,
@@ -366,7 +366,7 @@ class SessionTimerService : Service() {
                     reachedGoal = state.limitReached(endedAt),
                 )
                 TimerStateHolder.feedback.tryEmit(
-                    "+${formatMinutesSeconds((session.minutes * 60).toInt())} logged to ${state.habitTitle}",
+                    "+${formatMinutesSeconds((session.minutes * 60).toInt())} logged to ${state.habitTitle}" + if (session.day == Schedule.startOfDayMillis(sessionStartedAt)) "" else " for yesterday",
                 )
             } else if (log) {
                 TimerStateHolder.feedback.tryEmit("Session under 5 sec discarded")
@@ -636,7 +636,7 @@ class SessionTimerService : Service() {
         if (!com.chiraglabs.meru.notifications.NotifPrefs(this).isOn(com.chiraglabs.meru.notifications.NotifKind.TIMES_UP)) return
         com.chiraglabs.meru.notifications.NotifChannels.ensure(this)
         ensureCompletionChannel()
-        val day = Schedule.startOfDayMillis(state.sessionStartedAt)
+        val day = session.day
         var onPlan = false
         var strength: Int? = null
         runCatching {
@@ -644,7 +644,8 @@ class SessionTimerService : Service() {
             val habit = habits.firstOrNull { it.id == state.habitId } ?: return@runCatching
             val book = repo.planBook.first()
             val w = book.windowFor(habit, day)
-            val startMinute = java.time.Instant.ofEpochMilli(state.sessionStartedAt).atZone(java.time.ZoneId.systemDefault()).toLocalTime().let { it.hour * 60 + it.minute }
+            val startMinute = java.time.Instant.ofEpochMilli(state.sessionStartedAt).atZone(java.time.ZoneId.systemDefault()).toLocalTime().let { it.hour * 60 + it.minute } +
+                if (Schedule.startOfDayMillis(state.sessionStartedAt) == day) 0 else 24 * 60
             onPlan = w == null || startMinute in w.startMinute..(w.endMinute)
             val score = com.chiraglabs.meru.data.PlanScore.score(habit, book, repo.completions.first(), repo.effortSessions.first(), day)
             strength = (score.strength * 100).toInt()

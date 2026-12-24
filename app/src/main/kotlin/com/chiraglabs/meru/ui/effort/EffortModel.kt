@@ -8,7 +8,6 @@ import com.chiraglabs.meru.data.EffortSessionEntity
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.HabitScore
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.PlanScore
@@ -137,7 +136,6 @@ object EffortModel {
         book: PlanBook,
         completions: List<CompletionEntity>,
         sessions: List<EffortSessionEntity>,
-        moments: List<MomentEntity>,
         today: Long,
         nowMillis: Long,
         span: EffortSpan,
@@ -185,7 +183,7 @@ object EffortModel {
             }.sortedByDescending { it.value },
             mala = mala(scores.values),
             milestone = milestone(scored, scores, today),
-            drift = drift(scored.filter { it.pausedAt == null && it.id !in driftKept }, scores, book, moments, live, todayDate, is24),
+            drift = drift(scored.filter { it.pausedAt == null && it.id !in driftKept }, scores, book, live, todayDate, is24),
             focus = focus(scored, scores, book, todayDate, nowMillis, focusThis, focusLast, focusNext),
             practices = practices(habits, scores, byHabitS, events),
         )
@@ -569,7 +567,6 @@ object EffortModel {
         habits: List<HabitEntity>,
         scores: Map<Long, HabitScore>,
         book: PlanBook,
-        moments: List<MomentEntity>,
         all: List<HabitEntity>,
         today: LocalDate,
         is24: Boolean,
@@ -617,7 +614,7 @@ object EffortModel {
             m to clockWords(m, is24)
         }
         val move = lo / 30 * 30
-        val words = planWords(h, book, moments, all, tomorrow, is24)
+        val words = planWords(h, book, all, tomorrow, is24)
         return DriftUi(
             habit = h,
             headline = headline,
@@ -644,18 +641,10 @@ object EffortModel {
         else -> "late night"
     }
 
-    /** "after lunch", "before bedtime", "at 1:20 pm", "after Meditate". */
-    private fun planWords(h: HabitEntity, book: PlanBook, moments: List<MomentEntity>, all: List<HabitEntity>, day: Long, is24: Boolean): String {
+    /** "at 1:20 pm", "after Meditate". */
+    private fun planWords(h: HabitEntity, book: PlanBook, all: List<HabitEntity>, day: Long, is24: Boolean): String {
         val v = book.versionFor(h, day)
         return when (v.planKind) {
-            PlanKind.MOMENT.ordinal -> {
-                val name = moments.firstOrNull { it.id == v.momentId }?.name?.lowercase()
-                when {
-                    name == null -> "at ${clockWords(book.plannedWindowFor(h, day)?.startMinute ?: 0, is24)}"
-                    (v.planMinute ?: 0) < 0 -> "before $name"
-                    else -> "after $name"
-                }
-            }
             PlanKind.AFTER_HABIT.ordinal -> all.firstOrNull { it.id == v.afterHabitId }?.let { "after ${it.title}" }
                 ?: "at ${clockWords(book.plannedWindowFor(h, day)?.startMinute ?: 0, is24)}"
             else -> "at ${clockWords(v.planMinute ?: book.plannedWindowFor(h, day)?.startMinute ?: 0, is24)}"

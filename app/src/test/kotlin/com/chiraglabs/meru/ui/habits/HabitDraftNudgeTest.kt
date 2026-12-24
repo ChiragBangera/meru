@@ -29,6 +29,6 @@ class HabitDraftNudgeTest {
         val h = HabitEntity(id = 4, title = "Medicine", nudge = NUDGE_FIRM)
         val d = HabitDraft.from(h, emptySet())
         assertEquals(NUDGE_FIRM, d.nudge)
-        assertEquals(NUDGE_QUIET, d.copy(nudge = NUDGE_QUIET).toHabit(h, emptyList(), emptyList()).nudge)
+        assertEquals(NUDGE_QUIET, d.copy(nudge = NUDGE_QUIET).toHabit(h, emptyList()).nudge)
     }
 }

@@ -32,12 +32,11 @@ class HabitIconGuessTest {
 
     @Test
     fun `a half typed amount does not stick once the line says something else`() {
-        val moments = emptyList<com.chiraglabs.meru.data.MomentEntity>()
         var d = HabitDraft()
         var prev: com.chiraglabs.meru.data.HabitLineParser.Result? = null
         val full = "Gym 3 times a week"
         for (i in 1..full.length) {
-            val r = com.chiraglabs.meru.data.HabitLineParser.parse(full.take(i), moments)
+            val r = com.chiraglabs.meru.data.HabitLineParser.parse(full.take(i))
             d = d.withLine(r, prev)
             prev = r
         }

@@ -15,8 +15,8 @@ import org.json.JSONObject
 private val Context.meruStore by preferencesDataStore(name = "meru_prefs")
 
 /**
- * What the day engine remembers for the widgets: the level and the morning,
- * evening and look-back moments it plans with, today's memory, and Move's Undo. The bead and the card that used these to show
+ * What the day engine remembers for the widgets: the level and the morning
+ * and look-back it plans with, today's memory, and Move's Undo. The bead and the card that used these to show
  * themselves were removed on 17 Dec 2026; their keys are left on disk, unread.
  */
 class MeruPrefs(private val context: Context) {
@@ -24,7 +24,6 @@ class MeruPrefs(private val context: Context) {
     private object Keys {
         val level = stringPreferencesKey("level")
         val morning = booleanPreferencesKey("morning_on")
-        val evening = booleanPreferencesKey("evening_on")
         val lookBack = booleanPreferencesKey("look_back_on")
         val memory = stringPreferencesKey("memory")
         val planBefore = stringPreferencesKey("coach_plan_before")
@@ -34,7 +33,6 @@ class MeruPrefs(private val context: Context) {
 
     val level: Flow<MeruLevel> = data.map { MeruLevel.of(it[Keys.level]) }
     val morningOn: Flow<Boolean> = data.map { it[Keys.morning] ?: true }
-    val eveningOn: Flow<Boolean> = data.map { it[Keys.evening] ?: true }
     val lookBackOn: Flow<Boolean> = data.map { it[Keys.lookBack] ?: true }
 
     companion object {

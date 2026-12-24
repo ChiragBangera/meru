@@ -13,11 +13,10 @@ import com.chiraglabs.meru.live.VoiceEvents
 import com.chiraglabs.meru.live.SaidWords
 import com.chiraglabs.meru.data.Lead
 import com.chiraglabs.meru.data.AppDatabase
-import com.chiraglabs.meru.data.BEFORE_MOMENT_MINUTES
+import com.chiraglabs.meru.data.AFTER_NUDGE_MINUTES
 import com.chiraglabs.meru.data.ChecklistItem
 import com.chiraglabs.meru.data.CountBehavior
-import com.chiraglabs.meru.data.MOMENT_NUDGE_MINUTES
-import com.chiraglabs.meru.data.MomentEntity
+import com.chiraglabs.meru.data.AFTER_NUDGE_MINUTES
 import com.chiraglabs.meru.data.NUDGE_NORMAL
 import com.chiraglabs.meru.data.NUDGE_QUIET
 import com.chiraglabs.meru.data.NoteEntity
@@ -165,7 +164,7 @@ class VoiceActions(
     private suspend fun reportData() = ReportData(
         habits = repo.allHabits.first(), completions = repo.completions.first(), sessions = repo.effortSessions.first(),
         counts = repo.countEvents.first(), tasks = db.taskDao().observeAll().first(), taskDone = repo.taskCompletions.first(),
-        tags = repo.tags.first(), taskTags = repo.taskTagCrossRefs.first(), moments = repo.moments.first(), book = repo.planBook.first(),
+        tags = repo.tags.first(), taskTags = repo.taskTagCrossRefs.first(), book = repo.planBook.first(),
         dayLog = repo.dayLog.first(), notes = repo.notes.first(),
     )
 
@@ -184,7 +183,7 @@ class VoiceActions(
         val one = habitId.takeIf { it.isNotBlank() }?.let { id -> habit(id) ?: return err("No habit $id. Use find.") }
         val ui = com.chiraglabs.meru.ui.effort.EffortModel.build(
             habits = all, book = repo.planBook.first(), completions = repo.completions.first(),
-            sessions = repo.effortSessions.first(), moments = repo.moments.first(),
+            sessions = repo.effortSessions.first(),
             today = day, nowMillis = now(), span = span,
             focusThis = "", focusLast = "", focusNext = "", is24 = false,
             countEvents = repo.countEvents.first(),
@@ -263,9 +262,8 @@ class VoiceActions(
             "t${t.id} ${t.title} ${if (localDate(t.dueAt!!) < today) "overdue" else whenOf(t)}" +
                 decodeChecklist(t.checklistJson).filter { !it.done }.takeIf { it.isNotEmpty() }?.let { l -> " (items: ${l.take(6).joinToString(", ") { it.title }})" }.orEmpty()
         }
-        val moments = repo.moments.first().joinToString(", ") { it.name }
         val timerWords = timer?.current()?.let { "${it.title} ${if (it.paused) "paused" else "running"}" } ?: "none"
-        return "Moments: ${moments.ifBlank { "none" }}. Habits: ${hs.ifBlank { "none" }}. Timer: $timerWords. Due now: ${ts.ifBlank { "nothing" }}" +
+        return "Habits: ${hs.ifBlank { "none" }}. Timer: $timerWords. Due now: ${ts.ifBlank { "nothing" }}" +
             (if (open.size > due.size) "; ${open.size - due.size} more open tasks" else "") + "."
     }
 
@@ -349,18 +347,35 @@ class VoiceActions(
 
     // ---------------------------------------------------------------- habits
 
-    /** When something was done: its day, the time if they said one, and that day in words. */
-    private inner class Done(val day: Long, val at: Long?) {
+    /** When something was done: its day and the time if they said one. [lastNight]: after midnight, and still that day's. */
+    private inner class Done(val day: Long, val at: Long?, val lastNight: Boolean = false) {
         val past = day != this@VoiceActions.day
+        /** A day that is over, named by them. */
+        val named = past && !lastNight
+    }
+
+    /** Where Meru itself puts [h] done at [t], or just now, when they named no day. Null: on the day sent. */
+    private suspend fun lastNights(h: HabitEntity, sent: LocalDate, t: LocalTime?): Done? {
+        fun on(d: LocalDate) = t?.let { d.atTime(it).atZone(zone).toInstant().toEpochMilli() }
+        val words = said.lastOrNull().orEmpty()
+        if (SpokenDay.isNamed(words)) return null
+        // "Last night at one" was after midnight.
+        if (sent != today && (t == null || SpokenDay.notThatNight(words, sent, t, today) == null)) return null
+        val at = on(today)?.takeIf { it <= now() }
+        // "At nine", said at half past midnight, is the evening just over.
+        if (t != null && at == null && t.hour < 12) return null
+        val day = repo.logDay(h, at ?: now()).takeIf { it.lastNight }?.day ?: return null
+        return Done(day, at ?: on(today.minusDays(1)), lastNight = true)
     }
 
     /** The day the voice sent for [h], today when it sent none, and the time. Null, with the reason in [miss], when it can't go there. */
-    private fun doneOn(h: HabitEntity, a: JSONObject): Done? {
+    private suspend fun doneOn(h: HabitEntity, a: JSONObject): Done? {
         val on = SpokenDay.of(a.optString("date"), said, today)
         val raw = a.optString("at").trim()
         val t = if (raw.isEmpty()) null else clock(raw)
         val at = t?.let { on.date.atTime(it).atZone(zone).toInstant().toEpochMilli() }
         val d = on.date.atStartOfDay(zone).toInstant().toEpochMilli()
+        if (on.error == null && raw.isEmpty() == (t == null)) lastNights(h, on.date, t)?.let { return it }
         miss = err(on.error ?: when {
             raw.isNotEmpty() && t == null -> "at must be HH:MM"
             at != null && at > now() -> "$raw is later than now; ask when they did it"
@@ -387,9 +402,9 @@ class VoiceActions(
         val before = db.habitDao().completionForDay(h.id, d)
         val steps = decodeSteps(h.stepsJson, forDay = d)
         // The steps themselves are only kept for today. Yesterday's routine is one tick, as in Log a past day.
-        if (steps.isNotEmpty() && !on.past) return wholeRoutine(h, steps, done, d)
+        if (steps.isNotEmpty() && !on.named) return wholeRoutine(h, steps, done, d)
         val sessions = db.effortSessionDao().getSessionsForDayAndSource(h.id, d, com.chiraglabs.meru.data.EffortSource.CHECKIN.ordinal)
-        if (done && before != null && (on.past || before.value >= maxOf(h.target, 1.0) || rowDone(h))) {
+        if (done && before != null && (on.named || before.value >= maxOf(h.target, 1.0) || !on.past && rowDone(h))) {
             if (at != null && sessions.size == 1 && sessions.single().startedAt != at &&
                 Regex("""\b(actually|change|correct|move|instead)\b""", RegexOption.IGNORE_CASE).containsMatchIn(spoken)) {
                 val original = sessions.single()
@@ -410,6 +425,7 @@ class VoiceActions(
                 if (!done) sessions.forEach { db.effortSessionDao().insert(it) }
             }
         }
+        if (on.lastNight && done) return ok("${h.title} checked off for yesterday, at ${hhmm(at ?: now())}.")
         return ok("${h.title}: ${progress(h, d)}" + (at?.takeIf { done && before == null }?.let { (if (on.past) "" else ",") + " at ${hhmm(it)}" } ?: "") + ".")
     }
 
@@ -418,7 +434,7 @@ class VoiceActions(
         val asked = steps.filter { it.appliesOn(d) }
         if (asked.isEmpty()) return err("${h.title} has no steps today.")
         if (asked.all { it.done } == done && (done || asked.none { it.done })) {
-            return ok("${h.title} is already ${if (done) "done" else "open"}. Nothing changed.").put("changed", false)
+            return ok("${h.title} is already ${if (done) "done" else "open"}${forDay(d)}. Nothing changed.").put("changed", false)
         }
         val before = db.habitDao().completionForDay(h.id, d)
         val source = com.chiraglabs.meru.data.EffortSource.CHECKIN.ordinal
@@ -436,8 +452,10 @@ class VoiceActions(
             }
         }
         val n = asked.count { it.done != done }
-        return ok(if (done) "${h.title} done: $n ${if (n == 1) "step" else "steps"} ticked." else "${h.title} is open again.")
+        return ok(if (done) "${h.title} done${forDay(d)}: $n ${if (n == 1) "step" else "steps"} ticked." else "${h.title} is open again${forDay(d)}.")
     }
+
+    private fun forDay(d: Long) = if (d == day) "" else " for yesterday"
 
     private suspend fun rowDone(h: HabitEntity) = rows().firstOrNull { it.habit.id == h.id }?.doneToday == true
 
@@ -534,7 +552,7 @@ class VoiceActions(
         val h = habit(a.optString("habit"), said, timed = (running ?: justStopped()?.timer)?.habitId) ?: return miss!!
         if (minutes <= 0) return err("say how many minutes")
         val on = doneOn(h, a) ?: return miss!!
-        if (!on.past && on.at == null && h.trackingMode == TrackingMode.MINUTES.ordinal) {
+        if (!on.named && on.at == null && h.trackingMode == TrackingMode.MINUTES.ordinal) {
             val s = running?.let { Stopped(it, now()) } ?: justStopped()?.takeIf { words(spoken).none { w -> w in MORE || w in APART } }
             if (s?.timer?.habitId == h.id) {
                 unsaid(minutes, spoken)?.let { return it }
@@ -557,12 +575,13 @@ class VoiceActions(
     private suspend fun tickStep(a: JSONObject): JSONObject {
         val stepRef = a.optString("step")
         val done = a.optBoolean("done", true)
-        val d = day
-        val h = habit(a.optString("habit"), a.optString("said"), extra = { x -> decodeSteps(x.stepsJson, forDay = d).map { it.title } }) ?: return miss!!
+        val h = habit(a.optString("habit"), a.optString("said"), extra = { x -> decodeSteps(x.stepsJson, forDay = day).map { it.title } }) ?: return miss!!
+        if (decodeSteps(h.stepsJson).isEmpty()) return err("${h.title} has no steps; use check_habit")
+        // Meru keeps which steps are done for the day being lived only.
+        val on = doneOn(h, a) ?: return miss!!
+        val d = on.day
         val steps = decodeSteps(h.stepsJson, forDay = d)
-        if (steps.isEmpty()) return err("${h.title} has no steps; use check_habit")
-        // Meru keeps which steps are done for today only.
-        if ((doneOn(h, a) ?: return miss!!).past) {
+        if (on.named) {
             return err("a step can only be ticked for today. Nothing was saved; tell them. If they did all of ${h.title} yesterday, use check_habit.")
         }
         val i = pick(stepRef, steps.map { it.title })
@@ -573,7 +592,7 @@ class VoiceActions(
             remember("step ${steps[i].title}") { db.habitDao().getById(h.id)?.let { repo.toggleStep(it, i, d) } }
         }
         val left = decodeSteps(db.habitDao().getById(h.id)?.stepsJson, forDay = d).filter { !it.done }.map { it.title }
-        val what = if (already) "${steps[i].title} was already ${if (done) "ticked" else "open"}, nothing changed" else "${steps[i].title} ${if (done) "ticked" else "unticked"}"
+        val what = if (already) "${steps[i].title} was already ${if (done) "ticked" else "open"}, nothing changed" else "${steps[i].title} ${if (done) "ticked" else "unticked"}${forDay(d)}"
         return ok("${h.title}: $what. " + if (left.isEmpty()) "All steps done." else "Left: ${left.joinToString(", ")}.")
     }
 
@@ -634,7 +653,6 @@ class VoiceActions(
             draft = planned.first!!
             planWords = planned.second
         }
-        val moments = repo.moments.first()
         val others = habits()
         val remindRaw = a.optString("remind_at").trim()
         draft = when {
@@ -643,7 +661,7 @@ class VoiceActions(
                 val t = clock(remindRaw) ?: return err("remind_at must be HH:MM or none")
                 draft.copy(reminderMinutes = t.hour * 60 + t.minute, nudge = NUDGE_NORMAL)
             }
-            else -> draft.copy(reminderMinutes = plannedNudge(draft, moments, others), nudge = NUDGE_NORMAL)
+            else -> draft.copy(reminderMinutes = plannedNudge(draft, others), nudge = NUDGE_NORMAL)
         }
         val id = repo.saveHabit(draft)
         val h = db.habitDao().getById(id) ?: return err("Meru couldn't save the habit")
@@ -723,7 +741,7 @@ class VoiceActions(
                 changed += "reminder at ${clockText(m)}"
             }
             planChanged && u.reminderMinutes != null -> {
-                val m = plannedNudge(u, repo.moments.first(), habits())
+                val m = plannedNudge(u, habits())
                 if (m != u.reminderMinutes) {
                     u = u.copy(reminderMinutes = m); changed += "reminder at ${clockText(m)}"
                 }
@@ -795,14 +813,14 @@ class VoiceActions(
         val session = db.effortSessionDao().getById(id)
         remember("timer ${before.title}") { mine.session?.let { repo.undoTimerSession(it) }; mine.session = null }
         val mins = session?.let { loggedSpan(it.minutes) }
-        return told(ok(if (mins != null) "${before.title}: $mins${progressTail(before.habitId, Schedule.startOfDayMillis(before.startedAt))}." else "Timer stopped for ${before.title}."), mins ?: "its time")
+        return told(ok(if (mins != null) "${before.title}: $mins${progressTail(before.habitId, session?.day ?: Schedule.startOfDayMillis(before.startedAt))}." else "Timer stopped for ${before.title}."), mins ?: "its time")
     }
 
     /** The minutes they say a stopped timer was for, in place of what it measured. Never on top of it. */
     private suspend fun timed(s: Stopped, minutes: Double): JSONObject {
         val t = s.timer
-        val d = Schedule.startOfDayMillis(t.startedAt)
         val before = s.session?.let { db.effortSessionDao().getById(it) }
+        val d = before?.day ?: repo.timerDay(t.habitId, t.startedAt)
         if (before?.minutes == minutes) return ok("Already saved. ${t.title}: ${loggedSpan(minutes)}${progressTail(t.habitId, d)}.").put("changed", false)
         suspend fun log(m: Double) = repo.completeTimerSession(habitId = t.habitId, title = t.title, icon = t.icon, day = d, startedAt = t.startedAt, endedAt = s.at, elapsedMs = Math.round(m * 60_000))?.id
         suspend fun put(m: Double?) = db.withTransaction {
@@ -1452,48 +1470,35 @@ class VoiceActions(
     }
 
     /** When the habit's single nudge comes, as the habit editor works it out. */
-    private fun plannedNudge(h: HabitEntity, moments: List<MomentEntity>, others: List<HabitEntity>): Int {
-        val start = windowStart(h, moments, others) ?: return 9 * 60
+    private fun plannedNudge(h: HabitEntity, others: List<HabitEntity>): Int {
+        val start = windowStart(h, others) ?: return 9 * 60
         return when (h.planKind) {
             PlanKind.CLOCK.ordinal -> start
-            else -> (start + MOMENT_NUDGE_MINUTES).coerceAtMost(24 * 60 - 1)
+            else -> (start + AFTER_NUDGE_MINUTES).coerceAtMost(24 * 60 - 1)
         }
     }
 
     /**
-     * Reads "HH:MM", "after <moment or habit>", "before <moment>" or "anytime" into
+     * Reads "HH:MM", "after <habit>" or "anytime" into
      * the plan columns. Returns (habit, words, error): words on success, error on failure.
      */
     private suspend fun planChange(h: HabitEntity, raw: String): Triple<HabitEntity?, String?, String?> {
         val text = raw.trim()
         val w = text.lowercase()
         if (w == "anytime" || w == "any time" || w == "no set time") {
-            return Triple(h.copy(planKind = PlanKind.ANYTIME.ordinal, momentId = null, afterHabitId = null, planMinute = null), "anytime", null)
+            return Triple(h.copy(planKind = PlanKind.ANYTIME.ordinal, afterHabitId = null, planMinute = null), "anytime", null)
         }
         clock(w)?.let { t ->
             val m = t.hour * 60 + t.minute
-            return Triple(h.copy(planKind = PlanKind.CLOCK.ordinal, momentId = null, afterHabitId = null, planMinute = m), "at ${clockText(m)}", null)
+            return Triple(h.copy(planKind = PlanKind.CLOCK.ordinal, afterHabitId = null, planMinute = m), "at ${clockText(m)}", null)
         }
-        val before = w.startsWith("before ")
-        val after = w.startsWith("after ") || w.startsWith("following ")
-        if (!before && !after) return Triple(null, null, "when must be HH:MM, after <moment or habit>, before <moment>, or anytime")
+        if (!w.startsWith("after ") && !w.startsWith("following ")) return Triple(null, null, "when must be HH:MM, after <habit>, or anytime")
         val name = text.substringAfter(' ').trim()
-        if (name.isEmpty()) return Triple(null, null, "when must name a moment or habit")
-        val moments = repo.moments.first()
-        val moment = moments.firstOrNull { it.name.equals(name, true) } ?: moments.filter { matches(name, it.name) }.singleOrNull()
-        if (moment != null) {
-            val planned = if (before) h.copy(planKind = PlanKind.MOMENT.ordinal, momentId = moment.id, afterHabitId = null, planMinute = -BEFORE_MOMENT_MINUTES)
-            else h.copy(planKind = PlanKind.MOMENT.ordinal, momentId = moment.id, afterHabitId = null, planMinute = null)
-            return Triple(planned, (if (before) "before " else "after ") + moment.name.lowercase(), null)
-        }
-        if (!before) {
-            val others = habits().filter { it.id != h.id }
-            val other = others.firstOrNull { it.title.equals(name, true) } ?: others.filter { matches(name, it.title) }.singleOrNull()
-            if (other != null) {
-                return Triple(h.copy(planKind = PlanKind.AFTER_HABIT.ordinal, momentId = null, afterHabitId = other.id, planMinute = null), "after ${other.title}", null)
-            }
-        }
-        return Triple(null, null, "no moment or habit called '$name'. Moments: ${moments.joinToString { it.name }}")
+        if (name.isEmpty()) return Triple(null, null, "when must name a habit")
+        val others = habits().filter { it.id != h.id }
+        val other = others.firstOrNull { it.title.equals(name, true) } ?: others.filter { matches(name, it.title) }.singleOrNull()
+            ?: return Triple(null, null, "no habit called '$name'. Ask what time it should be, or which habit it follows")
+        return Triple(h.copy(planKind = PlanKind.AFTER_HABIT.ordinal, afterHabitId = other.id, planMinute = null), "after ${other.title}", null)
     }
 
     private suspend fun resolveTags(names: List<String>): Set<Long>? {

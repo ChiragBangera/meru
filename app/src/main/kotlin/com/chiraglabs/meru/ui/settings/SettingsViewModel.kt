@@ -4,10 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.chiraglabs.meru.data.DataExporter
-import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.HabitTagCrossRef
-import com.chiraglabs.meru.data.MomentEntity
-import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.Repository
 import com.chiraglabs.meru.data.TagEntity
 import com.chiraglabs.meru.data.TaskTagCrossRef
@@ -52,9 +49,6 @@ class SettingsUiState(
     val habitTagRefs: List<HabitTagCrossRef> = emptyList(),
     val taskTagRefs: List<TaskTagCrossRef> = emptyList(),
     /** Your day, in day order. */
-    val moments: List<MomentEntity> = emptyList(),
-    /** Live habits planned at each moment, by moment id. */
-    val momentUse: Map<Long, Int> = emptyMap(),
 )
 
 /**
@@ -79,8 +73,6 @@ class SettingsViewModel(
         repository.watched.tags,
         repository.watched.habitTagCrossRefs,
         repository.watched.taskTagCrossRefs,
-        repository.watched.moments,
-        repository.watched.habits,
     ) { args: Array<Any?> ->
         @Suppress("UNCHECKED_CAST")
         SettingsUiState(
@@ -96,10 +88,6 @@ class SettingsViewModel(
             tags = args[9] as List<TagEntity>,
             habitTagRefs = args[10] as List<HabitTagCrossRef>,
             taskTagRefs = args[11] as List<TaskTagCrossRef>,
-            moments = (args[12] as List<MomentEntity>).sortedBy { it.minuteOfDay },
-            momentUse = (args[13] as List<HabitEntity>)
-                .filter { it.planKind == PlanKind.MOMENT.ordinal && it.momentId != null }
-                .groupingBy { it.momentId!! }.eachCount(),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsUiState())
 
@@ -159,8 +147,6 @@ class SettingsViewModel(
 
     // ── Your day ───────────────────────────────────────────────────────
 
-    fun saveMoment(moment: MomentEntity) = launch { repository.saveMoment(moment) }
-    fun deleteMoment(moment: MomentEntity) = launch { repository.deleteMoment(moment) }
 
     private fun launch(block: suspend () -> Unit) {
         viewModelScope.launch { block() }

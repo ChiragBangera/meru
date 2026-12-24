@@ -1,9 +1,10 @@
 package com.chiraglabs.meru.ui.today
 
+import com.chiraglabs.meru.data.DayEnds
+import com.chiraglabs.meru.data.dayEnds
 import kotlin.math.floor
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.Schedule
 import com.chiraglabs.meru.data.TaskEntity
 import com.chiraglabs.meru.data.TaskTime
@@ -69,10 +70,9 @@ data class TodayItem(
 
 sealed interface RailEntry {
     data class Item(val item: TodayItem, val featured: Boolean = false) : RailEntry
-    data class Moment(val minute: Int, val name: String) : RailEntry
 }
 
-data class TodaySection(val part: DayPart, val showLabel: Boolean, val note: String?, val entries: List<RailEntry>)
+data class TodaySection(val part: DayPart, val showLabel: Boolean, val entries: List<RailEntry>)
 
 enum class FeatureMode { DUE_NOW, UP_NEXT }
 
@@ -157,7 +157,6 @@ object TodayModel {
     fun build(
         rows: List<HabitRowUi>,
         plans: Map<Long, HabitPlanInfo>,
-        moments: List<MomentEntity>,
         tasks: List<TaskEntity>,
         today: Long,
         nowMillis: Long,
@@ -167,12 +166,13 @@ object TodayModel {
         pinned: Set<String> = emptySet(),
         /** What a planned thing is in the way of, by its key: "overlaps a busy time". */
         overlaps: Map<String, String> = emptyMap(),
+        /** When the day starts and ends. */
+        ends: DayEnds = dayEnds(emptyList()),
         zone: ZoneId = ZoneId.systemDefault(),
     ): TodayUi {
         val now = Instant.ofEpochMilli(nowMillis).atZone(zone).let { it.hour * 60 + it.minute }
         val tomorrow = Instant.ofEpochMilli(today).atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
         fun minuteOf(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).let { it.hour * 60 + it.minute }
-        val momentById = moments.associateBy { it.id }
 
         val allDay = ArrayList<TodayItem>()
         val earlier = ArrayList<TodayItem>()
@@ -296,38 +296,21 @@ object TodayModel {
             rail.filter { it.key != shownFeatured?.key }.forEach(::add)
         }
 
-        val usedMoments = rows.mapNotNull { r -> plans[r.habit.id]?.momentId?.takeIf { _ -> ordered.any { it.key == "h:${r.habit.id}" } } }
-            .toSet()
-            .mapNotNull { momentById[it] }
-            .filter { it.minuteOfDay > now }
-
         val nowPart = DayPart.of(now)
         val sections = DayPart.entries.mapNotNull { part ->
             val items = ordered.filter { DayPart.of(it.minute ?: now) == part }
             if (items.isEmpty()) return@mapNotNull null
-            val anchors = usedMoments.filter { DayPart.of(it.minuteOfDay) == part }
             val entries = buildList<RailEntry> {
                 val leading = items.firstOrNull()?.takeIf { it.key == shownFeatured?.key }
                 if (leading != null) add(RailEntry.Item(leading, featured = true))
                 val rest = items.filter { it !== leading }
-                val merged = (rest.map { (it.minute ?: 0) to RailEntry.Item(it) } + anchors.map { it.minuteOfDay to RailEntry.Moment(it.minuteOfDay, it.name) })
-                    .sortedWith(compareBy({ it.first }, { if (it.second is RailEntry.Moment) 0 else 1 }))
-                merged.forEach { add(it.second) }
+                rest.sortedBy { it.minute ?: 0 }.forEach { add(RailEntry.Item(it)) }
             }
-            val habitAnchors = items.map { it.habit?.let { h -> plans[h.id] } }
-            val note = if (items.all { it.habit != null } && habitAnchors.all { it?.anchor != null && it.afterHabitId == null } &&
-                habitAnchors.map { it!!.anchor to it.anchorBefore }.distinct().size == 1
-            ) {
-                val a = habitAnchors.first()!!
-                "· " + (if (a.anchorBefore) "before " else "after ") + a.anchor
-            } else {
-                null
-            }
-            TodaySection(part, showLabel = part != nowPart, note = note, entries = entries)
+            TodaySection(part, showLabel = part != nowPart, entries = entries)
         }
 
-        val startMinute = moments.minOfOrNull { it.minuteOfDay }?.let { (it / 60) * 60 } ?: (6 * 60)
-        val endMinute = moments.maxOfOrNull { it.minuteOfDay }?.let { ((it + 59) / 60) * 60 }?.coerceAtLeast(startMinute + 60) ?: (23 * 60)
+        val startMinute = (ends.wake / 60) * 60
+        val endMinute = ((ends.lastMinute + 59) / 60) * 60
         val bar = DayBar(
             part = nowPart,
             nowMinute = now,
@@ -356,7 +339,7 @@ object TodayModel {
 
     private fun unit(h: HabitEntity) = h.unit.ifBlank { "times" }
 
-    private fun anchorWords(info: HabitPlanInfo): String? = info.anchor?.let { (if (info.anchorBefore) "before " else "after ") + it }
+    private fun anchorWords(info: HabitPlanInfo): String? = info.anchor?.let { "after $it" }
 
     /** "6 of 20": minutes read whole (a 6 m 15 s sit is 6), counts as logged. */
     private fun amountOf(row: HabitRowUi): String {

@@ -1,8 +1,8 @@
 # Meru
 
-A calm habit, focus and task tracker for Android. Plan your day around moments
-you already have, focus with a timer that logs the minutes for you, and keep
-your tasks beside your habits.
+A calm habit, focus and task tracker for Android. Give each habit a
+time or let it follow another one, focus with a timer that logs the minutes for
+you, and keep your tasks beside your habits.
 
 **Private by design.** No account, no cloud, no ads, no analytics. Your habits,
 tasks and history stay on your phone; backups go to a file you keep. The only
@@ -13,8 +13,8 @@ own key.
 
 ## What's in it
 
-- **Today**: the day in order, habits placed at their moments ("after coffee")
-  or times, tasks due today, overdue tasks kept at the top.
+- **Today**: the day in order, habits at their times or after another habit,
+  tasks due today, overdue tasks kept at the top.
 - **Habits**: time, count or check habits, daily or on chosen days. Strength
   grows with every kept day and dips a little on a miss; it never resets.
   Pause a habit for a holiday or illness.

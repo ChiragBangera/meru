@@ -14,31 +14,14 @@ import java.time.temporal.TemporalAdjusters
 // streaks are computed from these plus the logs, never stored:
 //   plan(day) = override(day) ?: latest version with fromDay ≤ day
 
-/** Where a habit sits in the day. Stored as the ordinal; order is fixed. */
-enum class PlanKind { MOMENT, CLOCK, AFTER_HABIT, ANYTIME }
+/**
+ * Where a habit sits in the day. Stored as the ordinal, so the order is fixed. [RETIRED] was "around a
+ * moment of Your day", gone since Room v28: nothing is saved as it, and an old one reads as any time.
+ */
+enum class PlanKind { RETIRED, CLOCK, AFTER_HABIT, ANYTIME }
 
 /** Default on-plan window: a start within 40 minutes of the window opening. */
 const val DEFAULT_WINDOW_MINUTES = 40
-
-/** An anchor in the day ("Coffee 6:30 am") that habits can be planned at. */
-@Entity(tableName = "moments")
-data class MomentEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
-    val name: String,
-    val minuteOfDay: Int,
-    val sortOrder: Int = 0,
-)
-
-/** The moments every install starts with (and the v18 migration seeds). */
-val DEFAULT_MOMENTS: List<MomentEntity> = listOf(
-    MomentEntity(name = "Waking up", minuteOfDay = 6 * 60 + 15, sortOrder = 0),
-    MomentEntity(name = "Coffee", minuteOfDay = 6 * 60 + 30, sortOrder = 1),
-    MomentEntity(name = "Shower", minuteOfDay = 8 * 60, sortOrder = 2),
-    MomentEntity(name = "Lunch", minuteOfDay = 13 * 60, sortOrder = 3),
-    MomentEntity(name = "Work ends", minuteOfDay = 18 * 60, sortOrder = 4),
-    MomentEntity(name = "Dinner", minuteOfDay = 20 * 60 + 30, sortOrder = 5),
-    MomentEntity(name = "Bedtime", minuteOfDay = 22 * 60 + 30, sortOrder = 6),
-)
 
 /**
  * A habit's plan from [fromDay] (local midnight) until the next version.
@@ -62,7 +45,8 @@ data class HabitPlanVersionEntity(
     val habitId: Long,
     val fromDay: Long,
     val planKind: Int,
-    val momentId: Long? = null,
+    /** Unused since Room v28, always null: Android 12 can't drop a column. */
+    @androidx.room.ColumnInfo(name = "momentId") val retiredMoment: Long? = null,
     val afterHabitId: Long? = null,
     val planMinute: Int? = null,
     val windowMinutes: Int = DEFAULT_WINDOW_MINUTES,
@@ -74,7 +58,6 @@ fun planVersionOf(habit: HabitEntity, fromDay: Long): HabitPlanVersionEntity =
         habitId = habit.id,
         fromDay = fromDay,
         planKind = habit.planKind,
-        momentId = habit.momentId,
         afterHabitId = habit.afterHabitId,
         planMinute = habit.planMinute,
         windowMinutes = habit.windowMinutes,
@@ -83,7 +66,6 @@ fun planVersionOf(habit: HabitEntity, fromDay: Long): HabitPlanVersionEntity =
 /** True when [habit]'s plan columns differ from [version]. */
 fun planDiffers(habit: HabitEntity, version: HabitPlanVersionEntity): Boolean =
     habit.planKind != version.planKind ||
-        habit.momentId != version.momentId ||
         habit.afterHabitId != version.afterHabitId ||
         habit.planMinute != version.planMinute ||
         habit.windowMinutes != version.windowMinutes
@@ -104,10 +86,10 @@ fun legacyMinimum(h: HabitEntity): Double {
 /**
  * A habit from before plans existed (a pre-v8 backup) only has a reminder.
  * Give it the plan the v18 migration would have: CLOCK at the reminder, else
- * ANYTIME. MOMENT and AFTER_HABIT plans are left alone.
+ * ANYTIME. AFTER_HABIT plans are left alone.
  */
 fun withLegacyPlan(habit: HabitEntity): HabitEntity = when (habit.planKind) {
-    PlanKind.MOMENT.ordinal, PlanKind.AFTER_HABIT.ordinal -> habit
+    PlanKind.AFTER_HABIT.ordinal -> habit
     else -> if (habit.reminderMinutes != null) {
         habit.copy(planKind = PlanKind.CLOCK.ordinal, planMinute = habit.reminderMinutes)
     } else {

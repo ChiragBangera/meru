@@ -48,10 +48,6 @@ class ReminderReceiver : BroadcastReceiver() {
                 val pending = goAsync()
                 NotificationScheduler(context).postDigest { pending.finish() }
             }
-            ACTION_EVENING -> {
-                val pending = goAsync()
-                NotificationScheduler(context).postEvening { pending.finish() }
-            }
             ACTION_LOOK_BACK -> {
                 val pending = goAsync()
                 NotificationScheduler(context).postLookBack { pending.finish() }
@@ -86,7 +82,6 @@ class ReminderReceiver : BroadcastReceiver() {
         const val ACTION_ROLLOVER = "com.chiraglabs.meru.action.ROLLOVER"
         const val ACTION_MORNING = "com.chiraglabs.meru.action.MORNING_CHECKIN"
         const val ACTION_DIGEST = "com.chiraglabs.meru.action.OVERDUE_DIGEST"
-        const val ACTION_EVENING = "com.chiraglabs.meru.action.EVENING_PLAN"
         const val ACTION_LOOK_BACK = "com.chiraglabs.meru.action.LOOK_BACK"
     }
 }

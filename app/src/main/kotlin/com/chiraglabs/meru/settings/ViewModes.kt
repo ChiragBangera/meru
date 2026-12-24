@@ -10,7 +10,7 @@ package com.chiraglabs.meru.settings
  */
 
 enum class HabitSortMode(val label: String, val sub: String) {
-    MOMENT("By moment", "Grouped by what each habit hangs on, in the order of your day"),
+    DAY("By time of day", "Morning to night, then the ones without a set time"),
     ATTENTION("Needs attention first", "Lowest strength first, so a slipping habit is never buried"),
     STREAK("Longest streak", "Current streak, highest first"),
     NAME("Name", "A to Z"),
@@ -19,12 +19,12 @@ enum class HabitSortMode(val label: String, val sub: String) {
     companion object {
         /**
          * Stored as `A_TO_Z` for Name: before the redesign "NAME" was the
-         * default, so an old "NAME" opens on the new default, By moment.
+         * default, so an old "NAME" opens on the new default, by time of day.
          */
         fun fromRaw(raw: String?): HabitSortMode = when (raw) {
             "A_TO_Z" -> NAME
-            "NAME" -> MOMENT
-            else -> entries.firstOrNull { it.name == raw } ?: MOMENT
+            "NAME" -> DAY
+            else -> entries.firstOrNull { it.name == raw } ?: DAY
         }
 
         fun toRaw(mode: HabitSortMode): String = if (mode == NAME) "A_TO_Z" else mode.name

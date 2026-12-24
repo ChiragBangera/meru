@@ -272,10 +272,10 @@ data class HabitEntity(
     /** Where the habit sits in the day, a [PlanKind] ordinal. The plan that scores a
      *  given day lives in habit_plan_versions; these columns are the current plan. */
     val planKind: Int = PlanKind.ANYTIME.ordinal,
-    val momentId: Long? = null,
+    /** Unused since Room v28, always null: Android 12 can't drop a column. */
+    @androidx.room.ColumnInfo(name = "momentId") val retiredMoment: Long? = null,
     val afterHabitId: Long? = null,
-    /** Minute of day for CLOCK plans; for MOMENT plans, an offset from the
-     *  moment (−30 = "before", null or 0 = "after"). */
+    /** Minute of day for CLOCK plans. */
     val planMinute: Int? = null,
     /** How long after the window opens a start still counts as on plan. */
     val windowMinutes: Int = DEFAULT_WINDOW_MINUTES,

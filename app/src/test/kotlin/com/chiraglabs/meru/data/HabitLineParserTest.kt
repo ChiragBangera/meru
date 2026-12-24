@@ -7,28 +7,24 @@ import org.junit.Test
 
 class HabitLineParserTest {
 
-    private val moments = DEFAULT_MOMENTS.mapIndexed { i, m -> m.copy(id = i + 1L) }
-    private fun parse(line: String, habits: List<Pair<Long, String>> = emptyList()) =
-        HabitLineParser.parse(line, moments, habits)
+    private fun parse(line: String, habits: List<Pair<Long, String>> = emptyList()) = HabitLineParser.parse(line, habits)
 
     @Test
-    fun `time and moment`() {
+    fun `an everyday word is part of the name, not a time`() {
         val r = parse("Meditate 20 min after coffee")
-        assertEquals("Meditate", r.name)
+        assertEquals("Meditate after coffee", r.name)
         assertEquals(TrackingMode.MINUTES, r.tracking)
         assertEquals(20, r.target)
-        assertEquals(2L, r.anchor!!.momentId)
-        assertEquals(listOf("after coffee", "20 min"), r.heard)
+        assertNull(r.anchor)
+        assertEquals(listOf("20 min"), r.heard)
     }
 
     @Test
-    fun `count before an everyday word`() {
-        val r = parse("Read 20 pages before bed")
+    fun `a count`() {
+        val r = parse("Read 20 pages")
         assertEquals("Read", r.name)
         assertEquals(TrackingMode.COUNT, r.tracking)
         assertEquals("pages", r.unit)
-        assertTrue(r.anchor!!.before)
-        assertEquals(7L, r.anchor!!.momentId)
     }
 
     @Test

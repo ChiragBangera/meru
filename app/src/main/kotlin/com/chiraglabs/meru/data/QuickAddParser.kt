@@ -168,19 +168,16 @@ object QuickAddParser {
 
 /**
  * The New habit sheet's typed line, read the way a person says it:
- * "Meditate 20 min after coffee", "Run 3 times a week at 6 am",
- * "Read 20 pages before bed", "Journal after Meditate". Whatever isn't an
+ * "Meditate 20 min at 7 am", "Run 3 times a week at 6 am",
+ * "Journal after Meditate". Whatever isn't an
  * amount, a time or how often is the name. Pure and unit-tested.
  */
 object HabitLineParser {
 
     data class Anchor(
-        /** Set for a moment ("after coffee"). */
-        val momentId: Long? = null,
-        /** Set for another habit ("after Meditate"). */
-        val habitId: Long? = null,
+        /** The habit it follows ("after Meditate"). */
+        val habitId: Long,
         val label: String,
-        val before: Boolean = false,
     )
 
     data class Result(
@@ -193,19 +190,11 @@ object HabitLineParser {
         val frequency: FrequencyMode? = null,
         val weekdays: String? = null,
         val timesPerWeek: Int? = null,
-        /** What was understood, in the user's words: "20 min", "after coffee". */
+        /** What was understood, in the user's words: "20 min", "after Meditate". */
         val heard: List<String> = emptyList(),
     )
 
-    /** Everyday words for the default moments, matched by the moment's name. */
-    private val momentWords = mapOf(
-        "i wake up" to "waking up", "wake up" to "waking up", "waking up" to "waking up", "waking" to "waking up",
-        "bed" to "bedtime", "bedtime" to "bedtime",
-        "work" to "work ends", "work ends" to "work ends",
-        "the shower" to "shower",
-    )
-
-    fun parse(line: String, moments: List<MomentEntity>, habits: List<Pair<Long, String>> = emptyList()): Result {
+    fun parse(line: String, habits: List<Pair<Long, String>> = emptyList()): Result {
         var s = " " + line.trim() + " "
         val heard = mutableListOf<String>()
         var anchor: Anchor? = null
@@ -213,19 +202,11 @@ object HabitLineParser {
 
         fun cut(m: MatchResult) { s = s.replaceRange(m.range, " ") }
 
-        // after / before + a moment or a habit, longest names first.
-        val names = buildList {
-            moments.forEach { add(it.name.lowercase() to Anchor(momentId = it.id, label = it.name)) }
-            momentWords.forEach { (word, target) ->
-                moments.firstOrNull { it.name.lowercase() == target }?.let { add(word to Anchor(momentId = it.id, label = it.name)) }
-            }
-            habits.forEach { (id, title) -> if (title.isNotBlank()) add(title.lowercase() to Anchor(habitId = id, label = title)) }
-        }.sortedByDescending { it.first.length }
-        for ((word, a) in names) {
-            val m = Regex("""\s(after|before)\s+${Regex.escape(word)}(?=\s)""", RegexOption.IGNORE_CASE).find(s) ?: continue
-            val before = m.groupValues[1].equals("before", true)
-            anchor = a.copy(before = before)
-            heard += m.groupValues[1].lowercase() + " " + if (a.habitId != null) a.label else a.label.lowercase()
+        // after + a habit, longest names first.
+        for ((id, title) in habits.filter { it.second.isNotBlank() }.sortedByDescending { it.second.length }) {
+            val m = Regex("""\safter\s+${Regex.escape(title)}(?=\s)""", RegexOption.IGNORE_CASE).find(s) ?: continue
+            anchor = Anchor(habitId = id, label = title)
+            heard += "after $title"
             cut(m)
             break
         }

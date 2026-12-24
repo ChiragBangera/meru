@@ -15,7 +15,6 @@ import com.chiraglabs.meru.data.CompletionEntity
 import com.chiraglabs.meru.data.CountEventSource
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.Repository
@@ -51,7 +50,6 @@ object HabitNotifier {
     const val SNOOZE_MINUTES = 15
     const val MORNING_ID = 1_900_000_001
     const val DIGEST_ID = 1_900_000_002
-    const val EVENING_ID = 1_900_000_003
     const val LOOK_BACK_ID = 1_900_000_004
     const val BACKUP_ID = 1_900_000_005
     private const val TEST_ID = 99_001
@@ -97,7 +95,6 @@ object HabitNotifier {
         val db: AppDatabase,
         val repo: Repository,
         val habits: List<HabitEntity>,
-        val moments: List<MomentEntity>,
         val book: PlanBook,
         val completions: List<CompletionEntity>,
         val today: Long,
@@ -121,7 +118,6 @@ object HabitNotifier {
             db = db,
             repo = repo,
             habits = db.habitDao().observeAllIncludingDeleted().first(),
-            moments = repo.moments.first(),
             book = repo.planBook.first(),
             completions = db.habitDao().observeAllCompletions().first(),
             today = Schedule.startOfDayMillis(now),
@@ -130,24 +126,17 @@ object HabitNotifier {
         )
     }
 
-    fun anchorOf(h: HabitEntity, moments: List<MomentEntity>, habits: List<HabitEntity>): Anchor? = when (h.planKind) {
-        PlanKind.MOMENT.ordinal -> moments.firstOrNull { it.id == h.momentId }?.let {
-            if ((h.planMinute ?: 0) < 0) Anchor.Before(it.name) else Anchor.After(it.name)
-        }
+    fun anchorOf(h: HabitEntity, habits: List<HabitEntity>): Anchor? = when (h.planKind) {
         PlanKind.AFTER_HABIT.ordinal -> habits.firstOrNull { it.id == h.afterHabitId }?.let { Anchor.After(it.title) }
         else -> null
     }
 
-    /** Your day's first and last moments bound the night (Waking up, Bedtime). */
-    suspend fun quietNow(context: Context, moments: List<MomentEntity>, minute: Int): Boolean {
+    /** The night: from the end of the day (Your hours can say when) to its start. */
+    suspend fun quietNow(context: Context, book: PlanBook, day: Long, minute: Int): Boolean {
         if (!NotifPrefs(context).isQuiet()) return false
-        val sorted = moments.sortedBy { it.minuteOfDay }
-        if (sorted.size < 2) return false
-        return ReminderPolicy.inQuiet(minute, sorted.first().minuteOfDay, sorted.last().minuteOfDay)
+        val ends = book.dayEnds(day, (context.applicationContext as com.chiraglabs.meru.MeruApp).planHours.state.value.hours?.until)
+        return ReminderPolicy.inQuiet(minute, ends.wake, ends.bed)
     }
-
-    /** The minute the night ends, for things held back until morning. */
-    fun wakeMinute(moments: List<MomentEntity>): Int = moments.minOfOrNull { it.minuteOfDay } ?: (7 * 60)
 
     // ── Habit nudges ─────────────────────────────────────────────────────
 
@@ -175,7 +164,7 @@ object HabitNotifier {
             else -> NotifKind.HABIT
         }
         if (!NotifPrefs(context).isOn(kind)) return
-        val quiet = quietNow(context, d.moments, d.nowMinute)
+        val quiet = quietNow(context, d.book, d.today, d.nowMinute)
         if (quiet && (kind != NotifKind.HABIT || catchUp)) return
         val done = d.doneToday(h.id)
         // A paced count nudges only when behind its pace.
@@ -223,7 +212,7 @@ object HabitNotifier {
         lastAmount: Double = 0.0,
     ): Card {
         // Moved for one day, it no longer comes after anything.
-        val anchor = if (d.book.overrideFor(h.id, d.today) != null) null else anchorOf(h, d.moments, d.habits)
+        val anchor = if (d.book.overrideFor(h.id, d.today) != null) null else anchorOf(h, d.habits)
         val base = Intent().putExtra(X_HABIT, h.id).putExtra(X_NOTIF, id)
             .putExtra(X_STEP, stepIndex ?: -1).putExtra(X_DIST, distributedIndex ?: -1)
         fun act(action: String, label: String, extra: Intent.() -> Unit = {}) =
@@ -371,30 +360,6 @@ object HabitNotifier {
         )
     }
 
-    // ── Evening plan ─────────────────────────────────────────────────────
-
-    /** What the evening card opens: Meru, asked to plan [day], or Calendar on it while voice isn't set up. */
-    internal fun eveningOpens(context: Context, day: java.time.LocalDate, voice: Boolean): Intent =
-        if (voice) com.chiraglabs.meru.VoiceEntry.plan(context, day)
-        else Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_TAB, "calendar")
-            .putExtra(MainActivity.EXTRA_CALENDAR_DAY, day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli())
-
-    /** At the evening time: one card about tomorrow. */
-    suspend fun eveningPlan(context: Context) {
-        if (!NotifPrefs(context).isOn(NotifKind.EVENING_PLAN)) return
-        val zone = ZoneId.systemDefault()
-        val tomorrow = java.time.LocalDate.now(zone).plusDays(1)
-        val weekday = tomorrow.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
-        val voice = com.chiraglabs.meru.live.Voice.isSetUp(context)
-        val open = PendingIntent.getActivity(context, EVENING_ID, eveningOpens(context, tomorrow, voice), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val d = load(context)
-        post(
-            context, NotifKind.EVENING_PLAN, EVENING_ID,
-            Card(NotifWords.eveningPlan(weekday, voice), listOf((if (voice) "Plan" else "Open") to open), sub = "Planning", content = open),
-            silent = quietNow(context, d.moments, d.nowMinute),
-        )
-    }
-
     // ── Backup ───────────────────────────────────────────────────────────
 
     /** Two nightly backups in a row didn't save: Fix opens Settings › Backup. */
@@ -406,7 +371,7 @@ object HabitNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val d = load(context)
-        post(context, NotifKind.BACKUP, BACKUP_ID, Card(NotifWords.backupFailed(), listOf("Fix" to open), sub = "Backup", content = open), silent = quietNow(context, d.moments, d.nowMinute))
+        post(context, NotifKind.BACKUP, BACKUP_ID, Card(NotifWords.backupFailed(), listOf("Fix" to open), sub = "Backup", content = open), silent = quietNow(context, d.book, d.today, d.nowMinute))
     }
 
     // ── Sunday look-back ─────────────────────────────────────────────────
@@ -423,7 +388,6 @@ object HabitNotifier {
             book = repo.planBook.first(),
             completions = repo.completions.first(),
             sessions = repo.effortSessions.first(),
-            moments = repo.moments.first(),
             today = today,
             nowMillis = now,
             span = com.chiraglabs.meru.ui.effort.EffortSpan.WEEK,
@@ -449,7 +413,7 @@ object HabitNotifier {
         post(
             context, NotifKind.LOOK_BACK, LOOK_BACK_ID,
             Card(words, listOf("Look back" to open), sub = "Planning", content = open),
-            silent = quietNow(context, d.moments, d.nowMinute),
+            silent = quietNow(context, d.book, d.today, d.nowMinute),
         )
     }
 
@@ -475,7 +439,7 @@ object HabitNotifier {
                 sub = "Tasks",
                 content = openTasks(context, id),
             ),
-            silent = quietNow(context, d.moments, d.nowMinute),
+            silent = quietNow(context, d.book, d.today, d.nowMinute),
         )
     }
 
@@ -493,7 +457,7 @@ object HabitNotifier {
         post(
             context, NotifKind.TASK_DUE, id,
             Card(NotifWords.event(news, calendar, System.currentTimeMillis(), android.text.format.DateFormat.is24HourFormat(context), ZoneId.systemDefault()), emptyList(), content = open, personal = true),
-            silent = quietNow(context, d.moments, d.nowMinute),
+            silent = quietNow(context, d.book, d.today, d.nowMinute),
         )
     }
 
@@ -552,30 +516,34 @@ object HabitNotifier {
         when (intent.action) {
             ACT_DONE -> {
                 val h = habit ?: return
+                val on = d.repo.logDay(h)
                 if (step != null) {
-                    d.repo.completeStep(h, step, d.today)
+                    d.repo.completeStep(h, step, on.day)
                     val after = d.db.habitDao().getById(h.id) ?: h
-                    val steps = decodeSteps(after.stepsJson, forDay = d.today)
-                    val all = steps.isNotEmpty() && steps.all { it.done || !it.appliesOn(d.today) }
-                    post(context, kind, notifId, Card(NotifWords.stepDone(h.title, steps.getOrNull(step)?.title ?: "", all), listOf(undoAct(Undo.STEP)), timeoutMs = UNDO_MS), silent = true)
+                    val steps = decodeSteps(after.stepsJson, forDay = on.day)
+                    val all = steps.isNotEmpty() && steps.all { it.done || !it.appliesOn(on.day) }
+                    post(context, kind, notifId, Card(NotifWords.stepDone(h.title, steps.getOrNull(step)?.title ?: "", all), listOf(undoAct(Undo.STEP) { putExtra(X_DAY, on.day) }), timeoutMs = UNDO_MS), silent = true)
                 } else {
-                    d.repo.completeCheckIn(h, d.today)
-                    post(context, kind, notifId, Card(NotifWords.kept(h.title, d.onPlanNow(h)), listOf(undoAct(Undo.CHECK)), timeoutMs = UNDO_MS), silent = true)
+                    d.repo.completeCheckIn(h, on.day)
+                    post(context, kind, notifId, Card(NotifWords.kept(h.title, d.onPlanNow(h), on.lastNight), listOf(undoAct(Undo.CHECK) { putExtra(X_DAY, on.day) }), timeoutMs = UNDO_MS), silent = true)
                 }
                 QuickHaptics.tick(context)
             }
             ACT_LOG_TIME -> {
                 val h = habit ?: return
-                d.repo.addEffort(h, d.today, amount, source = CountEventSource.NOTIFICATION)
-                post(context, kind, notifId, Card(NotifWords.timeLogged(h.title, amount.roundToInt(), d.onPlanNow(h)), listOf(undoAct(Undo.TIME)), timeoutMs = UNDO_MS), silent = true)
+                val on = d.repo.tapAdd(h, amount, CountEventSource.NOTIFICATION)
+                post(context, kind, notifId, Card(NotifWords.timeLogged(h.title, amount.roundToInt(), d.onPlanNow(h), on.lastNight), listOf(undoAct(Undo.TIME) { putExtra(X_DAY, on.day) }), timeoutMs = UNDO_MS), silent = true)
                 QuickHaptics.tick(context)
             }
             ACT_COUNT -> {
                 val h = habit ?: return
-                if (h.isAccumulating) {
-                    d.repo.addCountEvent(habitId = h.id, amount = amount, source = CountEventSource.NOTIFICATION, day = d.today)
-                } else {
-                    d.repo.addEffort(h, d.today, amount, source = CountEventSource.NOTIFICATION)
+                val on = d.repo.tapAdd(h, amount, CountEventSource.NOTIFICATION)
+                if (on.lastNight) {
+                    // The card counts today, so last night's gets its own words.
+                    val type = if (h.isAccumulating) Undo.TOTAL else Undo.COUNT
+                    post(context, kind, notifId, Card(CardWords("${h.title} · +${Schedule.formatAmount(amount)}", "Logged for yesterday"), listOf(undoAct(type) { putExtra(X_DAY, on.day) }), timeoutMs = UNDO_MS), silent = true)
+                    QuickHaptics.tick(context)
+                    return
                 }
                 val fresh = load(context)
                 val card = nudgeCard(context, fresh, h, notifId, step, dist, fresh.doneToday(h.id), snoozed = true, justLogged = true, lastAmount = amount)
@@ -641,11 +609,12 @@ object HabitNotifier {
         val type = intent.getStringExtra(X_UNDO)?.let { runCatching { Undo.valueOf(it) }.getOrNull() } ?: return
         val amount = intent.getDoubleExtra(X_AMOUNT, 1.0)
         val nm = NotificationManagerCompat.from(context)
+        val on = intent.getLongExtra(X_DAY, d.today)
         when (type) {
-            Undo.CHECK -> habit?.let { d.repo.removeCheckIn(it, d.today) }
-            Undo.STEP -> if (habit != null && step != null) d.repo.toggleStep(habit, step, d.today)
-            Undo.COUNT, Undo.TIME -> habit?.let { d.repo.removeEffort(it, d.today, amount) }
-            Undo.TOTAL -> habit?.let { d.repo.logCountCorrection(it.id, -amount, day = d.today) }
+            Undo.CHECK -> habit?.let { d.repo.removeCheckIn(it, on) }
+            Undo.STEP -> if (habit != null && step != null) d.repo.toggleStep(habit, step, on)
+            Undo.COUNT, Undo.TIME -> habit?.let { d.repo.removeEffort(it, on, amount) }
+            Undo.TOTAL -> habit?.let { d.repo.logCountCorrection(it.id, -amount, day = on) }
             Undo.CHECKIN -> {
                 val day = intent.getLongExtra(X_DAY, yesterdayOf(d.today))
                 intent.getLongArrayExtra(X_HABITS)?.forEach { id -> d.habits.firstOrNull { it.id == id }?.let { d.repo.removeCheckIn(it, day) } }

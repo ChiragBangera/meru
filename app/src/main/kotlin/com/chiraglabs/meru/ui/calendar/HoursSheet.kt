@@ -32,9 +32,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.chiraglabs.meru.data.DAY_ENDS_MINUTE
 import com.chiraglabs.meru.data.clockWords
 import com.chiraglabs.meru.plan.Hours
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.plan.Planning
 import com.chiraglabs.meru.ui.components.MeruSwitch
 import com.chiraglabs.meru.ui.components.PrimaryButton
@@ -50,22 +50,19 @@ private val FREE = listOf(0, 15, 30, 45, 60, 90, 120)
 private fun nextFree(minutes: Int) = FREE.firstOrNull { it > minutes } ?: 0
 
 /**
- * When they work and what stays free, for when Meru plans. Nothing is chosen for them the first time except the
- * two ends they already gave in Your day. Later there is a switch for a day off [today] too.
+ * When they work and what stays free, for when Meru plans. Nothing is chosen for them the first time except
+ * a usual end of the day. Later there is a switch for a day off [today] too.
  */
 @Composable
-internal fun HoursSheet(planning: Planning, moments: List<MomentEntity>, today: LocalDate, is24: Boolean, onSave: (Hours, works: Boolean?, remind: Boolean) -> Unit, onDismiss: () -> Unit) {
+internal fun HoursSheet(planning: Planning, today: LocalDate, is24: Boolean, onSave: (Hours, works: Boolean?, remind: Boolean) -> Unit, onDismiss: () -> Unit) {
     val was = planning.hours
     val first = was == null
-    fun moment(name: String) = moments.firstOrNull { it.name.trim().equals(name, ignoreCase = true) }
-    val ends = moment("Work ends")
-    val bed = moment("Bedtime")
     val known = was != null && was.start != was.end
     var days by rememberSaveable { mutableStateOf(was?.days.orEmpty().map { it.value }) }
     var start by rememberSaveable { mutableStateOf(was?.start?.takeIf { known }) }
-    var end by rememberSaveable { mutableStateOf(if (known) was!!.end else ends?.minuteOfDay) }
+    var end by rememberSaveable { mutableStateOf(was?.end?.takeIf { known }) }
     var after by rememberSaveable { mutableIntStateOf(was?.after ?: 0) }
-    var until by rememberSaveable { mutableIntStateOf(was?.until ?: bed?.minuteOfDay ?: CalendarModel.bed(moments)) }
+    var until by rememberSaveable { mutableIntStateOf(was?.until ?: DAY_ENDS_MINUTE) }
     var before by rememberSaveable { mutableIntStateOf(was?.before ?: 0) }
     var working by rememberSaveable { mutableStateOf(today !in planning.off) }
     var remind by rememberSaveable { mutableStateOf(planning.remind) }
@@ -97,11 +94,11 @@ internal fun HoursSheet(planning: Planning, moments: List<MomentEntity>, today: 
             // The first time these ask; later, without work days, there is nothing to say here.
             if (first || days.isNotEmpty()) Card(Modifier.padding(top = 14.dp)) {
                 PartRow("Work starts", "", divider = false, wraps = true) { ValueButton(start?.let { clockWords(it, is24) } ?: "Choose", "Work starts" + (start?.let { " at ${clockWords(it, is24)}" } ?: ", choose a time")) { picking = "start" } }
-                PartRow("Work ends", if (first && end != null && end == ends?.minuteOfDay) "From “${ends!!.name}” in Your day" else "", divider = true, wraps = true) { ValueButton(end?.let { clockWords(it, is24) } ?: "Choose", "Work ends" + (end?.let { " at ${clockWords(it, is24)}" } ?: ", choose a time")) { picking = "end" } }
+                PartRow("Work ends", "", divider = true, wraps = true) { ValueButton(end?.let { clockWords(it, is24) } ?: "Choose", "Work ends" + (end?.let { " at ${clockWords(it, is24)}" } ?: ", choose a time")) { picking = "end" } }
                 PartRow("Keep free after work", "", divider = true, wraps = true) { ValueButton(freeWords(after), "${freeWords(after)}, tap to change", CalIcons.Cycle) { after = nextFree(after) } }
             }
             Card(Modifier.padding(top = 12.dp)) {
-                PartRow("Your day ends", if (first && until == bed?.minuteOfDay) "From “${bed.name}” in Your day" else "", divider = false, wraps = true) { ValueButton(clockWords(until, is24), "Your day ends at ${clockWords(until, is24)}") { picking = "until" } }
+                PartRow("Your day ends", "", divider = false, wraps = true) { ValueButton(clockWords(until, is24), "Your day ends at ${clockWords(until, is24)}") { picking = "until" } }
                 PartRow("Keep free before that", "", divider = true, wraps = true) { ValueButton(freeWords(before), "${freeWords(before)}, tap to change", CalIcons.Cycle) { before = nextFree(before) } }
             }
             Card(Modifier.padding(top = 12.dp, bottom = 2.dp)) {

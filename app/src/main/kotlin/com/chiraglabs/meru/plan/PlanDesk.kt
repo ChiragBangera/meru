@@ -6,7 +6,6 @@ import com.chiraglabs.meru.calendar.GoogleCalendar
 import com.chiraglabs.meru.data.DayPlan
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.HabitScore
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.PlanItem
 import com.chiraglabs.meru.data.PlanScore
@@ -38,7 +37,6 @@ data class DaySeen(
     val habits: Map<Long, HabitEntity>,
     val tasks: Map<Long, TaskEntity>,
     val book: PlanBook,
-    val moments: List<MomentEntity>,
     val scores: Map<Long, HabitScore>,
 )
 
@@ -73,7 +71,6 @@ class PlanDesk(
         fun millis(d: LocalDate) = d.atStartOfDay(here).toInstant().toEpochMilli()
         val habits = repo.allHabits.first().filter { !it.deleted }
         val book = repo.planBook.first()
-        val moments = repo.moments.first()
         val tasks = repo.tasks.first()
         val scores = known?.takeIf { k -> habits.all { it.id in k } } ?: run {
             val done = repo.completions.first().groupBy { it.habitId }
@@ -83,7 +80,7 @@ class PlanDesk(
         val read = if (counted) google.read(millis(dates.min()), millis(dates.max().plusDays(1))) else CalendarRead(Access.NONE)
         val planning = hours.state.value
         val (habitsById, tasksById, timer) = Triple(habits.associateBy { it.id }, tasks.associateBy { it.id }, running())
-        dates.map { DaySeen(at, PlanThings.of(it, at, habits, scores, book, moments, tasks, read, planning, timer, here, busy), planning, read, habitsById, tasksById, book, moments, scores) }
+        dates.map { DaySeen(at, PlanThings.of(it, at, habits, scores, book, tasks, read, planning, timer, here, busy), planning, read, habitsById, tasksById, book, scores) }
     }
 
     /** The days from today on that [key] has a time of its own for: a task's one day, or each day a habit was put on. */

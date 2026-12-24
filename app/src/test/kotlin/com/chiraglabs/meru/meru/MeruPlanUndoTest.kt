@@ -12,11 +12,11 @@ class MeruPlanUndoTest {
 
     @Test
     fun moveUndoRoundTrips() {
-        val before = HabitEntity(id = 6, title = "Read", planKind = PlanKind.MOMENT.ordinal, momentId = 3, planMinute = null, reminderMinutes = 800)
+        val before = HabitEntity(id = 6, title = "Read", planKind = PlanKind.AFTER_HABIT.ordinal, afterHabitId = 3, planMinute = null, reminderMinutes = 800)
         val ov = PlanOverrideEntity(id = 11, habitId = 6, day = 1_000L, minute = 820, durationMinutes = 40)
         val json = org.json.JSONObject(MeruActions.planBeforeJson(before, ov).toString())
         // Today's copy after Move: a clock time at 14:00.
-        val moved = before.copy(planKind = PlanKind.CLOCK.ordinal, momentId = null, planMinute = 840, reminderMinutes = 840)
+        val moved = before.copy(planKind = PlanKind.CLOCK.ordinal, afterHabitId = null, planMinute = 840, reminderMinutes = 840)
         val (h, o) = MeruActions.planBeforeOf(moved, json)
         assertEquals(before, h)
         assertEquals(ov, o)

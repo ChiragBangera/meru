@@ -7,7 +7,6 @@ import com.chiraglabs.meru.data.CompletionEntity
 import com.chiraglabs.meru.data.CountEventEntity
 import com.chiraglabs.meru.data.EffortSessionEntity
 import com.chiraglabs.meru.data.HabitEntity
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.Repository
 import com.chiraglabs.meru.data.Schedule
@@ -97,16 +96,14 @@ class EffortViewModel(
         val completions: List<CompletionEntity>,
         val sessions: List<EffortSessionEntity>,
         val book: PlanBook,
-        val moments: List<MomentEntity>,
         val countEvents: List<CountEventEntity>,
     )
 
     private val data: Flow<Data> = combine(
         combine(repository.watched.allHabits, repository.watched.completions, repository.watched.effortSessions) { h, c, s -> Triple(h, c, s) },
         repository.watched.planBook,
-        repository.watched.moments,
         repository.watched.countEvents,
-    ) { (h, c, s), b, m, e -> Data(h, c, s, b, m, e) }
+    ) { (h, c, s), b, e -> Data(h, c, s, b, e) }
 
     val ui: StateFlow<EffortUi?> = combine(data, clockFlow, span, focus, combine(is24, keptThisWeek) { a, b -> a to b }) { d, now, sp, f, (h24, kept) ->
         val today = Schedule.startOfDayMillis(now)
@@ -115,7 +112,6 @@ class EffortViewModel(
             book = d.book,
             completions = d.completions,
             sessions = d.sessions,
-            moments = d.moments,
             today = today,
             nowMillis = now,
             span = sp,

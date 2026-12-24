@@ -18,7 +18,6 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TaskTagCrossRef::class,
         CountEventEntity::class,
         TaskCompletionEntity::class,
-        MomentEntity::class,
         HabitPlanVersionEntity::class,
         PlanOverrideEntity::class,
         RestDayEntity::class,
@@ -28,7 +27,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DayLogEntity::class,
         NoteEntity::class,
     ],
-    version = 27,
+    version = 28,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -497,12 +496,10 @@ abstract class AppDatabase : RoomDatabase() {
                     )
                     """.trimIndent(),
                 )
-                DEFAULT_MOMENTS.forEach { m ->
-                    db.execSQL(
-                        "INSERT INTO `moments` (`name`, `minuteOfDay`, `sortOrder`) VALUES (?, ?, ?)",
-                        arrayOf<Any>(m.name, m.minuteOfDay, m.sortOrder),
-                    )
-                }
+                listOf("Waking up" to 375, "Coffee" to 390, "Shower" to 480, "Lunch" to 780, "Work ends" to 1080, "Dinner" to 1230, "Bedtime" to 1350)
+                    .forEachIndexed { i, (name, minute) ->
+                        db.execSQL("INSERT INTO `moments` (`name`, `minuteOfDay`, `sortOrder`) VALUES (?, ?, ?)", arrayOf<Any>(name, minute, i))
+                    }
 
                 db.execSQL("ALTER TABLE `habits` ADD COLUMN `planKind` INTEGER NOT NULL DEFAULT ${PlanKind.ANYTIME.ordinal}")
                 db.execSQL("ALTER TABLE `habits` ADD COLUMN `momentId` INTEGER DEFAULT NULL")
@@ -714,6 +711,27 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v27 -> v28: Your day's moments are gone. A habit planned around one keeps its time as a plain clock
+         * time, today's plan and past ones alike; one whose moment is missing becomes any time.
+         */
+        val MIGRATION_27_28 = object : Migration(27, 28) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (table in listOf("habits", "habit_plan_versions")) {
+                    db.execSQL(
+                        "UPDATE `$table` SET `planMinute` = (SELECT MAX(0, MIN(1439, m.`minuteOfDay` + COALESCE(`$table`.`planMinute`, 0))) " +
+                            "FROM `moments` m WHERE m.`id` = `$table`.`momentId`) WHERE `planKind` = ${PlanKind.RETIRED.ordinal}",
+                    )
+                    db.execSQL(
+                        "UPDATE `$table` SET `planKind` = CASE WHEN `planMinute` IS NULL THEN ${PlanKind.ANYTIME.ordinal} ELSE ${PlanKind.CLOCK.ordinal} END " +
+                            "WHERE `planKind` = ${PlanKind.RETIRED.ordinal}",
+                    )
+                    db.execSQL("UPDATE `$table` SET `momentId` = NULL")
+                }
+                db.execSQL("DROP TABLE `moments`")
+            }
+        }
+
         private fun seedStages(db: SupportSQLiteDatabase) {
             DEFAULT_STAGES.forEach { s ->
                 db.execSQL(
@@ -752,19 +770,14 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_24_25,
                 MIGRATION_25_26,
                 MIGRATION_26_27,
+                MIGRATION_27_28,
             )
         }
 
-        /** New installs start with the default moments and stages; upgrades got them from their migrations. */
+        /** New installs start with the default stages; upgrades got them from their migrations. */
         private val seedOnCreate = object : RoomDatabase.Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) {
                 seedStages(db)
-                DEFAULT_MOMENTS.forEach { m ->
-                    db.execSQL(
-                        "INSERT INTO `moments` (`name`, `minuteOfDay`, `sortOrder`) VALUES (?, ?, ?)",
-                        arrayOf<Any>(m.name, m.minuteOfDay, m.sortOrder),
-                    )
-                }
             }
         }
 

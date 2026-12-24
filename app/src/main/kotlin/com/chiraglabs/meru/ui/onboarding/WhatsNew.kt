@@ -103,8 +103,8 @@ object WhatsNew {
     }
 
     val ROWS: List<Triple<String, String, String>> = listOf(
-        Triple("today", "Today", "Your day in the order it happens, around moments you already have, like coffee or lunch."),
-        Triple("plan", "A plan for each habit", "Give a habit its moment and a window. Effort shows how often you start on plan, not only whether you did."),
+        Triple("today", "Today", "Your day in the order it happens, with what is due now on top."),
+        Triple("plan", "A plan for each habit", "Give a habit its time and a window. Effort shows how often you start on plan, not only whether you did."),
         Triple("strength", "Strength", "Grows with every kept day and dips a little on a miss. It never resets. Your streaks are still there."),
         Triple("timer", "The bead clock", "A new focus timer. Hold a time habit’s dial to choose how long, or keep going past the goal."),
         Triple("shade", "Log from the notification", "+1, Done or Later straight from the shade. Every log, pause and archive has Undo."),
@@ -132,7 +132,6 @@ fun WhatsNewScreen(onDone: () -> Unit, last: Boolean = true) {
             book = repo.planBook.first(),
             completions = repo.completions.first(),
             sessions = repo.effortSessions.first(),
-            moments = repo.moments.first(),
             today = Schedule.startOfDayMillis(now),
             nowMillis = now,
             span = EffortSpan.WEEK,

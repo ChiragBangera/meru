@@ -26,7 +26,6 @@ import com.chiraglabs.meru.plan.Rank
 import com.chiraglabs.meru.plan.WeekDraft
 import com.chiraglabs.meru.plan.What
 import com.chiraglabs.meru.plan.Why
-import com.chiraglabs.meru.ui.calendar.CalendarModel
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.DayOfWeek
@@ -1109,7 +1108,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
             val days = if (none) emptySet() else weekdays(a.optString("work_days")) ?: return fail("work_days must be names of days, or none")
             val start = clock(a, "work_start") ?: old?.start; val end = clock(a, "work_end") ?: old?.end
             if (!none && (start == null || end == null || start == end)) return fail("ask when they start and stop work, or pass work_days none if they don't work")
-            val until = clock(a, "day_ends") ?: old?.until ?: CalendarModel.bed(look(listOf(today)).first.moments)
+            val until = clock(a, "day_ends") ?: old?.until ?: look(listOf(today)).first.book.dayEnds(today.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()).bed
             val h = Hours(if (none) emptySet() else days.ifEmpty { old?.days?.ifEmpty { null } ?: DayOfWeek.entries.take(5).toSet() }, if (none) 0 else start!!, if (none) 0 else end!!, if (none) 0 else old?.after ?: 0, until, old?.before ?: 0)
             desk.hours.save(h)
             changed += words.hours(h)

@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.chiraglabs.meru.data.CountEventEntity
-import com.chiraglabs.meru.data.CountEventSource
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.Repository
 import com.chiraglabs.meru.data.Schedule
@@ -68,7 +67,7 @@ class HabitsViewModel(
 ) : ViewModel() {
 
     private val filterDraft = MutableStateFlow(HabitFilter())
-    private val sortMode = settingsStore?.habitSortMode ?: flowOf(HabitSortMode.MOMENT)
+    private val sortMode = settingsStore?.habitSortMode ?: flowOf(HabitSortMode.DAY)
 
     /** What the list shows: kind, statuses and tags for this visit, the order from settings. */
     val filter: StateFlow<HabitFilter> = combine(filterDraft, sortMode) { f, order -> f.copy(order = order) }
@@ -179,13 +178,11 @@ class HabitsViewModel(
         repository.watched.effortSessions,
         repository.watched.countEvents,
         repository.watched.planBook,
-        repository.watched.moments,
     ) { args: Array<Any?> ->
         @Suppress("UNCHECKED_CAST")
         HabitGroups.build(
             habits = args[1] as List<HabitEntity>,
             book = args[5] as com.chiraglabs.meru.data.PlanBook,
-            moments = args[6] as List<com.chiraglabs.meru.data.MomentEntity>,
             completions = args[2] as List<com.chiraglabs.meru.data.CompletionEntity>,
             sessions = args[3] as List<com.chiraglabs.meru.data.EffortSessionEntity>,
             countEvents = args[4] as List<CountEventEntity>,
@@ -198,9 +195,6 @@ class HabitsViewModel(
         val at = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault())
         HabitGroups.atMinute(scored, at.hour * 60 + at.minute)
     }.flowOn(computationDispatcher).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
-
-    val moments: StateFlow<List<com.chiraglabs.meru.data.MomentEntity>> =
-        repository.watched.moments.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Archived habits, for the fold under the list. */
     val archived: StateFlow<List<HabitEntity>> = repository.watched.allHabits.map { all -> all.filter { it.deleted } }
@@ -216,7 +210,7 @@ class HabitsViewModel(
     }
 
     fun applyFilter(f: HabitFilter) {
-        filterDraft.value = f.copy(order = HabitSortMode.MOMENT)
+        filterDraft.value = f.copy(order = HabitSortMode.DAY)
         setSortMode(f.order)
     }
 
@@ -224,23 +218,6 @@ class HabitsViewModel(
         viewModelScope.launch {
             val tag = repository.createOrGetTag(name, colorKey, icon)
             onCreated?.invoke(tag)
-        }
-    }
-
-    fun addCountEvent(
-        habit: HabitEntity,
-        amount: Double = 1.0,
-        source: CountEventSource = CountEventSource.MANUAL,
-        note: String = "",
-    ) {
-        viewModelScope.launch {
-            repository.addCountEvent(
-                habitId = habit.id,
-                amount = amount,
-                source = source,
-                day = Schedule.startOfDayMillis(System.currentTimeMillis()),
-                note = note,
-            )
         }
     }
 
@@ -290,24 +267,29 @@ class HabitsViewModel(
         }
     }
 
-    fun toggleCheckIn(habit: HabitEntity) {
-        viewModelScope.launch {
-            repository.toggleCheckIn(
-                habit,
-                Schedule.startOfDayMillis(System.currentTimeMillis()),
-            )
-        }
+    /** A tap: on today, or on yesterday when it is after midnight and still yesterday's. [then] hears which. */
+    fun tap(habit: HabitEntity, then: (Repository.LogDay) -> Unit) {
+        viewModelScope.launch { then(repository.tap(habit)) }
     }
 
-    /** Logs [value] of effort for an effort-tracked habit today. */
-    fun checkIn(habit: HabitEntity, value: Double) {
-        viewModelScope.launch {
-            repository.addEffort(
-                habit,
-                Schedule.startOfDayMillis(System.currentTimeMillis()),
-                value,
-            )
-        }
+    fun undoTap(habit: HabitEntity, day: Long) {
+        viewModelScope.launch { repository.untap(habit, day) }
+    }
+
+    fun tapStep(habit: HabitEntity, index: Int, then: (Repository.LogDay) -> Unit) {
+        viewModelScope.launch { then(repository.tapStep(habit, index)) }
+    }
+
+    fun undoStep(habit: HabitEntity, index: Int, day: Long) {
+        viewModelScope.launch { repository.toggleStep(habit, index, day) }
+    }
+
+    fun tapAdd(habit: HabitEntity, amount: Double, then: (Repository.LogDay) -> Unit = {}) {
+        viewModelScope.launch { then(repository.tapAdd(habit, amount)) }
+    }
+
+    fun undoAdd(habit: HabitEntity, amount: Double, day: Long) {
+        viewModelScope.launch { repository.tapUndo(habit, day, amount) }
     }
 
     /** Decrements [value] of effort for an effort-tracked habit today. */
@@ -363,15 +345,6 @@ class HabitsViewModel(
             onDeleted()
         }
     }
-
-    fun toggleStep(habit: HabitEntity, index: Int) {
-        viewModelScope.launch { repository.toggleStep(habit, index) }
-    }
-
-    fun toggleAllSteps(habit: HabitEntity) {
-        viewModelScope.launch { repository.toggleAllSteps(habit) }
-    }
-
 }
 
 class HabitsViewModelFactory(

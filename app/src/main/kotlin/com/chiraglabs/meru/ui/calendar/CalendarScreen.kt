@@ -120,7 +120,7 @@ fun CalendarScreen(
     val habits by remember { repo.allHabits }.collectAsStateWithLifecycle(emptyList())
     val book by remember { repo.planBook }.collectAsStateWithLifecycle(PlanBook.EMPTY)
     val plans by habitsVm.plans.collectAsStateWithLifecycle()
-    val moments by habitsVm.moments.collectAsStateWithLifecycle()
+    val planning by app.planHours.state.collectAsStateWithLifecycle()
     val rows by habitsVm.state.collectAsStateWithLifecycle()
     // Fully drawn once the day is on screen (startup metrics, Play vitals).
     androidx.activity.compose.ReportDrawnWhen { !rows.isLoading }
@@ -292,7 +292,7 @@ fun CalendarScreen(
         val there = google.read(day, CalendarModel.nextDay(day), without = event)
         val moved = event.copy(begin = begin, end = end)
         val read = there.copy(events = there.events + moved)
-        overlapping(moved, CalendarModel.day(live, scores, book, moments, tasks, day, today, nowMillis, is24, google = read).blocks)
+        overlapping(moved, CalendarModel.day(live, scores, book, tasks, day, today, nowMillis, is24, google = read).blocks)
     }
 
     /** Dropped on a meeting on purpose: no card about that. */
@@ -372,8 +372,8 @@ fun CalendarScreen(
             CalView.MONTH -> monthScroll
         }
         Column(Modifier.fillMaxSize()) {
-            val dayUi = remember(selected, live, book, scores, tasks, nowMillis, moments, todayAmounts, is24, events) {
-                CalendarModel.day(live, scores, book, moments, tasks, selected, today, nowMillis, is24, todayAmounts, google = events)
+            val dayUi = remember(selected, live, book, scores, tasks, nowMillis, planning.hours, todayAmounts, is24, events) {
+                CalendarModel.day(live, scores, book, tasks, selected, today, nowMillis, is24, todayAmounts, google = events, until = planning.hours?.until)
             }
             // Week and Month read every day they show: worked out off the main thread,
             // the last one staying on screen until the next is ready.
@@ -666,7 +666,7 @@ fun CalendarScreen(
 
     event?.let { at ->
         val overlaps = remember(at, tasks, live, book, events) {
-            overlapWords(at.event, CalendarModel.day(live, scores, book, moments, tasks, at.day, today, nowMillis, is24, google = events).blocks, is24)
+            overlapWords(at.event, CalendarModel.day(live, scores, book, tasks, at.day, today, nowMillis, is24, google = events).blocks, is24)
         }
         EventSheet(
             at.event, overlaps, CalendarModel.localDate(today), is24, google, editor,

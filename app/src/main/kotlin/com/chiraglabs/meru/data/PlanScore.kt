@@ -67,26 +67,42 @@ data class HabitScore(
 /** Strength decay per planned day: about 80% after a steady month, 96% after two. */
 const val STRENGTH_KEEP = 0.948
 
-/** Moments open the window; their reminder comes this many minutes later. */
-const val MOMENT_NUDGE_MINUTES = 10
+/** After another habit, the reminder comes this many minutes into the window. */
+const val AFTER_NUDGE_MINUTES = 10
 
-/** "Before" a moment opens the window this many minutes earlier. */
-const val BEFORE_MOMENT_MINUTES = 30
+/** When the day starts and ends, until someone's own plans or hours say otherwise. */
+const val DAY_STARTS_MINUTE = 6 * 60 + 15
+const val DAY_ENDS_MINUTE = 22 * 60 + 30
+
+/** The day from [wake] to [bed], in minutes. A [bed] past midnight, as Your hours can say, is a small number. */
+data class DayEnds(val wake: Int, val bed: Int) {
+    /** [bed] as a minute of the same day: midnight when it ends after that. */
+    val lastMinute: Int get() = if (bed <= wake) 24 * 60 else bed
+}
+
+/**
+ * The day someone lives, read from when their habits open ([windows], as start to end) and when Your hours says
+ * it ends ([until]). A habit before the usual start belongs to the morning when it is nearer to that than to the end of the evening.
+ */
+fun dayEnds(windows: List<PlanWindow>, until: Int? = null): DayEnds {
+    val night = 24 * 60 - DAY_ENDS_MINUTE + DAY_STARTS_MINUTE
+    val middle = Math.floorMod(DAY_ENDS_MINUTE + night / 2, 24 * 60)
+    val wake = windows.map { it.startMinute }.filter { it in middle until DAY_STARTS_MINUTE }.minOrNull() ?: DAY_STARTS_MINUTE
+    val bed = until ?: windows.filter { it.startMinute >= DAY_ENDS_MINUTE }.maxOfOrNull { it.endMinute }?.coerceAtMost(24 * 60) ?: DAY_ENDS_MINUTE
+    return DayEnds(wake, bed)
+}
 
 /**
  * The plan data every score needs, loaded once. Plan versions and overrides
- * are looked up per habit and day; moments give MOMENT plans their time and
- * [habits] lets AFTER_HABIT plans follow the habit they come after.
+ * are looked up per habit and day; [habits] lets AFTER_HABIT plans follow the habit they come after.
  */
 class PlanBook(
-    moments: List<MomentEntity>,
     versions: List<HabitPlanVersionEntity>,
     overrides: List<PlanOverrideEntity>,
     restDays: List<RestDayEntity>,
     habits: List<HabitEntity>,
     private val zone: ZoneId = ZoneId.systemDefault(),
 ) {
-    private val momentMinute = moments.associate { it.id to it.minuteOfDay }
     private val versionsByHabit = versions.groupBy { it.habitId }.mapValues { (_, v) -> v.sortedBy { it.fromDay } }
     private val overrideByKey = overrides.filter { !it.extra }.associateBy { it.habitId to it.day }
     private val extrasByDay = overrides.filter { it.extra }.groupBy { it.day }
@@ -122,7 +138,6 @@ class PlanBook(
     private fun windowOf(v: HabitPlanVersionEntity, day: Long, depth: Int): PlanWindow? {
         val start = when (v.planKind) {
             PlanKind.CLOCK.ordinal -> v.planMinute
-            PlanKind.MOMENT.ordinal -> v.momentId?.let { momentMinute[it] }?.let { it + (v.planMinute ?: 0) }
             PlanKind.AFTER_HABIT.ordinal -> {
                 // Follows the other habit's start plus its length; a loop or a
                 // missing habit leaves it any-time rather than guessing.
@@ -140,6 +155,31 @@ class PlanBook(
         return PlanWindow(start.coerceIn(0, 24 * 60 - 1), v.windowMinutes.coerceAtLeast(1))
     }
 
+    /** When [day] starts and ends, from the habits planned in it; [until] is what Your hours says. */
+    fun dayEnds(day: Long, until: Int? = null): DayEnds =
+        dayEnds(habitsById.values.filter { !it.deleted && it.pausedAt == null }.mapNotNull { windowFor(it, day) }, until)
+
+    /** Whether [now] is after midnight with the day not started yet: people still call it the night before. */
+    fun beforeTheDay(now: Long): Boolean {
+        val today = millis(localDate(now))
+        return minuteOf(now, today) < dayEnds(today).wake
+    }
+
+    /**
+     * Whether [habit], done at [now] with no day named, is still yesterday's: the day hasn't started and yesterday's
+     * planned time is nearer than today's. Dinner planned at 8 pm and eaten at 1 am; not a 6 am workout done at 3:30.
+     */
+    fun isLastNights(habit: HabitEntity, now: Long): Boolean {
+        val today = millis(localDate(now))
+        val yesterday = millis(localDate(now).minusDays(1))
+        if (!beforeTheDay(now) || localDate(habit.createdAt) > localDate(yesterday) ||
+            !Schedule.isScheduledOn(habit, yesterday) || isRestDay(habit.id, yesterday)) return false
+        val then = windowFor(habit, yesterday)?.startMinute ?: return false
+        val next = windowFor(habit, today)?.startMinute ?: return true
+        val minute = minuteOf(now, today)
+        return minute + 24 * 60 - then < kotlin.math.abs(next - minute)
+    }
+
     /** What a habit occupies on the calendar: its goal for time habits, else 10 minutes. */
     fun lengthMinutes(habit: HabitEntity): Int =
         if (habit.trackingMode == TrackingMode.MINUTES.ordinal) habit.target.toInt().coerceAtLeast(5) else 10
@@ -155,7 +195,7 @@ class PlanBook(
     internal fun millis(date: LocalDate): Long = date.atStartOfDay(zone).toInstant().toEpochMilli()
 
     companion object {
-        val EMPTY = PlanBook(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+        val EMPTY = PlanBook(emptyList(), emptyList(), emptyList(), emptyList())
     }
 }
 

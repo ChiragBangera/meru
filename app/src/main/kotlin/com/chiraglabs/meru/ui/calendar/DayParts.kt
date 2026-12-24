@@ -231,11 +231,9 @@ private fun Modifier.inLane(lane: Lane, top: Float, height: Float) = layout { me
 
 /** An hour or more with nothing in it: tap to add there. [label] is the part of it the words stand in. */
 @Composable
-fun FreeTime(timeline: Timeline, gap: Gap, label: Gap, is24: Boolean, clear: (Float) -> Boolean, onAdd: () -> Unit) {
+fun FreeTime(timeline: Timeline, gap: Gap, label: Gap, is24: Boolean, onAdd: () -> Unit) {
     val ink3 = Roles.ink3
-    val middle = (timeline.y(label.from) + timeline.y(label.to)) / 2
-    // A moment named at the very middle keeps its place; this steps below it.
-    val y = if (clear(middle)) middle else middle + 20f
+    val y = (timeline.y(label.from) + timeline.y(label.to)) / 2
     Box(
         Modifier.offset(x = BLOCK_LEFT, y = (y - 22).dp).padding(end = GUTTER + BLOCK_LEFT).fillMaxWidth().height(44.dp).zIndex(1.5f)
             .clickable(role = Role.Button, onClickLabel = "Add something here", onClick = onAdd),

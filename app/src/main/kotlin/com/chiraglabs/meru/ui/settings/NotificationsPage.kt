@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.chiraglabs.meru.MeruApp
-import com.chiraglabs.meru.data.DEFAULT_MOMENTS
 import com.chiraglabs.meru.data.clockWords
 import com.chiraglabs.meru.notifications.HabitNotifier
 import com.chiraglabs.meru.notifications.NotifChannels
@@ -80,7 +79,9 @@ fun NotificationsPage(onBack: () -> Unit) {
     val on by prefs.all.collectAsState(initial = NotifKind.entries.associateWith { true })
     val quiet by prefs.quiet.collectAsState(initial = true)
     val master by prefs.master.collectAsState(initial = true)
-    val moments by (context.applicationContext as MeruApp).repository.watched.moments.collectAsState(initial = DEFAULT_MOMENTS)
+    val app = context.applicationContext as MeruApp
+    val book by app.repository.watched.planBook.collectAsState(initial = com.chiraglabs.meru.data.PlanBook.EMPTY)
+    val planning by app.planHours.state.collectAsState()
     val is24 = rememberIs24Hour()
 
     val nm = context.getSystemService(android.app.NotificationManager::class.java)
@@ -129,9 +130,7 @@ fun NotificationsPage(onBack: () -> Unit) {
         }
     }
 
-    val sorted = moments.sortedBy { it.minuteOfDay }
-    val wake = sorted.firstOrNull()
-    val bed = sorted.lastOrNull()
+    val night = book.dayEnds(com.chiraglabs.meru.data.Schedule.startOfDayMillis(System.currentTimeMillis()), planning.hours?.until)
 
     Column(
         Modifier
@@ -152,7 +151,7 @@ fun NotificationsPage(onBack: () -> Unit) {
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp).semantics { heading() },
         )
         Text(
-            "One nudge per moment, never repeated. Each switch here is also a channel in Android settings.",
+            "One nudge when it’s time, never repeated. Each switch here is also a channel in Android settings.",
             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 19.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp),
@@ -232,20 +231,12 @@ fun NotificationsPage(onBack: () -> Unit) {
 
         SectionLabel("Planning")
         AppPanel(Modifier.alpha(if (master) 1f else 0.45f)) {
-            val evening by prefs.eveningMinute.collectAsState(initial = com.chiraglabs.meru.notifications.EVENING_PLAN_MINUTE)
-            val k = NotifKind.EVENING_PLAN
-            SwitchRow(
-                title = k.title,
-                subtitle = if (on[k] != false && k in muted && allowed) "Muted in Android settings" else clockWords(evening, is24) + " · plan tomorrow in a minute",
-                checked = on[k] != false,
-                divider = false,
-            ) { toggle(k, it) }
             val lb = NotifKind.LOOK_BACK
             SwitchRow(
                 title = lb.title,
                 subtitle = if (on[lb] != false && lb in muted && allowed) "Muted in Android settings" else "Sunday ${clockWords(com.chiraglabs.meru.notifications.LOOK_BACK_MINUTE, is24)} · drift and next week’s focus, on Effort",
                 checked = on[lb] != false,
-                divider = true,
+                divider = false,
             ) { toggle(lb, it) }
             val bk = NotifKind.BACKUP
             SwitchRow(
@@ -258,12 +249,9 @@ fun NotificationsPage(onBack: () -> Unit) {
 
         SectionLabel("Quiet")
         AppPanel(Modifier.alpha(if (master) 1f else 0.45f)) {
-            val range = if (wake != null && bed != null) {
-                "From ${bed.name} (${clockWords(bed.minuteOfDay, is24)}) to ${wake.name} (${clockWords(wake.minuteOfDay, is24)}). "
-            } else ""
             SwitchRow(
                 title = "Quiet at night",
-                subtitle = range + "Pacing, steps and digests wait for morning; a nudge you planned at night comes without sound.",
+                subtitle = "From ${clockWords(night.bed % (24 * 60), is24)} to ${clockWords(night.wake, is24)}. Pacing, steps and digests wait for morning; a nudge you planned at night comes without sound.",
                 checked = quiet,
                 divider = false,
             ) { v -> scope.launch { prefs.setQuiet(v) } }

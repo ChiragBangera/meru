@@ -416,6 +416,10 @@ internal class LiveLog(
             if (e.kind != DayLogKind.SLEEP.ordinal || "today" in text) return ask("That's later than now. Which day and time did you mean?")
             at = millis(today.minusDays(1), clock!!)
         }
+        // "Dinner at nine", said after midnight, is the evening just over.
+        if (at > now() && day == today && t != null && t.hour >= 12 && !SpokenDay.isNamed(text) && repo.planBook.first().beforeTheDay(now())) {
+            at = millis(today.minusDays(1), t)
+        }
         val entry = e.copy(at = at, timeGiven = e.timeGiven || clock != null)
         if (e.kind == DayLogKind.MEAL.ordinal && (e.label.isEmpty() || at > now())) return clarify(entry)
         return resolve(entry, direct, logOnly, repeats, fixes, reset)
@@ -478,6 +482,10 @@ internal class LiveLog(
         h.trackingMode == TrackingMode.DONE.ordinal && decodeSteps(h.stepsJson).isEmpty() &&
         Schedule.startOfDayMillis(h.createdAt) <= day
 
+    /** The day an entry at [at] ticks [h] on. A dinner at 1 am is an entry at 1 am and yesterday's Dinner, unless they named the day. */
+    private suspend fun dayOf(h: HabitEntity?, at: Long): Long =
+        if (h == null || SpokenDay.isNamed(words)) Schedule.startOfDayMillis(at) else repo.logDay(h, at).day
+
     private suspend fun completed(h: HabitEntity, day: Long) = db.habitDao().completionForDay(h.id, day) != null
     private fun already(h: HabitEntity, day: Long) = unchanged(if (date(day) == date(now())) "${h.title} is already checked off today. Nothing changed."
         else "${h.title} was already checked off yesterday. Nothing changed.")
@@ -506,7 +514,7 @@ internal class LiveLog(
     }
 
     private suspend fun save(e: DayLogEntity, habit: HabitEntity?, wanted: String, always: Boolean): JSONObject {
-        val day = Schedule.startOfDayMillis(e.at)
+        val day = dayOf(habit, e.at)
         if (habit != null && (db.habitDao().getById(habit.id) != habit || !eligible(habit, day))) {
             return ask("That habit changed. What would you like to record?")
         }
@@ -555,8 +563,8 @@ internal class LiveLog(
                 }
             }
             val said = when {
-                target != null -> "${target.title} checked off at ${time(saved.at)}" +
-                    (if (date(e.at) == date(now())) "" else " yesterday") + " and saved in Day log$extra."
+                target != null -> (if (Schedule.startOfDayMillis(saved.at) != day) "${target.title} checked off for yesterday, at ${time(saved.at)}"
+                    else "${target.title} checked off at ${time(saved.at)}" + if (date(e.at) == date(now())) "" else " yesterday") + " and saved in Day log$extra."
                 e.kind == DayLogKind.WAKE.ordinal -> {
                     val sleep = all.lastOrNull { it.kind == DayLogKind.SLEEP.ordinal && it.at < e.at && e.at - it.at < 16 * 3_600_000L }
                     "Waking logged at $whenText" + (sleep?.let {
@@ -584,7 +592,7 @@ internal class LiveLog(
     private suspend fun justLog(l: Last, always: Boolean): JSONObject {
         val h = l.habitId?.let { db.habitDao().getById(it) } ?: return error("That habit is gone.")
         val before = db.dayLogDao().getById(l.entry.id) ?: return error("That entry is gone.")
-        val day = Schedule.startOfDayMillis(before.at)
+        val day = before.sessionId?.let { db.effortSessionDao().getById(it) }?.day ?: Schedule.startOfDayMillis(before.at)
         val completion = db.habitDao().completionForDay(h.id, day)
         val sessions = db.effortSessionDao().getSessionsForDayAndSource(h.id, day, EffortSource.CHECKIN.ordinal)
         val after = before.copy(sessionId = null)
@@ -618,8 +626,7 @@ internal class LiveLog(
         val hits = db.dayLogDao().getAll().filter { (id == null || it.id == id) &&
             it.kind == e.kind && it.label == e.label && date(it.at) == date(e.at) }
         if (hits.isEmpty() && habit != null && e.timeGiven) {
-            val day = Schedule.startOfDayMillis(e.at)
-            val session = db.effortSessionDao().getSessionsForDayAndSource(habit.id, day, EffortSource.CHECKIN.ordinal).singleOrNull()
+            val session = db.effortSessionDao().getSessionsForDayAndSource(habit.id, dayOf(habit, e.at), EffortSource.CHECKIN.ordinal).singleOrNull()
             if (session != null && decodeSteps(habit.stepsJson).isEmpty()) {
                 repo.retimeCheck(session.id, e.at, now())
                 remember("change ${habit.title} time") { repo.retimeCheck(session.id, session.startedAt, now()) }

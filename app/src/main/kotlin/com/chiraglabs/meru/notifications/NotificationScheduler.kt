@@ -72,7 +72,6 @@ class NotificationScheduler(private val context: Context) {
         const val ROLLOVER_REQUEST_CODE = 4_000
         const val MORNING_REQUEST_CODE = 4_001
         const val DIGEST_REQUEST_CODE = 4_002
-        const val EVENING_REQUEST_CODE = 4_003
         const val LOOK_BACK_REQUEST_CODE = 4_004
         const val EVENT_REQUEST_CODE = 4_005
 
@@ -149,7 +148,6 @@ class NotificationScheduler(private val context: Context) {
         private val KEY_OVERDUE_HABITS = stringSetPreferencesKey("overdue_notified_habit_keys")
         private val KEY_MORNING_DAY = androidx.datastore.preferences.core.longPreferencesKey("morning_checkin_day")
         private val KEY_DIGEST_DAY = androidx.datastore.preferences.core.longPreferencesKey("overdue_digest_day")
-        private val KEY_EVENING_DAY = androidx.datastore.preferences.core.longPreferencesKey("evening_plan_day")
         private val KEY_LOOK_BACK_DAY = androidx.datastore.preferences.core.longPreferencesKey("look_back_day")
     }
 
@@ -197,15 +195,10 @@ class NotificationScheduler(private val context: Context) {
 
         cancelAll(allHabits.map { it.id }, allTasks.map { it.id })
         scheduleRollover()
-        val moments = db.planDao().observeMoments().first()
-        val wake = HabitNotifier.wakeMinute(moments)
-        val morningAt = today + maxOf(MORNING_MINUTE, wake) * 60_000L
-        val digestAt = today + maxOf(DIGEST_MINUTE, wake) * 60_000L
+        val morningAt = today + MORNING_MINUTE * 60_000L
+        val digestAt = today + DIGEST_MINUTE * 60_000L
         if (morningAt > now) armDaily(ReminderReceiver.ACTION_MORNING, MORNING_REQUEST_CODE, morningAt)
         if (digestAt > now) armDaily(ReminderReceiver.ACTION_DIGEST, DIGEST_REQUEST_CODE, digestAt)
-        val eveningAt = today + NotifPrefs(context).eveningMinute.first() * 60_000L
-        // Moved earlier than now in Settings: the old (later) alarm mustn't still ring tonight.
-        if (eveningAt > now) armDaily(ReminderReceiver.ACTION_EVENING, EVENING_REQUEST_CODE, eveningAt) else cancelDaily(ReminderReceiver.ACTION_EVENING, EVENING_REQUEST_CODE)
         // Sunday look-back at 6 pm; Sundays only, so other days arm nothing.
         val sunday = java.time.Instant.ofEpochMilli(today).atZone(java.time.ZoneId.systemDefault()).dayOfWeek == java.time.DayOfWeek.SUNDAY
         val lookBackAt = today + LOOK_BACK_MINUTE * 60_000L
@@ -233,7 +226,6 @@ class NotificationScheduler(private val context: Context) {
         val activeHabits = allHabits.filter { !it.deleted && it.pausedAt == null }
         // A habit moved or planned for today only takes its nudge along.
         val book = com.chiraglabs.meru.data.PlanBook(
-            moments,
             db.planDao().getPlanVersions(),
             db.planDao().getPlanOverrides(),
             emptyList(),
@@ -280,15 +272,12 @@ class NotificationScheduler(private val context: Context) {
         val completions = db.habitDao().observeAllCompletions().first()
         val habitKeys = ReminderPolicy.overdueHabitCatchUps(allHabits, completions, today, now).map { it.key }.toSet()
         val taskKeys = allTasks.filter { t -> ReminderPolicy.taskFireAt(t)?.let { it in today..now } == true }.map { it.id.toString() }.toSet()
-        val moments = db.planDao().observeMoments().first()
-        val wake = HabitNotifier.wakeMinute(moments)
         val minute = java.time.LocalTime.now().let { it.hour * 60 + it.minute }
         context.overdueNotifyStore.edit {
             it[KEY_OVERDUE_HABITS] = habitKeys
             it[KEY_OVERDUE_NOTIFIED] = taskKeys
-            if (minute >= maxOf(MORNING_MINUTE, wake)) it[KEY_MORNING_DAY] = today
-            if (minute >= maxOf(DIGEST_MINUTE, wake)) it[KEY_DIGEST_DAY] = today
-            if (minute >= NotifPrefs(context).eveningMinute.first()) it[KEY_EVENING_DAY] = today
+            if (minute >= MORNING_MINUTE) it[KEY_MORNING_DAY] = today
+            if (minute >= DIGEST_MINUTE) it[KEY_DIGEST_DAY] = today
             if (minute >= LOOK_BACK_MINUTE) it[KEY_LOOK_BACK_DAY] = today
         }
     }
@@ -323,24 +312,6 @@ class NotificationScheduler(private val context: Context) {
         }
     }
 
-    /** From the evening plan alarm (9 pm unless moved in Settings). */
-    fun postEvening(onFinished: () -> Unit) {
-        scope.launch {
-            try {
-                mutex.withLock {
-                    val today = Schedule.startOfDayMillis(System.currentTimeMillis())
-                    if (context.overdueNotifyStore.data.first()[KEY_EVENING_DAY] != today) {
-                        context.overdueNotifyStore.edit { it[KEY_EVENING_DAY] = today }
-                        HabitNotifier.eveningPlan(context)
-                    }
-                }
-            } catch (_: Exception) {
-            } finally {
-                onFinished()
-            }
-        }
-    }
-
     /** From the 7:00 alarm. */
     fun postDigest(onFinished: () -> Unit) {
         scope.launch {
@@ -367,16 +338,6 @@ class NotificationScheduler(private val context: Context) {
         val late = allTasks.filter { t -> ReminderPolicy.taskFireAt(t)?.let { it < today } == true }
             .sortedBy { it.dueAt ?: Long.MAX_VALUE }
         HabitNotifier.overdueDigest(context, late)
-    }
-
-    private fun cancelDaily(action: String, code: Int) {
-        val pi = PendingIntent.getBroadcast(
-            context,
-            code,
-            Intent(context, ReminderReceiver::class.java).setAction(action),
-            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
-        ) ?: return
-        alarmManager.cancel(pi)
     }
 
     private fun armDaily(action: String, code: Int, at: Long) {

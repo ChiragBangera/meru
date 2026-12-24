@@ -69,9 +69,6 @@ class CalendarPlanTest {
         repo.moveForDay(h, today, 1200)
         val moved = repo.planBook.first().overrideFor(h.id, today)!!
         assertEquals(listOf<Any>(1200, 30, true), listOf(moved.minute, moved.durationMinutes, moved.remind))
-        repo.setDayPlan(today, mapOf(h.id to 1230))
-        val again = repo.planBook.first().overrideFor(h.id, today)!!
-        assertEquals(listOf<Any>(1230, 30, true), listOf(again.minute, again.durationMinutes, again.remind))
     }
 
     @Test
@@ -120,8 +117,6 @@ class CalendarPlanTest {
         repo.moveForDay(h, today, 645)
         repo.repeatDayPlan(today, tomorrow)
         assertEquals(645, repo.planBook.first().windowFor(h, tomorrow)!!.startMinute)
-        repo.setDayPlan(tomorrow, mapOf(h.id to null))
-        assertEquals(570, repo.planBook.first().windowFor(h, tomorrow)!!.startMinute)
     }
 
     @Test

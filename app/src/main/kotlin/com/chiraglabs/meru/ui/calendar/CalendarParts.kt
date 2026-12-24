@@ -40,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -67,7 +66,7 @@ import com.chiraglabs.meru.ui.theme.isDarkScheme
 import kotlin.math.PI
 
 // Pieces the three Calendar views share: ‹ › buttons, day rings, marks,
-// moment diamonds and the colours the boards draw that have no theme role.
+// and the colours the boards draw that have no theme role.
 
 /** The ‹ › pair beside the date line: 44 dp outlined squares (board Day). */
 @Composable
@@ -245,24 +244,6 @@ fun CalMark(mark: Mark, habit: HabitEntity?, size: Dp = 14.dp, square: Boolean =
         size = size,
         square = square,
         modifier = if (mark == Mark.NOW) modifier.drawBehind { drawCircle(halo, this.size.minDimension / 2f + 3.dp.toPx()) } else modifier,
-    )
-}
-
-/** A moment: a grey diamond with a ring of paper around it. */
-@Composable
-fun MomentDiamond(modifier: Modifier = Modifier, size: Dp = 10.dp) {
-    val paper = MaterialTheme.colorScheme.background
-    val ink3 = Roles.ink3
-    Box(
-        modifier
-            .size(size)
-            .rotate(45f)
-            .drawBehind {
-                val ring = 2.dp.toPx()
-                drawRoundRect(paper, Offset(-ring, -ring), Size(this.size.width + ring * 2, this.size.height + ring * 2), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
-            }
-            .clip(RoundedCornerShape(2.dp))
-            .background(ink3),
     )
 }
 

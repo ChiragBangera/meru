@@ -11,9 +11,10 @@ class ViewModesTest {
         assertEquals(HabitSortMode.STREAK, HabitSortMode.fromRaw("STREAK"))
         assertEquals(HabitSortMode.ATTENTION, HabitSortMode.fromRaw("ATTENTION"))
         assertEquals(HabitSortMode.NAME, HabitSortMode.fromRaw("A_TO_Z"))
-        assertEquals("old default opens by moment", HabitSortMode.MOMENT, HabitSortMode.fromRaw("NAME"))
-        assertEquals("null falls back", HabitSortMode.MOMENT, HabitSortMode.fromRaw(null))
-        assertEquals("unknown falls back", HabitSortMode.MOMENT, HabitSortMode.fromRaw("LEGACY_VALUE"))
+        assertEquals("old default opens by time of day", HabitSortMode.DAY, HabitSortMode.fromRaw("NAME"))
+        assertEquals("null falls back", HabitSortMode.DAY, HabitSortMode.fromRaw(null))
+        assertEquals("unknown falls back", HabitSortMode.DAY, HabitSortMode.fromRaw("LEGACY_VALUE"))
+        assertEquals("by moment is now by time of day", HabitSortMode.DAY, HabitSortMode.fromRaw("MOMENT"))
         HabitSortMode.entries.forEach { assertEquals(it, HabitSortMode.fromRaw(HabitSortMode.toRaw(it))) }
     }
 

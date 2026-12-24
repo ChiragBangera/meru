@@ -39,7 +39,7 @@ class BackupV8Test {
     @After
     fun tearDown() = db.close()
 
-    /** A format-7 file as 0.0.11 writes it: no plans, stages or moments. */
+    /** A format-7 file as 0.0.11 writes it: no plans or stages. */
     private val format7 = """
         {
           "version": 7,
@@ -73,20 +73,18 @@ class BackupV8Test {
         assertEquals(5.0, p.habits[1].minimumAmount, 0.0)
         assertEquals(TaskStage.DONE.ordinal, p.tasks[0].stage)
         assertEquals(TaskStage.NEXT.ordinal, p.tasks[1].stage)
-        assertNull(p.moments)
         assertNull(p.planVersions)
         assertNull(p.weeklyFocus)
     }
 
     @Test
-    fun `restoring a format 7 file fills plans and moments and keeps this week's focus`() = runBlocking {
+    fun `restoring a format 7 file fills plans and keeps this week's focus`() = runBlocking {
         repo.setWeeklyFocus("Sit before screens")
 
         val payload = DataExporter.parseJson(format7)
         repo.restoreFromPayload(payload)
 
         val plan = db.planDao()
-        assertEquals(DEFAULT_MOMENTS.map { it.name }, plan.getMoments().map { it.name })
         val versions = plan.getPlanVersions()
         assertEquals(listOf(1L, 2L), versions.map { it.habitId })
         assertEquals(Schedule.startOfDayMillis(payload.habits[0].createdAt), versions[0].fromDay)
@@ -111,13 +109,31 @@ class BackupV8Test {
 
         assertEquals(before.habits, after.habits)
         assertEquals(before.tasks, after.tasks)
-        assertEquals(before.moments, after.moments)
         assertEquals(before.planVersions, after.planVersions)
         assertEquals(before.planOverrides, after.planOverrides)
         assertEquals(before.restDays, after.restDays)
         assertEquals(before.weeklyFocus, after.weeklyFocus)
         assertEquals("Calm mornings", after.habits.single().why)
         assertEquals(TaskStage.WAITING.ordinal, after.tasks.single().stage)
+    }
+
+    @Test
+    fun `a backup from when habits could follow a moment keeps every time`() = runBlocking {
+        val before = repo.saveHabit(HabitEntity(title = "Wind down", planKind = PlanKind.CLOCK.ordinal, planMinute = 1))
+        val lost = repo.saveHabit(HabitEntity(title = "Lost", planKind = PlanKind.CLOCK.ordinal, planMinute = 2))
+        val o = org.json.JSONObject(DataExporter.toJson(repo.exportData()))
+        o.put("moments", org.json.JSONArray("""[{"id":7,"name":"Bedtime","minuteOfDay":1350,"sortOrder":6}]"""))
+        fun old(row: org.json.JSONObject, moment: Long) = row.put("planKind", 0).put("momentId", moment).put("planMinute", -30)
+        for (table in listOf("habits", "habit_plan_versions")) {
+            val rows = o.getJSONArray(table)
+            for (i in 0 until rows.length()) rows.getJSONObject(i).let { r -> old(r, if (r.optLong("habitId", r.optLong("id")) == before || r.optLong("habitId") == before) 7 else 99) }
+        }
+        repo.restoreFromPayload(DataExporter.parseJson(o.toString()))
+
+        val habits = repo.allHabits.first().associateBy { it.id }
+        assertEquals(PlanKind.CLOCK.ordinal to 1320, habits.getValue(before).let { it.planKind to it.planMinute })
+        assertEquals(PlanKind.ANYTIME.ordinal to null, habits.getValue(lost).let { it.planKind to it.planMinute })
+        assertEquals(listOf<Any?>(PlanKind.CLOCK.ordinal to 1320, PlanKind.ANYTIME.ordinal to null), db.planDao().getPlanVersions().sortedBy { it.habitId }.map { it.planKind to it.planMinute })
     }
 
     @Test
@@ -184,7 +200,7 @@ class BackupV8Test {
         assertEquals(payload.tasks.count { it.done }, back.tasks.count { it.stage == TaskStage.DONE.ordinal })
         back.habits.forEach { h ->
             val expected = if (h.reminderMinutes != null) PlanKind.CLOCK.ordinal else PlanKind.ANYTIME.ordinal
-            if (h.planKind != PlanKind.MOMENT.ordinal && h.planKind != PlanKind.AFTER_HABIT.ordinal) {
+            if (h.planKind != PlanKind.AFTER_HABIT.ordinal) {
                 assertEquals(h.title, expected, h.planKind)
             }
         }

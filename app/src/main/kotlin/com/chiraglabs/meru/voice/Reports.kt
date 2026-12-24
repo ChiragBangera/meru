@@ -1,5 +1,6 @@
 package com.chiraglabs.meru.voice
 
+import com.chiraglabs.meru.data.Schedule
 import com.chiraglabs.meru.data.CompletionEntity
 import com.chiraglabs.meru.data.CountEventEntity
 import com.chiraglabs.meru.data.DayLogEntity
@@ -9,7 +10,6 @@ import com.chiraglabs.meru.data.EffortSessionEntity
 import com.chiraglabs.meru.data.EffortSource
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.HabitScore
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.NoteEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.PlanKind
@@ -42,7 +42,6 @@ internal class ReportData(
     val taskDone: List<TaskCompletionEntity>,
     val tags: List<TagEntity>,
     val taskTags: List<TaskTagCrossRef>,
-    val moments: List<MomentEntity>,
     val book: PlanBook,
     /** Sleep, waking and meals (Room v25). */
     val dayLog: List<DayLogEntity> = emptyList(),
@@ -75,8 +74,8 @@ internal class Reports(private val d: ReportData, private val now: Long, private
         val topic = a.optString("about").trim().lowercase()
         val event = if (measure == "meals" && topic in MEAL_LABELS) topic
             else if (measure == "times" && topic in MEAL_LABELS) loggedSubject(topic) else null
-        val about = if (event != null) About(emptyList(), false, null, null, event, logged = event)
-            else if (measure in WHOLE) About(d.habits.filter { !it.deleted }, true, null, null, "everything") else subjects(a.optString("about")) ?: return lastMiss!!
+        val about = if (event != null) About(emptyList(), false, null, event, logged = event)
+            else if (measure in WHOLE) About(d.habits.filter { !it.deleted }, true, null, "everything") else subjects(a.optString("about")) ?: return lastMiss!!
         val by = a.optString("by").lowercase().trim()
         val notes = a.optBoolean("notes")
         val out = Answer(span)
@@ -112,7 +111,7 @@ internal class Reports(private val d: ReportData, private val now: Long, private
 
     // ---------------------------------------------------------------- what it's about
 
-    private class About(val habits: List<HabitEntity>, val tasks: Boolean, val taskFilter: ((TaskCompletionEntity) -> Boolean)?, val moment: MomentEntity?, val title: String,
+    private class About(val habits: List<HabitEntity>, val tasks: Boolean, val taskFilter: ((TaskCompletionEntity) -> Boolean)?, val title: String,
         /** From the day log: a meal label (breakfast, lunch, dinner), or "sleep" / "wake". */
         val logged: String? = null)
 
@@ -122,33 +121,31 @@ internal class Reports(private val d: ReportData, private val now: Long, private
         val s = raw.trim()
         val live = d.habits.filter { !it.deleted }
         when (s.lowercase()) {
-            "", "habits", "all habits" -> return About(live, false, null, null, "all habits")
-            "tasks", "all tasks" -> return About(emptyList(), true, null, null, "all tasks")
-            "everything", "all" -> return About(live, true, null, null, "everything")
+            "", "habits", "all habits" -> return About(live, false, null, "all habits")
+            "tasks", "all tasks" -> return About(emptyList(), true, null, "all tasks")
+            "everything", "all" -> return About(live, true, null, "everything")
         }
         val parts = s.split(',').map { it.trim() }.filter { it.isNotEmpty() }
         if (parts.all { ID.matches(it) }) {
             val hs = parts.filter { it.startsWith("h") }.mapNotNull { id -> d.habits.firstOrNull { "h${it.id}" == id } }
             val ts = parts.filter { it.startsWith("t") }.mapNotNull { it.drop(1).toLongOrNull() }.toSet()
             if (hs.size + ts.size < parts.size) { lastMiss = err("No ${parts.joinToString(", ")} in Meru. Use find."); return null }
-            return About(hs, ts.isNotEmpty(), if (ts.isNotEmpty()) { c -> c.taskId in ts } else null, null, (hs.map { it.title } + ts.map { "t$it" }).joinToString(", "))
+            return About(hs, ts.isNotEmpty(), if (ts.isNotEmpty()) { c -> c.taskId in ts } else null, (hs.map { it.title } + ts.map { "t$it" }).joinToString(", "))
         }
         val words = s.lowercase().removePrefix("#").removePrefix("tag:").trim()
         d.tags.firstOrNull { it.normalizedName == words || it.name.equals(words, true) }?.let { tag ->
             val taskIds = d.taskTags.filter { it.tagId == tag.id }.map { it.taskId }.toSet()
-            return About(emptyList(), true, { c -> c.taskId in taskIds }, null, "tag ${tag.name}")
+            return About(emptyList(), true, { c -> c.taskId in taskIds }, "tag ${tag.name}")
         }
         val exact = d.habits.filter { it.title.equals(s, true) }.sortedBy { it.deleted }
         val habits = exact.ifEmpty { live.filter { matches(words, it.title) } }
-        if (habits.size == 1 || exact.isNotEmpty()) return About(habits.take(1), false, null, null, habits.first().title)
+        if (habits.size == 1 || exact.isNotEmpty()) return About(habits.take(1), false, null, habits.first().title)
         if (habits.size > 1) { lastMiss = err("\"$s\" fits ${habits.take(3).joinToString(", ") { "${it.title} (h${it.id})" }}. Ask which one."); return null }
-        // The day log answers before a planned moment does: what happened beats what was planned.
-        loggedSubject(words)?.let { return About(emptyList(), false, null, null, it, logged = it) }
-        d.moments.firstOrNull { it.name.equals(s, true) || matches(words, it.name) }?.let { return About(emptyList(), false, null, it, it.name) }
+        loggedSubject(words)?.let { return About(emptyList(), false, null, it, logged = it) }
         val doneTitles = d.taskDone.filter { matches(words, it.titleSnapshot) }
-        if (doneTitles.isNotEmpty()) return About(emptyList(), true, { c -> matches(words, c.titleSnapshot) }, null, "tasks like \"$s\"")
+        if (doneTitles.isNotEmpty()) return About(emptyList(), true, { c -> matches(words, c.titleSnapshot) }, "tasks like \"$s\"")
         lastMiss = JSONObject().put("ok", true).put("answer", JSONArray(listOf(
-            "Nothing in Meru is called \"$s\": no habit, tag, moment or finished task. Meru has no record of it."))).put("basis", "no match")
+            "Nothing in Meru is called \"$s\": no habit, tag or finished task. Meru has no record of it."))).put("basis", "no match")
         return null
     }
 
@@ -212,7 +209,7 @@ internal class Reports(private val d: ReportData, private val now: Long, private
 
     // ---------------------------------------------------------------- times
 
-    private data class Moment(val date: LocalDate, val minute: Int, val source: String)
+    private data class Moment(val date: LocalDate, val minute: Int, val source: String, val at: Long = 0)
 
     /** The first trusted time per day: checked off, started, or logged, on the day itself. */
     private fun firstTimes(h: HabitEntity, s: Span): Pair<List<Moment>, Int> {
@@ -220,10 +217,10 @@ internal class Reports(private val d: ReportData, private val now: Long, private
         var later = 0
         fun offer(dateOfDay: LocalDate, at: Long, source: String, typedLater: Boolean) {
             if (!s.has(dateOfDay)) return
-            if (typedLater || date(at) != dateOfDay) { later++; return }
-            val m = Moment(dateOfDay, minuteOf(at), source)
+            if (typedLater || !Schedule.timeKnown(at, d.book.millis(dateOfDay))) { later++; return }
+            val m = Moment(dateOfDay, minuteOf(at), source, at)
             val prev = best[dateOfDay]
-            if (prev == null || m.minute < prev.minute) best[dateOfDay] = m
+            if (prev == null || m.at < prev.at) best[dateOfDay] = m
         }
         d.sessions.filter { it.habitId == h.id }.forEach {
             // Count logs already come from their count event; their zero-minute marker isn't a start.
@@ -238,7 +235,6 @@ internal class Reports(private val d: ReportData, private val now: Long, private
         val category = about.habits.singleOrNull()?.logActivity?.takeIf { it in MEAL_LABELS }
         (about.logged ?: category)?.let { what -> loggedTimes(what, s, by, out); return }
         val sources = mutableSetOf<String>()
-        about.moment?.let { m -> momentLine(m, out); return }
         for (h in about.habits) {
             val (moments, later) = firstTimes(h, s)
             moments.forEach { sources += it.source }
@@ -307,11 +303,6 @@ internal class Reports(private val d: ReportData, private val now: Long, private
 
     /** Median, earliest and latest; times that straddle midnight (a bedtime at 23:40 and 00:20) are kept together. */
     internal fun typical(minutes: List<Int>): Typical = typicalOf(minutes)
-
-    private fun momentLine(m: MomentEntity, out: Answer) {
-        out.line("${m.name} is a moment in Your day, planned for ${hm(m.minuteOfDay)}. Meru keeps no record of when it actually happens.")
-        out.basis = "the plan"
-    }
 
     // ---------------------------------------------------------------- the day log
 
@@ -408,7 +399,6 @@ internal class Reports(private val d: ReportData, private val now: Long, private
     private fun scores(h: HabitEntity): HabitScore = PlanScore.score(h, d.book, d.completions, d.sessions, day)
 
     private fun amount(about: About, s: Span, out: Answer) {
-        about.moment?.let { momentLine(it, out); return }
         for (h in about.habits) {
             val unit = unitOf(h)
             val perDay = HashMap<LocalDate, Double>()
@@ -450,7 +440,6 @@ internal class Reports(private val d: ReportData, private val now: Long, private
     }
 
     private fun consistency(about: About, s: Span, by: String, out: Answer) {
-        about.moment?.let { momentLine(it, out); return }
         for (h in about.habits.filter { !it.isAccumulating }) {
             val ds = scores(h).days.filter { s.has(date(it.day)) }
             val kept = ds.count { it.state == DayState.KEPT }
@@ -517,7 +506,7 @@ internal class Reports(private val d: ReportData, private val now: Long, private
         d.sessions.filter { it.id !in linked && s.has(date(it.day)) }.forEach { e ->
             // A count log's zero-minute marker is not a session; its count event below is the record.
             if (e.source != EffortSource.CHECKIN.ordinal && e.minutes == 0.0) return@forEach
-            val trusted = !e.loggedLater && date(e.startedAt) == date(e.day)
+            val trusted = !e.loggedLater && Schedule.timeKnown(e.startedAt, e.day)
             val what = when (e.source) {
                 EffortSource.CHECKIN.ordinal -> "${e.habitTitle} checked off"
                 else -> "${e.habitTitle} ${duration(e.minutes)}" + if (e.source == EffortSource.TIMER.ordinal) " (timer)" else ""
@@ -613,13 +602,10 @@ internal class Reports(private val d: ReportData, private val now: Long, private
     // ---------------------------------------------------------------- plan
 
     private fun plan(about: About, out: Answer) {
-        about.moment?.let { momentLine(it, out); return }
-        val momentNames = d.moments.associate { it.id to it.name }
         for (h in about.habits.take(8)) {
             val v = d.book.versionFor(h, day)
             val w = d.book.plannedWindowFor(h, day)
             val how = when (v.planKind) {
-                PlanKind.MOMENT.ordinal -> "after ${v.momentId?.let { momentNames[it] } ?: "a moment"}"
                 PlanKind.AFTER_HABIT.ordinal -> "after ${d.habits.firstOrNull { it.id == v.afterHabitId }?.title ?: "another habit"}"
                 PlanKind.CLOCK.ordinal -> "at a set time"
                 else -> "any time"

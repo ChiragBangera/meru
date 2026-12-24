@@ -3,12 +3,9 @@ package com.chiraglabs.meru.ui.onboarding
 import com.chiraglabs.meru.data.DEFAULT_WINDOW_MINUTES
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
-import com.chiraglabs.meru.data.MOMENT_NUDGE_MINUTES
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.TrackingMode
 import com.chiraglabs.meru.data.clockWords
-import com.chiraglabs.meru.notifications.Anchor
 import com.chiraglabs.meru.notifications.CardWords
 import com.chiraglabs.meru.notifications.NotifWords
 
@@ -31,20 +28,20 @@ data class Starter(
     val min: Int,
     val max: Int,
     val weekdaysOnly: Boolean,
-    /** The default moment's name; falls back to the first moment of the day. */
-    val anchor: String,
+    /** The time it starts with, minute of the day. */
+    val minute: Int,
 )
 
 object Starters {
     val all: List<Starter> = listOf(
-        Starter("med", "Meditate", "10 min a day", "meditation", "indigo", TrackingMode.MINUTES, 10, "min", 5, 5, 60, false, "Coffee"),
-        Starter("water", "Drink water", "8 glasses a day", "hydration", "ocean", TrackingMode.COUNT, 8, "glasses", 1, 1, 16, false, "Waking up"),
-        Starter("read", "Read", "20 pages a day", "reading", "amber", TrackingMode.COUNT, 20, "pages", 5, 5, 50, false, "Lunch"),
-        Starter("journal", "Journal", "One page a day", "journaling", "lavender", TrackingMode.DONE, 1, "", 1, 1, 1, false, "Bedtime"),
-        Starter("stretch", "Stretch", "10 min a day", "pushups", "moss", TrackingMode.MINUTES, 10, "min", 5, 5, 60, false, "Waking up"),
-        Starter("deep", "Deep work", "50 min on weekdays", "work", "blue", TrackingMode.MINUTES, 50, "min", 10, 10, 120, true, "Coffee"),
-        Starter("walk", "Walk", "20 min a day", "walking", "coral", TrackingMode.MINUTES, 20, "min", 5, 5, 60, false, "Dinner"),
-        Starter("sunset", "Digital sunset", "Screens off at 10 pm", "digital_detox", "slate", TrackingMode.DONE, 1, "", 1, 1, 1, false, "Bedtime"),
+        Starter("med", "Meditate", "10 min a day", "meditation", "indigo", TrackingMode.MINUTES, 10, "min", 5, 5, 60, false, 7 * 60 + 30),
+        Starter("water", "Drink water", "8 glasses a day", "hydration", "ocean", TrackingMode.COUNT, 8, "glasses", 1, 1, 16, false, 7 * 60),
+        Starter("read", "Read", "20 pages a day", "reading", "amber", TrackingMode.COUNT, 20, "pages", 5, 5, 50, false, 13 * 60),
+        Starter("journal", "Journal", "One page a day", "journaling", "lavender", TrackingMode.DONE, 1, "", 1, 1, 1, false, 21 * 60 + 30),
+        Starter("stretch", "Stretch", "10 min a day", "pushups", "moss", TrackingMode.MINUTES, 10, "min", 5, 5, 60, false, 6 * 60 + 30),
+        Starter("deep", "Deep work", "50 min on weekdays", "work", "blue", TrackingMode.MINUTES, 50, "min", 10, 10, 120, true, 9 * 60 + 30),
+        Starter("walk", "Walk", "20 min a day", "walking", "coral", TrackingMode.MINUTES, 20, "min", 5, 5, 60, false, 19 * 60),
+        Starter("sunset", "Digital sunset", "Screens off at 10 pm", "digital_detox", "slate", TrackingMode.DONE, 1, "", 1, 1, 1, false, 22 * 60),
     )
 
     /** "Pick up to three." */
@@ -54,37 +51,9 @@ object Starters {
 }
 
 /** A pick's plan as it is being set on Onboard3. */
-data class PickPlan(val momentId: Long, val amount: Int)
-
-/** How the board says a moment: the chip, the sentence opening, the calendar line. */
-data class MomentWords(val chip: String, val well: String, val phrase: String, val rel: String, val before: Boolean)
+data class PickPlan(val minute: Int, val amount: Int)
 
 object OnboardWords {
-
-    /** Bedtime is the one moment a habit goes before ("Before bed"). */
-    fun isBefore(moment: MomentEntity): Boolean = moment.name.trim().equals("Bedtime", ignoreCase = true)
-
-    fun moment(moment: MomentEntity): MomentWords {
-        val name = moment.name.trim()
-        val lower = name.replaceFirstChar { it.lowercaseChar() }
-        return when (name.lowercase()) {
-            "waking up" -> MomentWords("I wake up", "Waking up", "After I wake up", "right after you wake up", false)
-            "work ends" -> MomentWords("Work ends", "Work ends", "When work ends", "as work ends", false)
-            "bedtime" -> MomentWords("Bedtime", "Bedtime", "Before bed", "just before bed", true)
-            else -> MomentWords(name, name, "After $lower", "right after $lower", false)
-        }
-    }
-
-    /** The plan's offset from its moment: −30 = before (HabitEntity.planMinute). */
-    fun offset(moment: MomentEntity): Int = if (isBefore(moment)) -30 else 0
-
-    /** When the window opens. */
-    fun windowStart(moment: MomentEntity, minuteOfDay: Int = moment.minuteOfDay): Int =
-        (minuteOfDay + offset(moment)).coerceIn(0, 24 * 60 - 1)
-
-    /** "It goes on your calendar at about 6:40 am": the nudge, 10 minutes into the window. */
-    fun slot(moment: MomentEntity, minuteOfDay: Int = moment.minuteOfDay): Int =
-        (windowStart(moment, minuteOfDay) + MOMENT_NUDGE_MINUTES).coerceIn(0, 24 * 60 - 1)
 
     /** "10 min", "20 pages", "8 glasses". */
     fun amountText(starter: Starter, amount: Int): String = "$amount ${starter.unit}"
@@ -108,20 +77,22 @@ object OnboardWords {
         else -> starter.name.lowercase()
     }
 
-    /** "After coffee, I’ll meditate for 10 minutes." */
-    fun sentence(starter: Starter, moment: MomentEntity, amount: Int): String {
-        val opening = moment(moment).phrase
-        val lead = if (starter.weekdaysOnly) "On weekdays, " + opening.replaceFirstChar { it.lowercaseChar() } else opening
-        return "$lead, I’ll ${action(starter, amount)}."
+    /** "At 7:30 am, I’ll meditate for 10 minutes." */
+    fun sentence(starter: Starter, plan: PickPlan, is24: Boolean): String {
+        val at = "t ${clockWords(plan.minute, is24)}"
+        return (if (starter.weekdaysOnly) "On weekdays a$at" else "A$at") + ", I’ll ${action(starter, plan.amount)}."
     }
 
-    /** "It goes on your calendar at about 6:40 am, right after coffee." */
-    fun calendarLine(moment: MomentEntity, minuteOfDay: Int, is24: Boolean): String =
-        "It goes on your calendar at about ${clockWords(slot(moment, minuteOfDay), is24)}, ${moment(moment).rel}."
+    /** When starting it still counts as on plan. */
+    fun windowEnd(plan: PickPlan): Int = (plan.minute + DEFAULT_WINDOW_MINUTES).coerceAtMost(24 * 60)
 
-    /** "Tie Meditate to something you already do. …" */
-    fun tieLine(name: String): String =
-        "Tie $name to something you already do. A habit with a set moment is far more likely to happen."
+    /** "It goes on your calendar. Starting by 9 am counts as on plan." */
+    fun calendarLine(plan: PickPlan, is24: Boolean): String =
+        "It goes on your calendar. Starting by ${clockWords(windowEnd(plan), is24)} counts as on plan."
+
+    /** "Give Meditate a time. …" */
+    fun timeLine(name: String): String =
+        "Give $name a time. A habit with a set time is far more likely to happen."
 
     /** Onboard2's footer: "2 of 3 chosen" / "Pick at least one". */
     fun countText(n: Int): String = if (n == 0) "Pick at least one" else "$n of ${Starters.MAX_PICKS} chosen"
@@ -133,16 +104,15 @@ object OnboardWords {
         items.joinToString(" · ") { (name, minute) -> name + " " + clockWords(minute, is24) }
 
     /** Onboard4's lock-screen card, in the shade's own words. */
-    fun lockCard(starter: Starter, moment: MomentEntity, minuteOfDay: Int, amount: Int, is24: Boolean): CardWords {
-        val anchor = if (isBefore(moment)) Anchor.Before(moment.name) else Anchor.After(moment.name)
-        val windowEnd = windowStart(moment, minuteOfDay) + DEFAULT_WINDOW_MINUTES
+    fun lockCard(starter: Starter, plan: PickPlan, is24: Boolean): CardWords {
+        val end = windowEnd(plan)
         return when (starter.tracking) {
-            TrackingMode.MINUTES -> NotifWords.timeNudge(starter.name, anchor, amount, windowEnd, is24)
+            TrackingMode.MINUTES -> NotifWords.timeNudge(starter.name, null, plan.amount, end, is24)
             TrackingMode.COUNT -> CardWords(
-                NotifWords.nudgeTitle(starter.name, anchor),
-                "$amount ${starter.unit} · on plan until ${clockWords(windowEnd, is24)}",
+                NotifWords.nudgeTitle(starter.name, null),
+                "${plan.amount} ${starter.unit} · on plan until ${clockWords(end, is24)}",
             )
-            TrackingMode.DONE -> NotifWords.checkNudge(starter.name, anchor, "", windowEnd, is24)
+            TrackingMode.DONE -> NotifWords.checkNudge(starter.name, null, "", end, is24)
         }
     }
 
@@ -153,11 +123,11 @@ object OnboardWords {
         TrackingMode.DONE -> listOf("Done ✓", "In 15 min")
     }
 
-    /** Onboard5: "Two practices, each tied to a moment you already have." */
+    /** Onboard5: "Two practices, each at its own time." */
     fun firstDayLine(practices: Int): String = when (practices) {
         0 -> "Your day, as you planned it."
-        1 -> "One practice, tied to a moment you already have."
-        else -> "${numberWord(practices)} practices, each tied to a moment you already have."
+        1 -> "One practice, at its own time."
+        else -> "${numberWord(practices)} practices, each at its own time."
     }
 
     private fun numberWord(n: Int): String = when (n) {
@@ -169,57 +139,23 @@ object OnboardWords {
     /** The first-day rail's times, as Today's rail shows them: "6:30", "13:00"; "1:00" on a 12-hour phone. */
     fun railTime(minute: Int, is24: Boolean = true): String = com.chiraglabs.meru.ui.today.railClock(minute, is24, short = true)
 
-    /** "10 min · after coffee", "20 pages · after lunch", "Once · before bed". */
-    fun practiceLine(starter: Starter, moment: MomentEntity, amount: Int): String {
-        val what = if (starter.tracking == TrackingMode.DONE) "Once" else amountText(starter, amount)
-        return what + " · " + moment(moment).phrase.replaceFirstChar { it.lowercaseChar() }
-    }
+    /** "10 min", "20 pages", "Once". */
+    fun practiceLine(starter: Starter, amount: Int): String =
+        if (starter.tracking == TrackingMode.DONE) "Once" else amountText(starter, amount)
 }
 
-/** One row of Onboard5's timeline. */
-sealed interface DayRow {
-    val minute: Int
-    data class Moment(override val minute: Int, val name: String) : DayRow
-    data class Practice(override val minute: Int, val starterId: String?, val habitId: Long?, val name: String, val line: String, val icon: String, val colorKey: String, val tracking: TrackingMode) : DayRow
-    data class EveningPlan(override val minute: Int, val weekday: String) : DayRow
-}
+/** One row of Onboard5's timeline: a practice at its time. */
+data class DayRow(val minute: Int, val starterId: String?, val habitId: Long?, val name: String, val line: String, val icon: String, val colorKey: String, val tracking: TrackingMode)
 
 object FirstDay {
-    /**
-     * The day in time order: each moment once (even with two practices after
-     * it), its practices beside it (after it, or before it for Bedtime), and
-     * the evening plan where its time falls.
-     */
-    fun rows(
-        picks: List<Pair<Starter, PickPlan>>,
-        moments: List<MomentEntity>,
-        minuteOf: (MomentEntity) -> Int,
-        /** Habits made with Make your own, with the moment each is planned at (if any). */
-        own: List<Pair<MomentEntity?, DayRow.Practice>>,
-        evening: Int?,
-        tomorrowWeekday: String,
-    ): List<DayRow> {
-        val byId = moments.associateBy { it.id }
-        val out = mutableListOf<DayRow>()
-        val shown = mutableSetOf<Long>()
-        for ((s, plan) in picks) {
-            val m = byId[plan.momentId] ?: continue
-            val minute = minuteOf(m)
-            if (shown.add(m.id)) out += DayRow.Moment(minute, m.name)
-            out += DayRow.Practice(OnboardWords.slot(m, minute), s.id, null, s.name, OnboardWords.practiceLine(s, m, plan.amount), s.icon, s.colorKey, s.tracking)
-        }
-        for ((m, row) in own) {
-            if (m != null && shown.add(m.id)) out += DayRow.Moment(minuteOf(m), m.name)
-            out += row
-        }
-        if (evening != null) out += DayRow.EveningPlan(evening, tomorrowWeekday)
-        // Stable: at the same minute a moment comes before what follows it.
-        return out.sortedWith(compareBy<DayRow> { it.minute }.thenBy { if (it is DayRow.Moment) 0 else 1 })
-    }
+    /** The day in time order: the picks, and [own], the habits made with Make your own. */
+    fun rows(picks: List<Pair<Starter, PickPlan>>, own: List<DayRow>): List<DayRow> =
+        (picks.map { (s, plan) -> DayRow(plan.minute, s.id, null, s.name, OnboardWords.practiceLine(s, plan.amount), s.icon, s.colorKey, s.tracking) } + own)
+            .sortedBy { it.minute }
 }
 
-/** The habit a pick becomes: planned at its moment, nudged 10 minutes in when [remind]. */
-fun habitFor(starter: Starter, plan: PickPlan, moment: MomentEntity, minuteOfDay: Int, remind: Boolean, sortOrder: Int, now: Long): HabitEntity =
+/** The habit a pick becomes: planned at its time, with its nudge then when [remind]. */
+fun habitFor(starter: Starter, plan: PickPlan, remind: Boolean, sortOrder: Int, now: Long): HabitEntity =
     HabitEntity(
         title = starter.name,
         icon = starter.icon,
@@ -228,13 +164,12 @@ fun habitFor(starter: Starter, plan: PickPlan, moment: MomentEntity, minuteOfDay
         trackingMode = starter.tracking.ordinal,
         target = plan.amount.toDouble(),
         unit = starter.unit,
-        reminderMinutes = if (remind) OnboardWords.slot(moment, minuteOfDay) else null,
+        reminderMinutes = if (remind) plan.minute else null,
         // No reminder means Quiet for Meru (plan canvas: "A habit whose reminder was None starts Quiet").
         nudge = if (remind) com.chiraglabs.meru.data.NUDGE_NORMAL else com.chiraglabs.meru.data.NUDGE_QUIET,
         createdAt = now,
         colorKey = starter.colorKey,
         sortOrder = sortOrder,
-        planKind = PlanKind.MOMENT.ordinal,
-        momentId = moment.id,
-        planMinute = OnboardWords.offset(moment),
+        planKind = PlanKind.CLOCK.ordinal,
+        planMinute = plan.minute,
     )

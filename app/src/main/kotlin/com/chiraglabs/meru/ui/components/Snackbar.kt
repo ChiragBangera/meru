@@ -72,6 +72,14 @@ fun SnackbarHostState.offerUndo(message: String, detail: String? = null, undo: s
     }
 }
 
+/** Show [message] with nothing to undo. */
+fun SnackbarHostState.offerNote(message: String) {
+    UndoScope.launch {
+        currentSnackbarData?.dismiss()
+        showNote(message)
+    }
+}
+
 /** A plain confirmation, no action. */
 suspend fun SnackbarHostState.showNote(message: String, detail: String? = null) {
     showSnackbar(MeruVisuals(message, detail, null))

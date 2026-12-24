@@ -3,7 +3,6 @@ package com.chiraglabs.meru.ui.today
 import com.chiraglabs.meru.data.CompletionEntity
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.TaskEntity
@@ -24,15 +23,10 @@ class TodayModelTest {
     private val monday = LocalDate.of(2026, 10, 12)
     private fun day(n: Long) = monday.plusDays(n).atStartOfDay(zone).toInstant().toEpochMilli()
     private val today = day(0)
-    private val coffee = MomentEntity(id = 2, name = "Coffee", minuteOfDay = 6 * 60 + 30)
-    private val lunch = MomentEntity(id = 4, name = "Lunch", minuteOfDay = 13 * 60)
-    private val bedtime = MomentEntity(id = 7, name = "Bedtime", minuteOfDay = 22 * 60 + 30)
-    private val waking = MomentEntity(id = 1, name = "Waking up", minuteOfDay = 6 * 60 + 15)
-    private val moments = listOf(waking, coffee, lunch, bedtime)
 
-    private fun habit(id: Long, title: String, kind: PlanKind, minute: Int? = null, moment: MomentEntity? = null, tracking: TrackingMode = TrackingMode.DONE, target: Double = 1.0, unit: String = "") =
+    private fun habit(id: Long, title: String, kind: PlanKind, minute: Int? = null, tracking: TrackingMode = TrackingMode.DONE, target: Double = 1.0, unit: String = "") =
         HabitEntity(
-            id = id, title = title, createdAt = day(-10), planKind = kind.ordinal, momentId = moment?.id, planMinute = minute,
+            id = id, title = title, createdAt = day(-10), planKind = kind.ordinal, planMinute = minute,
             trackingMode = tracking.ordinal, target = target, unit = unit, frequencyMode = FrequencyMode.DAILY.ordinal,
         )
 
@@ -45,17 +39,17 @@ class TodayModelTest {
         val hs = habits.map { it.first }
         val now = today + nowMinute * 60_000L
         val plans = HabitGroups.build(
-            hs, PlanBook(moments, hs.map { planVersionOf(it, day(-10)) }, emptyList(), emptyList(), hs, zone),
-            moments, completions, emptyList(), emptyList(), today, now, zone,
+            hs, PlanBook(hs.map { planVersionOf(it, day(-10)) }, emptyList(), emptyList(), hs, zone),
+            completions, emptyList(), emptyList(), today, now, zone,
         )
-        return TodayModel.build(habits.map { it.second }, plans, moments, tasks, today, now, is24 = false, pinned = pinned, overlaps = overlaps, zone = zone)
+        return TodayModel.build(habits.map { it.second }, plans, tasks, today, now, is24 = false, pinned = pinned, overlaps = overlaps, zone = zone)
     }
 
-    private val meditate = habit(1, "Meditate", PlanKind.MOMENT, 0, coffee, TrackingMode.MINUTES, 20.0)
+    private val meditate = habit(1, "Meditate", PlanKind.CLOCK, 6 * 60 + 30, TrackingMode.MINUTES, 20.0)
     private val stretch = habit(2, "Stretch", PlanKind.CLOCK, 7 * 60 + 30, tracking = TrackingMode.MINUTES, target = 10.0)
-    private val read = habit(3, "Read", PlanKind.MOMENT, 20, lunch, TrackingMode.COUNT, 20.0, "pages")
+    private val read = habit(3, "Read", PlanKind.CLOCK, 13 * 60 + 20, TrackingMode.COUNT, 20.0, "pages")
     private val water = habit(4, "Water", PlanKind.ANYTIME, tracking = TrackingMode.COUNT, target = 8.0, unit = "glasses")
-    private val sunset = habit(5, "Digital sunset", PlanKind.MOMENT, -30, bedtime)
+    private val sunset = habit(5, "Digital sunset", PlanKind.CLOCK, 22 * 60 + 0)
     private val kept = listOf(CompletionEntity(habitId = 1, day = today, value = 20.0, createdAt = today + (6 * 60 + 42) * 60_000L))
 
     private fun day7am(minute: Int) = build(
@@ -75,8 +69,7 @@ class TodayModelTest {
         assertEquals(DayPart.MORNING, ui.sections.first().part)
         assertTrue("the part of the day you're in carries no label", !ui.sections.first().showLabel)
         val afternoon = ui.sections.first { it.part == DayPart.AFTERNOON }
-        assertEquals("· after lunch", afternoon.note)
-        assertTrue(afternoon.entries.first() is RailEntry.Moment)
+        assertEquals("Read", (afternoon.entries.single() as RailEntry.Item).item.title)
         assertEquals("1/5", "${ui.dayBar.kept}/${ui.dayBar.planned}")
         assertEquals(6 * 60, ui.dayBar.startMinute)
         assertEquals(23 * 60, ui.dayBar.endMinute)
@@ -87,7 +80,7 @@ class TodayModelTest {
     fun `past its window and not done waits in still open`() {
         val ui = day7am(14 * 60 + 5)
         assertEquals(listOf("Stretch", "Read"), ui.stillOpen.map { it.title })
-        assertEquals("0 of 20 pages · planned after lunch", ui.stillOpen.last().line)
+        assertEquals("0 of 20 pages · planned 1:20 pm", ui.stillOpen.last().line)
         assertEquals(FeatureMode.UP_NEXT, ui.featured?.mode)
         assertEquals("h:5", ui.featured?.key)
     }
@@ -161,8 +154,8 @@ class TodayModelTest {
         val guitar = habit(9, "Guitar", PlanKind.ANYTIME, tracking = TrackingMode.MINUTES, target = 45.0, unit = "min").copy(frequencyMode = FrequencyMode.WEEKLY.ordinal, timesPerWeek = 4)
         fun ui(overrides: List<com.chiraglabs.meru.data.PlanOverrideEntity>): TodayUi {
             val now = today + 1110 * 60_000L
-            val plans = HabitGroups.build(listOf(guitar), PlanBook(moments, listOf(planVersionOf(guitar, day(-10))), overrides, emptyList(), listOf(guitar), zone), moments, emptyList(), emptyList(), emptyList(), today, now, zone)
-            return TodayModel.build(listOf(row(guitar)), plans, moments, emptyList(), today, now, is24 = false, zone = zone)
+            val plans = HabitGroups.build(listOf(guitar), PlanBook(listOf(planVersionOf(guitar, day(-10))), overrides, emptyList(), listOf(guitar), zone), emptyList(), emptyList(), emptyList(), today, now, zone)
+            return TodayModel.build(listOf(row(guitar)), plans, emptyList(), today, now, is24 = false, zone = zone)
         }
         assertTrue(ui(emptyList()).let { it.sections.isEmpty() && it.allDay.isEmpty() })
         val put = ui(listOf(com.chiraglabs.meru.data.PlanOverrideEntity(habitId = 9, day = today, minute = 1185, durationMinutes = 45)))
@@ -180,8 +173,8 @@ class TodayModelTest {
             fun ui(vararg put: com.chiraglabs.meru.data.PlanOverrideEntity): TodayUi {
                 val now = thursday + 600 * 60_000L
                 val kept = listOf(CompletionEntity(habitId = 9, day = day(1), value = 1.0, createdAt = day(1) + 600 * 60_000L))
-                val plans = HabitGroups.build(listOf(guitar), PlanBook(moments, listOf(planVersionOf(guitar, day(-10))), put.toList(), emptyList(), listOf(guitar), zone), moments, kept, emptyList(), emptyList(), thursday, now, zone)
-                return TodayModel.build(listOf(row(guitar)), plans, moments, emptyList(), thursday, now, is24 = false, zone = zone)
+                val plans = HabitGroups.build(listOf(guitar), PlanBook(listOf(planVersionOf(guitar, day(-10))), put.toList(), emptyList(), listOf(guitar), zone), kept, emptyList(), emptyList(), thursday, now, zone)
+                return TodayModel.build(listOf(row(guitar)), plans, emptyList(), thursday, now, is24 = false, zone = zone)
             }
             assertTrue("$mode", ui().let { it.sections.isEmpty() && it.allDay.isEmpty() })
             val put = ui(com.chiraglabs.meru.data.PlanOverrideEntity(habitId = 9, day = thursday, minute = 1185, durationMinutes = 45))

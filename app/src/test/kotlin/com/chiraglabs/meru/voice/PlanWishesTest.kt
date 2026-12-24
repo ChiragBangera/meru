@@ -936,7 +936,7 @@ class PlanWishesTest {
         heard += "Not at the weekend"
         for (last in listOf("Sure, no guitar at the weekend, just guitar practice at 7 on weekdays. Shall I set that?", "Okay, guitar practice at 7 pm on weekdays then."))
             assertFalse(last, say("Yes", "set") { told(r.getString("say"), last) }.optBoolean("changed").also { no(); say("Plan my week", "suggest") { told() } })
-        assertTrue(say("Yes", "set") { told("Guitar practice at 7 pm on weekdays and guitar practice at 7 am at the weekend. Shall I set that?", seen = false) }.optBoolean("changed"))
+        assertTrue(say("Yes", "set") { told("Guitar practice at 7 pm on weekdays and guitar practice at 6:15 am at the weekend. Shall I set that?", seen = false) }.optBoolean("changed"))
     }
 
     @Test fun `not tonight is a no, and tonight can still be used later`() = runBlocking<Unit> {

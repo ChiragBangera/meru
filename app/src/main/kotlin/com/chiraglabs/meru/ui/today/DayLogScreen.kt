@@ -65,7 +65,7 @@ internal fun logRows(
     sessions.filterNot { it.id in linked }.forEach { s ->
         val check = s.source == EffortSource.CHECKIN.ordinal
         if (!check && s.minutes == 0.0) return@forEach // Counts have their own records.
-        val trusted = !s.loggedLater && Schedule.startOfDayMillis(s.startedAt) == s.day
+        val trusted = !s.loggedLater && Schedule.timeKnown(s.startedAt, s.day)
         val step = s.note.startsWith("Step: ")
         val detail = when {
             step -> s.note
@@ -77,7 +77,7 @@ internal fun logRows(
     }
     counts.filter { it.amount != 0.0 }.forEach { c ->
         val h = titles[c.habitId] ?: return@forEach
-        val timed = Schedule.startOfDayMillis(c.createdAt) == c.day
+        val timed = Schedule.timeKnown(c.createdAt, c.day)
         val value = (if (c.amount > 0) "+" else "") + Schedule.formatAmount(c.amount)
         add(LogRow("c${c.id}", if (timed) c.createdAt else c.day, h.title, "$value ${h.unitLabel ?: h.unit}".trim(), timeKnown = timed))
     }

@@ -239,6 +239,8 @@ class FakeHabitDao : HabitDao {
 class FakeEffortSessionDao : EffortSessionDao {
     val sessions = mutableListOf<EffortSessionEntity>()
     private var nextId = 1L
+    override suspend fun anySince(habitId: Long, day: Long, from: Long): Boolean =
+        sessions.any { it.habitId == habitId && it.day == day && it.startedAt >= from }
     private val sessionsEmitter = MutableStateFlow<List<EffortSessionEntity>>(emptyList())
 
     private fun emit() {
@@ -454,6 +456,8 @@ class FakeTagDao : TagDao {
 class FakeCountEventDao : CountEventDao {
     val events = mutableListOf<CountEventEntity>()
     private var nextId = 1L
+    override suspend fun sumOn(habitId: Long, day: Long): Double =
+        events.filter { it.habitId == habitId && it.day == day }.sumOf { it.amount }
     private val eventsEmitter = MutableStateFlow<List<CountEventEntity>>(emptyList())
 
     private fun emit() {

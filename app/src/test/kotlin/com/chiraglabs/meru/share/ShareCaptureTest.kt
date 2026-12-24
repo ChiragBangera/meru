@@ -1,6 +1,5 @@
 package com.chiraglabs.meru.share
 
-import com.chiraglabs.meru.data.DEFAULT_MOMENTS
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.TaskEntity
 import com.chiraglabs.meru.data.TrackingMode
@@ -26,10 +25,9 @@ class ShareCaptureTest {
     @Test
     fun `tonight is the first moment from 7 pm, else 8 pm, else the next half hour`() {
         val evening = LocalDateTime.of(2026, 10, 20, 14, 0)
-        assertEquals(20 * 60 + 30, ShareWhens.tonightMinute(DEFAULT_MOMENTS, evening))
-        assertEquals(20 * 60, ShareWhens.tonightMinute(emptyList(), evening))
-        assertEquals(21 * 60 + 30, ShareWhens.tonightMinute(DEFAULT_MOMENTS, LocalDateTime.of(2026, 10, 20, 21, 10)))
-        assertEquals(23 * 60 + 30, ShareWhens.tonightMinute(DEFAULT_MOMENTS, LocalDateTime.of(2026, 10, 20, 23, 50)))
+        assertEquals(20 * 60 + 30, ShareWhens.tonightMinute(evening))
+        assertEquals(21 * 60 + 30, ShareWhens.tonightMinute(LocalDateTime.of(2026, 10, 20, 21, 10)))
+        assertEquals(23 * 60 + 30, ShareWhens.tonightMinute(LocalDateTime.of(2026, 10, 20, 23, 50)))
     }
 
     @Test
@@ -37,9 +35,9 @@ class ShareCaptureTest {
         assertEquals(LocalDate.of(2026, 10, 24), ShareWhens.weekend(LocalDate.of(2026, 10, 20)))
         assertEquals(LocalDate.of(2026, 10, 25), ShareWhens.weekend(LocalDate.of(2026, 10, 25)))
         val now = LocalDateTime.of(2026, 10, 20, 9, 0)
-        assertEquals(ShareDue(null, null), ShareWhens.due(ShareWhen.SOMEDAY, DEFAULT_MOMENTS, now))
-        assertEquals(ShareDue(LocalDate.of(2026, 10, 21), null), ShareWhens.due(ShareWhen.TOMORROW, DEFAULT_MOMENTS, now))
-        assertEquals("No date. It waits in Someday until you plan it.", ShareWhens.line(ShareWhen.SOMEDAY, DEFAULT_MOMENTS, now, false))
+        assertEquals(ShareDue(null, null), ShareWhens.due(ShareWhen.SOMEDAY, now))
+        assertEquals(ShareDue(LocalDate.of(2026, 10, 21), null), ShareWhens.due(ShareWhen.TOMORROW, now))
+        assertEquals("No date. It waits in Someday until you plan it.", ShareWhens.line(ShareWhen.SOMEDAY, now, false))
     }
 
     @Test

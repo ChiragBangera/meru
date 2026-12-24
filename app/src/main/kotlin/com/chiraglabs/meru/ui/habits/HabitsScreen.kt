@@ -86,6 +86,7 @@ import com.chiraglabs.meru.timer.TimerChoice
 import com.chiraglabs.meru.timer.TimerChoiceStore
 import com.chiraglabs.meru.timer.TimerStateHolder
 import com.chiraglabs.meru.ui.components.MeruScreenHeader
+import com.chiraglabs.meru.ui.components.offerNote
 import com.chiraglabs.meru.ui.components.showUndo
 import com.chiraglabs.meru.ui.components.HeaderTool
 import com.chiraglabs.meru.ui.components.MeruFab
@@ -141,17 +142,16 @@ fun HabitsScreen(
     }
 
     val plans by vm.plans.collectAsStateWithLifecycle()
-    val moments by vm.moments.collectAsStateWithLifecycle()
     val archived by vm.archived.collectAsStateWithLifecycle()
     val is24 = com.chiraglabs.meru.ui.components.rememberIs24Hour()
-    // Every habit as the filter sees it; rank follows the by-moment list.
+    // Every habit as the filter sees it; rank follows the list by time of day.
     val filterItems = remember(state.rows, state.pausedHabits, archived, plans, state.tagIdsByHabit) {
-        val byMoment = state.rows.mapNotNull { r -> plans[r.habit.id]?.let { r.habit to it } }
+        val byTime = state.rows.mapNotNull { r -> plans[r.habit.id]?.let { r.habit to it } }
             .groupBy { it.second.group }
             .toSortedMap(compareBy { it.ordinal })
             .values.flatMap { HabitGroups.order(it) }
             .map { it.first }
-        val rest = (state.rows.map { it.habit } - byMoment.toSet()).sortedBy { it.title.lowercase() }
+        val rest = (state.rows.map { it.habit } - byTime.toSet()).sortedBy { it.title.lowercase() }
         fun item(h: HabitEntity, status: HabitShow, rank: Int) = FilterItem(
             id = h.id,
             name = h.title,
@@ -162,7 +162,7 @@ fun HabitsScreen(
             streak = plans[h.id]?.score?.streak ?: 0,
             rank = rank,
         )
-        val active = (byMoment + rest).mapIndexed { i, h -> item(h, HabitShow.ACTIVE, i) }
+        val active = (byTime + rest).mapIndexed { i, h -> item(h, HabitShow.ACTIVE, i) }
         val paused = state.pausedHabits.sortedBy { it.title.lowercase() }.mapIndexed { i, h -> item(h, HabitShow.PAUSED, active.size + i) }
         val gone = archived.sortedBy { it.title.lowercase() }.mapIndexed { i, h -> item(h, HabitShow.ARCHIVED, active.size + paused.size + i) }
         active + paused + gone
@@ -191,8 +191,7 @@ fun HabitsScreen(
                 onOpenTimer(h.id, h.title, h.icon, timerState?.limitSeconds, h.colorKey)
             row.isAccumulating -> {
                 val step = row.paceStep.coerceAtLeast(1).toDouble()
-                vm.addCountEvent(h, step)
-                undoable("+${Schedule.formatAmount(step)} · ${h.title}") { vm.logCountCorrection(h, -step) }
+                vm.tapAdd(h, step) { on -> undoable(on.said("+${Schedule.formatAmount(step)} · ${h.title}")) { vm.undoAdd(h, step, on.day) } }
             }
             h.trackingMode == TrackingMode.MINUTES.ordinal -> {
                 val choice = timerChoices[h.id] ?: TimerChoice.GOAL
@@ -210,20 +209,17 @@ fun HabitsScreen(
                     logAmountId = h.id
                 } else {
                     val step = row.paceStep.coerceAtLeast(1).toDouble()
-                    vm.checkIn(h, step)
                     val unit = h.unit.ifBlank { "times" }
                     val word = if (step == 1.0) singularUnit(unit) ?: unit else unit
-                    undoable("+${Schedule.formatAmount(step)} $word · ${Schedule.formatAmount(row.todayEffort + step)} of ${Schedule.formatAmount(row.effectiveTarget)}") {
-                        vm.decrementCheckIn(h, step)
+                    vm.tapAdd(h, step) { on ->
+                        undoable(on.said("+${Schedule.formatAmount(step)} $word") + " · ${Schedule.formatAmount(on.amount + step)} of ${Schedule.formatAmount(row.effectiveTarget)}") {
+                            vm.undoAdd(h, step, on.day)
+                        }
                     }
                 }
-            row.steps.isNotEmpty() -> {
-                vm.toggleAllSteps(h)
-                undoable((if (row.doneToday) "Unmarked " else "Kept ") + h.title) { vm.toggleAllSteps(h) }
-            }
-            else -> {
-                vm.toggleCheckIn(h)
-                undoable((if (row.doneToday) "Unmarked " else "Kept ") + h.title) { vm.toggleCheckIn(h) }
+            else -> vm.tap(h) { on ->
+                if (on.already) snackbar.offerNote(on.said("Already kept ${h.title}"))
+                else undoable(on.said((if (row.doneToday) "Unmarked " else "Kept ") + h.title)) { vm.undoTap(h, on.day) }
             }
         }
     }
@@ -249,7 +245,7 @@ fun HabitsScreen(
                 subtitle = if (state.rows.isEmpty() && pausedCount == 0) {
                     "Track what matters, one step at a time"
                 } else {
-                    "Grouped by the moment they hang on. Tap for history, hold to edit."
+                    "Grouped by time of day. Tap for history, hold to edit."
                 },
                 tools = {
                     HeaderTool(androidx.compose.material.icons.Icons.Rounded.Tune, if (filter.changes > 0) "Filter and sort, ${filter.changes} on" else "Filter and sort") {
@@ -271,7 +267,6 @@ fun HabitsScreen(
                     .mapNotNull { r -> plans[r.habit.id]?.let { r to it } }
                     .groupBy { it.second.group }
                     .toSortedMap(compareBy { it.ordinal })
-                val momentMinutes = moments.associate { it.id to it.minuteOfDay }
                 val pausedShown = state.pausedHabits.filter { it.id in visibleIds }
                 val archivedShown = archived.filter { it.id in visibleIds }
                 @Composable
@@ -290,8 +285,10 @@ fun HabitsScreen(
                         onDial = { onDial(row) },
                         onDialLong = { onDialLong(row) },
                         onStep = { i ->
-                            vm.toggleStep(row.habit, i)
-                            undoable("Step changed · ${row.habit.title}") { vm.toggleStep(row.habit, i) }
+                            vm.tapStep(row.habit, i) { on ->
+                                if (on.already) snackbar.offerNote(on.said("Already ticked"))
+                                else undoable(on.said("Step changed · ${row.habit.title}")) { vm.undoStep(row.habit, i, on.day) }
+                            }
                         },
                     )
                 }
@@ -301,15 +298,15 @@ fun HabitsScreen(
                     contentPadding = PaddingValues(top = 0.dp, bottom = BottomButtons.Clear),
                 ) {
                     item(key = "chips") { TypeChips(filter.kind, counts) { vm.setKind(it) } }
-                    if (filter.order == com.chiraglabs.meru.settings.HabitSortMode.MOMENT) {
+                    if (filter.order == com.chiraglabs.meru.settings.HabitSortMode.DAY) {
                         grouped.forEach { (group, rows) ->
                             val ordered = HabitGroups.order(rows.map { it.first.habit to it.second })
                             val rowById = rows.associate { it.first.habit.id to it.first }
                             item(key = "group_${group.name}") {
                                 GroupLabel(
                                     group.label,
-                                    groupNote(group, ordered, is24) { momentMinutes[it] },
-                                    mark = if (ordered.any { it.second.momentId != null }) GroupMark.DIAMOND else GroupMark.CIRCLE,
+                                    groupNote(group, ordered, is24),
+                                    mark = GroupMark.CIRCLE,
                                 )
                                 GroupPanel {
                                     ordered.forEachIndexed { i, (habit, info) ->
@@ -449,11 +446,7 @@ fun HabitsScreen(
         EffortDialog(
             row = checkIn,
             onAdd = { value ->
-                if (checkIn.isAccumulating) {
-                    vm.addCountEvent(checkIn.habit, value)
-                } else {
-                    vm.checkIn(checkIn.habit, value)
-                }
+                vm.tapAdd(checkIn.habit, value) { on -> if (on.lastNight) snackbar.offerNote(on.said("Logged ${checkIn.habit.title}")) }
                 checkInHabitId = null
             },
             onSubtract = { value ->

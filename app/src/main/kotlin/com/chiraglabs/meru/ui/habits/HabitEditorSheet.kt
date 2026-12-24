@@ -78,13 +78,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chiraglabs.meru.MeruApp
-import com.chiraglabs.meru.data.DEFAULT_MOMENTS
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.HabitLineParser
 import com.chiraglabs.meru.data.HabitStep
 import com.chiraglabs.meru.data.HabitTemplate
 import com.chiraglabs.meru.data.HabitTemplates
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.TagEntity
 import com.chiraglabs.meru.data.TrackingMode
@@ -147,7 +145,6 @@ fun HabitEditorSheet(
     onDismiss: () -> Unit,
 ) {
     val repository = (LocalContext.current.applicationContext as? MeruApp)?.repository
-    val moments by remember(repository) { repository?.moments ?: flowOf(DEFAULT_MOMENTS) }.collectAsState(initial = emptyList())
     val habits by remember(repository) { repository?.habits ?: flowOf(emptyList()) }.collectAsState(initial = emptyList())
     val others = remember(habits, initial) { habits.filter { it.id != initial?.id } }
     val sessions by remember(repository, initial?.id) {
@@ -186,7 +183,7 @@ fun HabitEditorSheet(
     val save = {
         if (valid) {
             val base = initial ?: HabitEntity(title = draft.title, createdAt = System.currentTimeMillis())
-            onSave(draft.toHabit(base, moments, others), draft.tagIds)
+            onSave(draft.toHabit(base, others), draft.tagIds)
         }
     }
     val back = { if (page != EditorPage.MAIN) page = EditorPage.MAIN else dismiss() }
@@ -196,7 +193,7 @@ fun HabitEditorSheet(
 
     fun applyLine(text: String) {
         line = text
-        val r = HabitLineParser.parse(text, moments, others.map { it.id to it.title })
+        val r = HabitLineParser.parse(text, others.map { it.id to it.title })
         heard = r.heard
         draft = draft.withLine(r, lastRead)
         lastRead = r
@@ -254,7 +251,6 @@ fun HabitEditorSheet(
                             accentMain = accent.main,
                             accentTint = accent.container,
                             accentName = accent.name,
-                            moments = moments,
                             others = others,
                             allTags = allTags,
                             is24 = is24,
@@ -290,7 +286,6 @@ fun HabitEditorSheet(
                         onLine = ::applyLine,
                         accentMain = accent.main,
                         accentTint = accent.container,
-                        moments = moments,
                         others = others,
                         is24 = is24,
                         allTags = allTags,
@@ -320,7 +315,7 @@ fun HabitEditorSheet(
                     onClose = null,
                     primary = "Done" to { page = EditorPage.MAIN },
                 ) {
-                    SchedulePage(draft, { draft = it }, accent.main, accent.container, moments, others, is24)
+                    SchedulePage(draft, { draft = it }, accent.main, accent.container, others, is24)
                 }
                 EditorPage.NAME -> EditorFrame(
                     title = "Name",
@@ -543,7 +538,6 @@ private fun MainPage(
     onLine: (String) -> Unit,
     accentMain: Color,
     accentTint: Color,
-    moments: List<MomentEntity>,
     others: List<HabitEntity>,
     is24: Boolean,
     allTags: List<TagEntity>,
@@ -569,7 +563,7 @@ private fun MainPage(
         isNew = isNew,
         text = if (isNew) line else draft.title,
         onText = { if (isNew) onLine(it) else onDraft(draft.copy(title = it)) },
-        caption = if (isNew) heardCaption(line, draft.title, heard) else editCaption(initial, draft, moments, others),
+        caption = if (isNew) heardCaption(line, draft.title, heard) else editCaption(initial, draft, others),
         icon = draft.shownIcon,
         main = accentMain,
         tint = accentTint,
@@ -597,13 +591,13 @@ private fun MainPage(
     TrackPanel(draft, onDraft, onTracking)
 
     SectionLabelAside("Schedule", "TAP TO CHANGE")
-    val start = remember(draft, moments, others) {
-        windowStart(draft.toHabit(initial ?: HabitEntity(title = ""), moments, others), moments, others)
+    val start = remember(draft, others) {
+        windowStart(draft.toHabit(initial ?: HabitEntity(title = ""), others), others)
     }
     AppPanel {
         SummaryRow("Days", draft.daysText(), null, divider = false, onClick = onSchedule)
-        SummaryRow("Time", draft.whenText(moments, others, is24), draft.planText(start, is24), onClick = onSchedule)
-        SummaryRow("Reminder", reminderValue(draft, initial, moments, others, is24), reminderSub(draft), onClick = onSchedule)
+        SummaryRow("Time", draft.whenText(others, is24), draft.planText(start, is24), onClick = onSchedule)
+        SummaryRow("Reminder", reminderValue(draft, initial, others, is24), reminderSub(draft), onClick = onSchedule)
     }
 
     if (isNew) {
@@ -637,7 +631,7 @@ private fun heardCaption(line: String, name: String, heard: List<String>): Strin
     else -> "Saved as “${name.ifBlank { "this habit" }}”. Picked up ${heard.joinToString(", ")}; change any of it below."
 }
 
-private fun editCaption(h: HabitEntity, d: HabitDraft, moments: List<MomentEntity>, others: List<HabitEntity>): String {
+private fun editCaption(h: HabitEntity, d: HabitDraft, others: List<HabitEntity>): String {
     val type = trackingLabel(d.tracking)
     val amount = when {
         d.isTime -> "${d.target} min a day"
@@ -645,7 +639,7 @@ private fun editCaption(h: HabitEntity, d: HabitDraft, moments: List<MomentEntit
         d.isCount -> "${d.target} ${d.unit.ifBlank { "times" }} a day"
         else -> d.daysText().lowercase()
     }
-    val whenWords = d.whenText(moments, others, false).lowercase()
+    val whenWords = d.whenText(others, false).lowercase()
     return "$type · $amount · $whenWords\nStarted ${formatDate(h.createdAt)}"
 }
 
@@ -1173,7 +1167,6 @@ private fun SchedulePage(
     onDraft: (HabitDraft) -> Unit,
     main: Color,
     tint: Color,
-    moments: List<MomentEntity>,
     others: List<HabitEntity>,
     is24: Boolean,
 ) {
@@ -1228,29 +1221,25 @@ private fun SchedulePage(
     }
 
     SectionLabel("Time")
+    // The habit it follows stays in the list, however long the list is.
+    val follows = others.filter { !it.deleted && it.afterHabitId != it.id }.sortedBy { it.id != draft.afterHabitId }.take(FOLLOWS_SHOWN)
     PanelBox {
         MeruSegmented(
-            options = TimeMode.entries,
+            // With no other habit yet there is nothing to come after.
+            options = TimeMode.entries.filter { it != TimeMode.AFTER || follows.isNotEmpty() },
             selectedOption = draft.time,
             onSelect = { t ->
                 onDraft(
-                    if (t == TimeMode.MOMENT && draft.momentId == null && draft.afterHabitId == null) {
-                        draft.copy(time = t, momentId = moments.firstOrNull()?.id)
-                    } else {
-                        draft.copy(time = t)
-                    },
+                    if (t == TimeMode.AFTER && draft.afterHabitId == null) draft.copy(time = t, afterHabitId = follows.firstOrNull()?.id) else draft.copy(time = t),
                 )
             },
             labelProvider = { it.label },
             modifier = Modifier.fillMaxWidth(),
         )
         when (draft.time) {
-            TimeMode.MOMENT -> {
-                val options = moments.map { MomentOption(it.id, null, it.name, clockWords(it.minuteOfDay, is24)) } +
-                    others.filter { !it.deleted && it.afterHabitId != it.id }.take(6)
-                        .map { MomentOption(null, it.id, "After ${it.title}", "habit") }
-                MomentGrid(options, draft, onDraft)
-                Note("Moments are things you already do, so the habit has something to follow. Their times come from your routine in Settings.")
+            TimeMode.AFTER -> {
+                FollowGrid(follows, draft, onDraft)
+                Note("It comes right after that habit, and moves with it when that one’s time changes.")
             }
             TimeMode.CLOCK -> Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 SquareButton("−", "5 minutes earlier") { onDraft(draft.copy(clockMinute = Math.floorMod(draft.clockMinute - 5, 24 * 60))) }
@@ -1266,8 +1255,8 @@ private fun SchedulePage(
             }
             TimeMode.ANY -> Note("No set time. It waits in All day on Today and never shows as late. Good for counts like water; most habits stick better with a time.")
         }
-        val start = remember(draft, moments, others) {
-            windowStart(draft.toHabit(HabitEntity(title = draft.title), moments, others), moments, others)
+        val start = remember(draft, others) {
+            windowStart(draft.toHabit(HabitEntity(title = draft.title), others), others)
         }
         if (start != null) {
             Hairline(Modifier.padding(top = 14.dp))
@@ -1288,9 +1277,9 @@ private fun SchedulePage(
     }
 
     SectionLabel("Reminder")
-    val planned = draft.toHabit(HabitEntity(title = draft.title), moments, others)
-    val nudge = draft.nudgeMinute(planned, moments, others)
-    val start = windowStart(planned, moments, others)
+    val planned = draft.toHabit(HabitEntity(title = draft.title), others)
+    val nudge = draft.nudgeMinute(planned, others)
+    val start = windowStart(planned, others)
     val pace = remember(draft.target, draft.tracking) {
         com.chiraglabs.meru.data.calculateDistributedTimes(8 * 60, 20 * 60, draft.target)
     }
@@ -1317,7 +1306,7 @@ private fun SchedulePage(
         ReminderOption(ReminderStyle.NONE, draft, onDraft, "No reminder", "It still shows on Today and the calendar.", divider = true)
     }
     if (draft.reminder != ReminderStyle.NONE) {
-        NudgePreview(draft, nudge, start, pace, moments, others, is24)
+        NudgePreview(draft, nudge, start, pace, others, is24)
     }
 
     if (pickClock) {
@@ -1330,15 +1319,15 @@ private fun SchedulePage(
     }
 }
 
-private data class MomentOption(val momentId: Long?, val habitId: Long?, val label: String, val time: String)
+private const val FOLLOWS_SHOWN = 12
 
 @Composable
-private fun MomentGrid(options: List<MomentOption>, draft: HabitDraft, onDraft: (HabitDraft) -> Unit) {
+private fun FollowGrid(options: List<HabitEntity>, draft: HabitDraft, onDraft: (HabitDraft) -> Unit) {
     Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         options.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { o ->
-                    val selected = if (o.habitId != null) draft.afterHabitId == o.habitId else draft.afterHabitId == null && draft.momentId == o.momentId
+                    val selected = draft.afterHabitId == o.id
                     val shape = RoundedCornerShape(14.dp)
                     Row(
                         Modifier
@@ -1348,23 +1337,15 @@ private fun MomentGrid(options: List<MomentOption>, draft: HabitDraft, onDraft: 
                             .clip(shape)
                             .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
                             .clickable(role = Role.RadioButton) {
-                                onDraft(
-                                    if (o.habitId != null) {
-                                        draft.copy(afterHabitId = o.habitId, momentId = null, beforeMoment = false)
-                                    } else {
-                                        draft.copy(momentId = o.momentId, afterHabitId = null)
-                                    },
-                                )
+                                onDraft(draft.copy(afterHabitId = o.id))
                             }
                             .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        // Board: gap 6 px between the name and its time.
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         val fg = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                        // Shrinks before it cuts, so "After Meditate" stays readable at a large font.
+                        // Shrinks before it cuts, so a long name stays readable at a large font.
                         androidx.compose.foundation.text.BasicText(
-                            o.label,
+                            o.title,
                             style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.ExtraBold),
                             color = { fg },
                             maxLines = 1,
@@ -1372,7 +1353,6 @@ private fun MomentGrid(options: List<MomentOption>, draft: HabitDraft, onDraft: 
                             autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp),
                             modifier = Modifier.weight(1f),
                         )
-                        Text(o.time, style = MeruMono.kicker.copy(fontSize = 11.sp), color = if (selected) fg.copy(alpha = 0.7f) else Roles.ink3)
                     }
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -1446,10 +1426,10 @@ private fun ReminderOption(
     }
 }
 
-private fun reminderValue(d: HabitDraft, initial: HabitEntity?, moments: List<MomentEntity>, others: List<HabitEntity>, is24: Boolean): String = when (d.reminder) {
+private fun reminderValue(d: HabitDraft, initial: HabitEntity?, others: List<HabitEntity>, is24: Boolean): String = when (d.reminder) {
     ReminderStyle.NONE -> "None"
     ReminderStyle.PACED -> if (d.canPace) "Paced through the day" else "None"
-    ReminderStyle.AT -> "At " + clockWords(d.nudgeMinute(d.toHabit(initial ?: HabitEntity(title = d.title), moments, others), moments, others), is24)
+    ReminderStyle.AT -> "At " + clockWords(d.nudgeMinute(d.toHabit(initial ?: HabitEntity(title = d.title), others), others), is24)
 }
 
 private fun reminderSub(d: HabitDraft): String? = when (d.reminder) {
@@ -1652,7 +1632,6 @@ private fun NudgePreview(
     nudge: Int,
     start: Int?,
     pace: List<Int>,
-    moments: List<MomentEntity>,
     others: List<HabitEntity>,
     is24: Boolean,
 ) {
@@ -1660,9 +1639,6 @@ private fun NudgePreview(
     val name = draft.title.ifBlank { "This habit" }
     // The shade's own words (NotifWords), so this preview is the real card.
     val anchor: com.chiraglabs.meru.notifications.Anchor? = when (draft.planKind) {
-        PlanKind.MOMENT -> moments.firstOrNull { it.id == draft.momentId }?.name?.let {
-            if (draft.beforeMoment) com.chiraglabs.meru.notifications.Anchor.Before(it) else com.chiraglabs.meru.notifications.Anchor.After(it)
-        }
         PlanKind.AFTER_HABIT -> others.firstOrNull { it.id == draft.afterHabitId }?.title?.let { com.chiraglabs.meru.notifications.Anchor.After(it) }
         else -> null
     }

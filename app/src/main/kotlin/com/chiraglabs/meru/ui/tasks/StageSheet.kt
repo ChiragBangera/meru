@@ -42,7 +42,7 @@ import com.chiraglabs.meru.ui.components.SunkenField
 
 /**
  * "+ Stage" and a column's name on Your stages. No board draws this sheet; it
- * is built from Your day's moment editor: Name, Place (earlier / later), and
+ * has Name, Place (earlier / later), and
  * the danger row. Next and Done can be renamed but stay; Done is always last.
  */
 @Composable

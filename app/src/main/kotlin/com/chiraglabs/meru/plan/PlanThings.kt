@@ -6,7 +6,6 @@ import com.chiraglabs.meru.data.DayState
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.HabitScore
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.PlanScore
 import com.chiraglabs.meru.data.TaskEntity
@@ -59,7 +58,6 @@ object PlanThings {
         habits: List<HabitEntity>,
         scores: Map<Long, HabitScore>,
         book: PlanBook,
-        moments: List<MomentEntity>,
         tasks: List<TaskEntity>,
         read: CalendarRead,
         planning: Planning,
@@ -174,8 +172,7 @@ object PlanThings {
             if (at != null && at + length > minute) there(thing, at, length, set = put != null) else things += thing.copy(goal = goalLeft)
         }
 
-        val wake = CalendarModel.wake(moments)
-        val bed = CalendarModel.bed(moments)
+        val (wake, bed) = book.dayEnds(day)
         return Facts(DayRoom.of(date, now, wake, bed, planning, taken, whole?.title, zone, whole?.key), things.sortedWith(ORDER), read.complete)
     }
 

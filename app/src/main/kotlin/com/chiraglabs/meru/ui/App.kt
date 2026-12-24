@@ -122,7 +122,6 @@ fun MeruApp(
     talk: Boolean = false,
     onTalkShown: () -> Unit = {},
     /** What the tap asks for, when it was more than to talk. */
-    ask: String? = null,
     intentEpoch: Long = 0L,
     forceOnboarding: Boolean = false,
     forceWhatsNew: Boolean = false,
@@ -342,7 +341,7 @@ fun MeruApp(
         LaunchedEffect(talk) {
             if (talk) {
                 onTalkShown()
-                startVoice(ask)
+                startVoice(null)
             }
         }
         val callNow by rememberUpdatedState { startVoice(null) }
