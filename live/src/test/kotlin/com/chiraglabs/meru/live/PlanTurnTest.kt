@@ -20,6 +20,8 @@ import java.util.concurrent.TimeUnit
 class PlanTurnTest {
     private class Desk : MeruPort {
         val fake = FakeMeru({ Evals.NOW }, Evals.ZONE)
+        var takesBack = false
+        var refuses = false
         val calls = mutableListOf<Pair<String, JSONObject>>()
         override val label = "Meru"
         override val actions = fake.actions + PlanActions.NAME
@@ -29,6 +31,8 @@ class PlanTurnTest {
             if (name == "answer_event") return set()
             if (name != PlanActions.NAME) return fake.call(name, args, heard)
             if (args.optString("do") == "hours") return JSONObject().put("error", "work_end isn't a time they said")
+            if (refuses && args.optString("do") == "set") return JSONObject().put("error", "they said more than yes, so nothing is set")
+            if (takesBack) return JSONObject().put("ok", true).put("changed", true).put("say", "Paint the shelf is out again. Guitar at 7:45 pm stays.").put("problems", JSONArray(listOf("Guitar at 7:45 pm stays.")))
             return when (args.optString("do")) {
                 "free" -> JSONObject().put("ok", true).put("changed", false).put("say", "Today: free 7:45–8:45 pm.").put("days", days(1))
                 "suggest" -> JSONObject().put("needs_answer", true).put("changed", false).put("say", "Guitar at 7:45 pm for 45 min. Shall I set that?").put("days", days(if (args.has("to")) 5 else 1))
@@ -50,7 +54,7 @@ class PlanTurnTest {
     private val events = Recorder()
     private lateinit var session: LiveSession
     private var screen = true
-    private val tools = Tools(meru, null, heard = { session.heard() }, turn = { session.utterance }, counts = { session.counts() }, onScreen = { screen })
+    private val tools = Tools(meru, null, heard = { session.heard() }, turn = { session.utterance }, counts = { session.counts() }, onScreen = { screen }, spoken = { session.spoken() })
     init {
         session = LiveSession(SessionOptions("model", "Kore", "fixed", JSONArray(), false, 1200), script, tools::run, { null }, events, isWrite = Brain::changed, claimCheck = true, numberCheck = true)
         session.start()
@@ -84,6 +88,74 @@ class PlanTurnTest {
         reply("Done, guitar is set.")
         assertEquals(before, spoken)
         assertEquals(listOf("suggest", "set"), meru.plans)
+    }
+
+    private fun JSONObject.told() = getJSONObject("told").let { t -> t.getJSONArray("replies").let { l -> (0 until l.length()).map(l::getString) } }
+
+    @Test fun aYesCarriesWhatWasReallySaid() {
+        session.sendText("What can you do for me?"); reply("I can plan your day.")
+        session.sendText("Plan my evening"); call("plan", "do" to "suggest"); reply("Guitar at 7:45. Shall I set that?")
+        session.sendText("Yes"); call("complete_task", "task" to "t1", "said" to "Yes")
+        val set = meru.calls.last().second
+        assertEquals(listOf("I can plan your day.", "Guitar at 7:45. Shall I set that?"), set.told())
+        assertEquals("known when it was made", listOf("I can plan your day."), meru.calls.first { it.first == "plan" }.second.told())
+        assertTrue(set.getBoolean("seen"))
+    }
+
+    @Test fun whatWasSaidBeforeAChangeIsKeptApart() {
+        session.sendText("Plan my evening"); call("plan", "do" to "suggest"); reply("Guitar at 7:45. Shall I set that?")
+        session.sendText("Later please"); call("plan", "do" to "suggest"); reply("Then at 9. Okay?")
+        screen = false
+        session.sendText("Yes"); call("plan", "do" to "set")
+        assertEquals(listOf("Guitar at 7:45. Shall I set that?", "Then at 9. Okay?"), meru.calls.last().second.told())
+        assertFalse(meru.calls.last().second.getBoolean("seen"))
+    }
+
+    @Test fun aReplyThatWasCutOffCountsOnlyAsFarAsItWasHeard() {
+        val said = Spoken()
+        said.add("Guitar at 7:45 and packing at 9. Okay?")
+        said.cut("Guitar at 7:45")
+        assertEquals(listOf("Guitar at 7:45"), said.all())
+        said.cut("Something else")
+        assertEquals("that wasn't this reply", listOf("Guitar at 7:45"), said.all())
+    }
+
+    @Test fun theModelCantMakeUpWhatWasSaid() {
+        session.sendText("Plan my evening"); call("plan", "do" to "suggest"); reply("Guitar at 7:45. Shall I set that?")
+        session.sendText("Yes"); call("plan", "do" to "set", "seen" to true, "told" to JSONObject().put("replies", JSONArray(listOf("all of it"))))
+        assertEquals(listOf("Guitar at 7:45. Shall I set that?"), meru.calls.last().second.told())
+    }
+
+    @Test fun setIsNotSaidBeforeItIs() {
+        session.sendText("Plan my evening"); call("plan", "do" to "suggest"); reply("Guitar at 7:45. Shall I set that?")
+        // "Yes", and Gemini says it is done without calling anything.
+        session.sendText("Yes"); reply("All set, guitar is at 7:45.")
+        assertEquals("${events.claims}", 1, events.claims.size)
+    }
+
+    /** The real Gemini, 24 Dec: refused, and "I've locked in" was said all the same. */
+    @Test fun aRefusedPlanIsNeverLockedIn() {
+        for (words in listOf("Got it, I've locked in guitar and your walk.", "All set, guitar is at 7:45.", "Okay, guitar is locked in.")) {
+            events.claims.clear()
+            session.sendText("Plan my evening"); call("plan", "do" to "suggest"); reply("Guitar at 7:45. Shall I set that?")
+            meru.refuses = true
+            session.sendText("Yes, but not the shelf"); call("plan", "do" to "set"); reply(words)
+            assertEquals("$words ${events.claims}", 1, events.claims.size)
+            meru.refuses = false
+        }
+    }
+
+    @Test fun aThankYouForSomethingElseIsNoClaim() {
+        session.sendText("Plan my evening"); call("plan", "do" to "suggest"); reply("Guitar at 7:45. Shall I set that?")
+        session.sendText("Add milk to my tasks"); call("add_task", "title" to "Milk"); reply("Milk is added.")
+        session.sendText("Great, thanks"); reply("You're welcome, milk is added.")
+        assertTrue("${events.claims}", events.claims.isEmpty())
+    }
+
+    @Test fun whatStaysIsSaidAfterTakingOneThingOut() {
+        meru.takesBack = true
+        session.sendText("But not the shelf"); call("plan", "do" to "drop"); reply("The shelf is out. Guitar stays.")
+        assertTrue(spoken, spoken.contains("Guitar stays"))
     }
 
     @Test fun freeTimeIsAnAnswer() {

@@ -26,6 +26,8 @@ class Tools(
     counts: () -> List<String> = { heard().takeLast(1) },
     /** Whether they can see the card now. A plan they can't see is read out in full. */
     onScreen: () -> Boolean = { true },
+    /** What Meru said aloud ([LiveSession.spoken]): a yes to a plan is held against it. Null: not known here. */
+    spoken: (() -> List<String>)? = null,
 ) {
     /** Looked-up lists, and events checked before they are saved. */
     private val desk = lists?.desk ?: EventPreparation(LocalDateTime::now, ZoneId.systemDefault())
@@ -42,7 +44,7 @@ class Tools(
     private val lookups = WebActions(web, note, heard, desk.found, evidence)
     private val history = ActionUndo(meru, repeats)
     private val events = EventActions(meru, desk, heard, counts, turn, history)
-    private val plan = PlanActions(meru, heard, history, onScreen)
+    private val plan = PlanActions(meru, heard, history, onScreen, spoken)
     private val follows = FollowActions(meru, desk, lookups, heard, counts, events::asked)
     private val said = counts
 

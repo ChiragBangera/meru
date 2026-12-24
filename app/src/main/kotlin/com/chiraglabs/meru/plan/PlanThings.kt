@@ -35,6 +35,11 @@ data class Facts(val day: DayRoom, val things: List<Thing>, val sure: Boolean) {
     /** Meru picks times only in [part] of the day, when there is one. */
     fun within(part: Pair<Int, Int>?): Facts = copy(day = day.copy(part = part))
 
+    /** Only [keys] are to be planned: those count also when Meru wouldn't have picked them. */
+    fun want(keys: Set<String>?): Facts = if (keys == null) this else copy(things = things.map { t ->
+        if (t.key !in keys || t.rank != Rank.LATER) t else if (t.key.startsWith("t:")) t.copy(rank = Rank.DUE, due = null) else t.copy(rank = Rank.HABIT)
+    })
+
     /** How many things Meru would plan have no time that day. */
     val waiting: Int get() = things.count { it.rank in Rank.DUE..Rank.HIGH }
 

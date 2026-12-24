@@ -63,11 +63,13 @@ One new action, **plan**, and Meru does the work behind it.
 
 **When something is saved**
 
-- **Meru holds the suggestion, not Gemini.** Only a plain yes, in a later sentence than the one that made or changed it, sets it. “Yes, but guitar at 9” changes it and asks again. A yes can do nothing else while a suggestion is open.
+- **Meru holds the suggestion, not Gemini.** Only a plain yes, in a later sentence than the one that made or changed it, sets it. “Yes, but guitar at 9” changes it and asks again. A yes can do nothing else while a suggestion is open. Since PRD 6 a spoken yes also has to match what Meru really said: the things and times it named, and how many others there are. If it doesn't, nothing is saved and Meru says the suggestion again. “Set it” on the card needs no check.
 - **A clear move is saved at once.** “Move guitar to Thursday at 7” needs no yes. Several in one sentence, or a swap, are checked together against the day as it will be, saved in one step and undone with one Undo.
 - **A move of something in the open suggestion** changes the suggestion. A move of anything else is saved, and the suggestion stays open.
-- **A time that is taken or has passed** isn't saved. Meru says what is in the way and the nearest time that fits, and a yes puts it there anyway.
-- **A suggestion ends** when it is set or refused, when the conversation ends, or after ten minutes. A second yes answers “already set” and changes nothing.
+- **A time that is taken or has passed** isn't saved. Meru says what is in the way and the nearest time that fits, and a yes puts it there anyway. If a suggested time passes before the yes, Meru offers new times first.
+- **A suggestion ends** when it is set or refused, when the conversation ends, or after twelve hours. A second yes answers “already set” and changes nothing. Right after a yes, “but not the shelf” takes only that thing back out.
+- **What they asked of a suggestion stays** in every later version: what is left out, times they chose, only so many things, days to skip. “Too much” asks for a lighter one and drops nothing.
+- **“I finish at four today”** is for that day. The saved hours change only when they speak of every day.
 - **A yes after a meeting arrived** sets what still fits and names what was held back.
 
 **What a move means**

@@ -412,7 +412,8 @@ class VoicePlanTest {
         }
         // One of them by name still isn't a no to the rest.
         plan(args("suggest"), "Plan the rest of my day")
-        assertTrue(plan(args("drop"), "Plan the rest of my day", "Leave the therapy worksheet out").has("error"))
+        val rest = plan(args("drop"), "Plan the rest of my day", "Leave the therapy worksheet out")
+        assertTrue("$rest", rest.getBoolean("needs_answer") && !rest.getString("say").contains("Therapy") && rest.getString("say").contains("Pack"))
     }
 
     @Test fun `a no to the only thing in question names it`() = runBlocking<Unit> {
@@ -453,7 +454,7 @@ class VoicePlanTest {
         val run = habit("Running", 20.0)
         plan(args("suggest"), "Plan the rest of my day")
         val r = plan(args("drop"), "Plan the rest of my day", "Leave the run out")
-        assertTrue("$run: $r", r.optString("error").contains("change"))
+        assertTrue("$run: $r", r.getBoolean("needs_answer") && !r.getString("say").contains("Running") && r.getString("say").contains("Pack"))
         assertTrue(plan(args("drop"), "Plan the rest of my day", "I don't want any of that").optBoolean("ok"))
         // New times for two things they had set: a no to one of them.
         val desk = listOf(task("Fold laundry", 30), task("Sweep the hall", 30))
@@ -540,10 +541,10 @@ class VoicePlanTest {
         habit("Guitar"); val shelf = task("Paint the shelf", 60)
         val r = plan(args("suggest"), "Plan my week")
         val brief = r.getString("brief")
-        assertTrue(brief, brief.startsWith("Today: ") && brief.contains("Paint the shelf at") && !brief.contains("Thursday:") && brief.contains("5 more on the other days") && brief.endsWith("Shall I set that?"))
+        assertTrue(brief, brief.startsWith("Today: ") && brief.contains("Paint the shelf at") && !brief.contains("Thursday:") && brief.contains("4 more") && brief.endsWith("Shall I set all 7?"))
         val c = plan(args("change") { items(item("t$shelf") { put("day", "2026-12-24"); put("time", "20:00") }) }, "Plan my week", "Put painting the shelf on Thursday at eight in the evening")
         val changed = c.getString("brief")
-        assertTrue(changed, changed.contains("Paint the shelf at 8") && changed.contains("on Thursday") && !changed.contains("Friday") && changed.endsWith("Shall I set that?"))
+        assertTrue(changed, changed.contains("Paint the shelf at 8") && changed.contains("on Thursday") && !changed.contains("Friday") && changed.endsWith("Shall I set all 7?"))
         val out = plan(args("change") { items(item("t$shelf") { put("out", true) }) }, "Plan my week", "Put painting the shelf on Thursday at eight in the evening", "Leave painting the shelf out").getString("brief")
         assertTrue(out, out.contains("Paint the shelf is out"))
         assertFalse("one day is said in full", plan(args("suggest"), "Plan my evening").has("brief"))

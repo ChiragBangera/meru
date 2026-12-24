@@ -21,7 +21,7 @@ data class WeekChecked(val fits: List<Pair<LocalDate, List<Placed>>>, val held: 
  * A plan for one or more days that isn't saved: a [PlanDraft] for each, and the rules for which day.
  * The same days and changes always give the same plan. A single day follows [PlanDraft]'s own rules.
  */
-data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = emptyList()) {
+data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = emptyList(), private val turn: Int = 0) {
     /** Set for [from] already, and in this draft on [to]. */
     data class Went(val key: String, val from: LocalDate, val to: LocalDate)
 
@@ -33,6 +33,11 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
 
     fun day(date: LocalDate): PlanDraft? = days.firstOrNull { it.day.date == date }
     fun thing(key: String): Thing? = days.firstNotNullOfOrNull { it.thing(key) }
+
+    /** What the person put somewhere themselves, to be put there again in a new draft, and which of it although something was there. */
+    fun theirs(): Pair<List<Put>, Set<String>> = placed.filter { it.second.hand }.let { all ->
+        all.map { (on, p) -> Put(p.key, on, at = p.from, minutes = p.minutes, from = went.firstOrNull { it.key == p.key && it.to == on }?.from ?: on) } to all.filter { it.second.knows.isNotEmpty() }.map { it.second.key }.toSet()
+    }
 
     /** The day [key] has a time on: in this draft, or set before. */
     fun where(key: String): LocalDate? = placed.firstOrNull { it.second.key == key }?.first ?: days.firstOrNull { d -> d.there.any { it.key == key } }?.day?.date
@@ -109,6 +114,19 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
         return put.settle() to misses
     }
 
+    /** At most [most] things: what they put there themselves first, then in Meru's own order. The rest is left out. */
+    fun limit(most: Int, on: LocalDate? = null): WeekDraft {
+        val order = placed.filter { on == null || it.first == on }.sortedWith(compareBy({ !it.second.hand }, { day(it.first)!!.thing(it.second.key)!!.rank }, { day(it.first)!!.thing(it.second.key)!!.due ?: LocalDate.MAX }, { it.first }, { it.second.from }))
+        val kept = order.take(most).groupBy({ it.first }, { it.second.key })
+        // With room for one more, what has no length yet is still asked about.
+        val asks = if (order.size < most) unsized.map { it.key }.toSet() else emptySet()
+        return copy(days = days.map { d ->
+            if (on != null && d.day.date != on) return@map d
+            val stay = kept[d.day.date].orEmpty().toSet() + asks
+            d.copy(placed = d.placed.filter { it.key in stay }, out = d.out + d.things.filter { it.key !in stay && (it.rank <= Rank.HIGH || it.goal != null) }.map { it.key })
+        })
+    }
+
     /** Left out, on [on] or everywhere, and planning again doesn't bring it back. */
     fun leave(key: String, on: LocalDate?): WeekDraft = copy(days = days.map { if (on == null || key.startsWith("t:") || it.day.date == on) it.leave(key) else it })
 
@@ -182,7 +200,8 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
     /** Everything wanted that has no place yet gets one, each on the first day that stays at most half full, or else the first it fits. */
     private fun grow(still: Boolean): WeekDraft {
         var w = this
-        for (want in wants()) {
+        for (one in wants()) {
+            val want = if (turn == 0 || one.on.size < 2) one else (turn % one.on.size).let { n -> one.copy(on = one.on.drop(n) + one.on.take(n)) }
             if (want in w) continue
             val half = if (days.size == 1) emptyList() else want.on.map { it to 2 }
             val (day, _) = (half + want.on.map { it to 3 }).firstNotNullOfOrNull { (on, quarters) -> w.day(on)?.fit(want.thing.key, minOf(want.minutes, w.day(on)?.thing(want.thing.key)?.minutes ?: want.minutes), quarters, still)?.let { it to on } } ?: continue
@@ -246,8 +265,9 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
         /** Another time that day for what something landed on, and nothing else. */
         fun mending(facts: List<Facts>) = of(facts).let { w -> w.copy(days = w.days.map { d -> d.copy(out = d.out - d.things.filter { it.rank == Rank.SET }.map { it.key }.toSet()).mend() }) }
 
-        fun make(facts: List<Facts>): WeekDraft =
-            if (facts.size == 1) WeekDraft(listOf(PlanDraft.make(facts[0].day, facts[0].things)))
-            else WeekDraft(facts.map { PlanDraft(it.day, it.things.sortedWith(PlanThings.ORDER)).mend() }).grow(still = false)
+        /** [out]: what stays out on which day. [sizes]: lengths they told. [turn]: which version, from 0. */
+        fun make(facts: List<Facts>, out: Map<LocalDate, Set<String>> = emptyMap(), sizes: Map<String, Int> = emptyMap(), turn: Int = 0): WeekDraft =
+            if (facts.size == 1) facts[0].let { WeekDraft(listOf(PlanDraft.make(it.day, it.things, out[it.day.date].orEmpty(), sizes, turn))) }
+            else WeekDraft(facts.map { PlanDraft(it.day, it.things.sortedWith(PlanThings.ORDER), out = out[it.day.date].orEmpty(), sizes = sizes, turn = turn).mend() }, turn = turn).grow(still = false)
     }
 }

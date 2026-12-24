@@ -79,6 +79,8 @@ data class PlanDraft(
     val sizes: Map<String, Int> = emptyMap(),
     /** Lengths for this plan only. */
     val parts: Map<String, Int> = emptyMap(),
+    /** Above 0: another version, where Meru takes its picks in another order and at the first time that is free. */
+    val turn: Int = 0,
 ) {
     private val byKey = things.associateBy { it.key }
     private val placedKeys = placed.mapTo(HashSet()) { it.key }
@@ -195,7 +197,7 @@ data class PlanDraft(
     /** First what a meeting landed on, then Meru's picks, up to three quarters of the free time. */
     private fun solve(): PlanDraft {
         val base = mend().placed
-        val picks = things.filter { it.rank in Rank.DUE..Rank.HIGH && it.key !in out && minutesOf(it) != null }
+        val picks = things.filter { it.rank in Rank.DUE..Rank.HIGH && it.key !in out && it.key !in placedKeys && minutesOf(it) != null }.turned()
         val set = copy(placed = base).planned
         return copy(placed = fill(base, picks) { more -> 4 * (set + more) <= 3 * free }.sorted())
     }
@@ -213,11 +215,14 @@ data class PlanDraft(
 
     /** Near their usual time first, then the longest first. Null when one doesn't fit. */
     private fun arrange(base: List<Placed>, group: List<Thing>): List<Placed>? {
+        if (turn > 0) return group.turned().fold(base) { now, t -> now + (spot(t.copy(usual = null), now) ?: return null) }
         val (usual, others) = group.partition { it.usual != null }
         var now = base
         for (t in usual + others.sortedByDescending { minutesOf(it) }) now = now + (spot(t, now) ?: return null)
         return now
     }
+
+    private fun List<Thing>.turned(): List<Thing> = if (turn == 0 || size < 2) this else (turn % size).let { n -> drop(n) + take(n) }.let { if (turn >= size) it.reversed() else it }
 
     private fun spot(t: Thing, now: List<Placed>): Placed? {
         val minutes = minutesOf(t) ?: return null
@@ -245,7 +250,7 @@ data class PlanDraft(
     }
 
     companion object {
-        fun make(day: DayRoom, things: List<Thing>): PlanDraft = PlanDraft(day, things).solve()
+        fun make(day: DayRoom, things: List<Thing>, out: Set<String> = emptySet(), sizes: Map<String, Int> = emptyMap(), turn: Int = 0): PlanDraft = PlanDraft(day, things, out = out, sizes = sizes, turn = turn).solve()
 
         /** This near to when it mostly starts, and it's "around when you usually start". */
         private const val NEAR = 60

@@ -1,5 +1,6 @@
 package com.chiraglabs.meru.live
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -12,6 +13,8 @@ internal class PlanActions(
     private val history: ActionUndo,
     /** Whether they can see the card. */
     private val onScreen: () -> Boolean,
+    /** What was said aloud in this conversation. */
+    private val spoken: (() -> List<String>)? = null,
 ) {
     /** The last thing Meru asked is whether to set a plan. */
     var open = false
@@ -19,7 +22,11 @@ internal class PlanActions(
 
     fun run(args: JSONObject): JSONObject {
         if (meru.actions.isNotEmpty() && NAME !in meru.actions) return JSONObject().put("error", "this Meru can't plan by voice yet: they need to update Meru.")
-        return asked(meru.call(NAME, args, heard()))
+        // Not on the model's own object: that one is logged.
+        val sent = JSONObject(args.toString()).put("seen", onScreen()).apply { remove("told") }
+        // They can only say yes to what they heard. What was really said is known here, not by the model.
+        spoken?.let { sent.put("told", JSONObject().put("replies", JSONArray(it()))) }
+        return asked(meru.call(NAME, sent, heard()))
     }
 
     fun yes() = run(JSONObject().put("do", "set"))

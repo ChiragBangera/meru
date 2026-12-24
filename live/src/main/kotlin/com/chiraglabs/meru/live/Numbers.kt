@@ -13,6 +13,7 @@ object Numbers {
     private val HOUR = Regex("""\b(\d{1,2})\s*(a\.?m\.?|p\.?m\.?)(?![a-z])""", RegexOption.IGNORE_CASE)
     private val NUMBER = Regex("""(?<![\d.:])\d+(?:\.\d+)?""")
     private val HM = Regex("""\b(\d+)\s*h(?:ours?|rs?)?\s*(?:and\s*)?(\d+)\s*min""", RegexOption.IGNORE_CASE)
+    private val SHARED = Regex("""\b(\d{1,2})[:.](\d{2})(?=\s*(?:to|and|until|till|[-–])\s*\d{1,2}(?:[:.]\d{2})?\s*p\.?m)""", RegexOption.IGNORE_CASE)
     private val UNITS = mapOf("two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9,
         "ten" to 10, "eleven" to 11, "twelve" to 12, "thirteen" to 13, "fourteen" to 14, "fifteen" to 15, "sixteen" to 16,
         "seventeen" to 17, "eighteen" to 18, "nineteen" to 19)
@@ -57,7 +58,12 @@ object Numbers {
         HM.findAll(evidence).forEach { m -> backedNums += m.groupValues[1].toDouble() * 60 + m.groupValues[2].toDouble() }
         eNums.toList().forEach { n -> if (n >= 60 && n % 60 == 0.0) backedNums += n / 60 }
         Regex("""\b(\d+)\s*h\b""").findAll(evidence).forEach { backedNums += it.groupValues[1].toDouble() * 60 }
-        val (rTimes, rNums) = read(reply)
+        // "Between 6:45 and 11:00 PM": the first one is in the evening too, when that is what Meru gave.
+        val whole = SHARED.replace(reply) { m ->
+            val first = ampm(m.groupValues[1].toInt(), m.groupValues[2].toInt(), null)
+            if (first != null && first !in eTimes && first + 720 in eTimes) "${m.groupValues[1]}:${m.groupValues[2]} pm" else m.value
+        }
+        val (rTimes, rNums) = read(whole)
         val badTimes = rTimes.filter { it !in eTimes }.map { "%02d:%02d".format(it / 60, it % 60) }
         val badNums = rNums.filter { it > 1 && it !in backedNums }.map { if (it % 1 == 0.0) it.toLong().toString() else it.toString() }
         return (badTimes + badNums).distinct()

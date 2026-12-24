@@ -206,7 +206,7 @@ Each phase has its own branch and pull request. Tests are written first. Each co
 
 ### Limits to respect
 
-- Instructions and actions for Gemini stay under 15,000 characters, and almost all of it is used. Phase B starts by shortening older text by about 1,000 characters, and the count is written down after each phase: 14,965 after phase B.
+- Instructions and actions for Gemini stay under 15,000 characters, and almost all of it is used. Phase B starts by shortening older text by about 1,000 characters, and the count is written down after each phase: 14,965 after phase B, 14,991 after phase C.
 - The tests against hidden instructions in web pages must all still pass, unchanged. Phase D starts with new tests for the rules in WEB-R02, before anything is loosened.
 - Calendar privacy stays as it is: planning sends only “busy”, and event text is never an instruction.
 - Red means overdue or danger elsewhere. Hanging up is a named exception, asked for by the owner.
@@ -253,6 +253,16 @@ Made while building phase B:
 - The red button stays while a list scrolls. Only the mic at rest hides.
 - An open suggestion is kept for 12 hours instead of 10 minutes. Whether a yes is meant for it is still decided by what was asked last.
 
+Made while building phase C:
+
+- A yes is for what Meru said last. An older reply counts only when the newest one points back to it, with “the rest is as before” or a bare “shall I set the plan?”. The first version looked through everything said, and each review found another way to save something the person had just turned down.
+- When the check can't tell, nothing is saved and Meru says the whole suggestion again. That costs one extra turn now and then. Meru's own wording, read out as given, always counts.
+- Meru's planner keeps track of when a suggestion was made. Gemini can't pass on what was said: the app adds it.
+- “I finish at four today” needs a day. If none is said, Meru asks whether it is for today or for every day. Meru has one work time for all work days, so “on Mondays I finish at four” gets that answer.
+- “Yes, but not …” works for 10 minutes. If two things fit the words, Meru asks which.
+- Sentences that are only about things Meru knows by name, such as “just the guitar”, “yes, but not the shelf” and “take everything out except the guitar”, are read by Meru, whatever Gemini sends.
+- “Plan my evening” never changes a task by itself. “Two things a day” holds until something else is said. “Nothing after nine” is the evening unless they say otherwise.
+
 ## Not included
 
 - Listening for a wake word.
@@ -269,3 +279,5 @@ Made while building phase B:
 | 24 Dec 2026 | Phase B built: the call stays open until it is ended, paused or forgotten, and the app's mic sits above New. Two rounds of review found 24 problems, among them a goodbye that didn't hang up, a "yes" after a thinking sound, and requests lost after a cough. All fixed, each with a test that failed first |
 | 24 Dec 2026 | The owner noticed that "hello" takes long. Two causes, measured on the phone. Meru waits 2.5 seconds for more, about 3.4 with Google's own part. And it held the answer to a greeting back until all of it had arrived, another 3.4 seconds, and dropped it if it asked nothing. The second is fixed: the answer now starts within 0.1 seconds. The wait stays at 2.5, and Settings can shorten it. With 1.5 a thinking pause of 1.6 seconds still held, with 1.0 it didn't |
 | 24 Dec 2026 | Phase B tried on the owner's phone with the real Gemini: the mic above New, a television, goodbye, undo and the time. A wrong time is now corrected with the phone's own. **TALK-R06 is met only in part:** in none of five tries did Gemini stay silent after a sentence that broke off. It asked for the rest or answered, and used what came next. A request that already sounds complete, like "add a task to call", is saved as it stands. Other wording didn't change that. Not tried on the phone: a call that pauses after 10 minutes, an incoming phone call, and switching the microphone off. Those passed in the automatic tests |
+| 24 Dec 2026 | Phase C built: a yes is checked against what was really said, changes are taken in any words, and a plan can be lighter, shorter, another version, or without some days or things. Four rounds of review found 53 problems, some of them serious, such as a yes that saved a thing just left out. All fixed, with tests. |
+| 24 Dec 2026 | Phase C tried on the owner's phone with the real Gemini: 21 spoken conversations on made-up tasks. Most of what went wrong came from Gemini leaving out what was said or adding what wasn't. The worst: asked only to plan the evening, it also moved a task, and Meru saved that. Meru now reads the common sentences itself and drops what the words don't support. Each problem got a test that failed first. No yes saved anything that wasn't offered. Still open: Gemini sometimes answers in its own words instead of reading out Meru's plan, and then a yes needs one more turn. The last two small fixes, a date written with its weekday and a made-up “another version”, were tested but not tried on the phone |

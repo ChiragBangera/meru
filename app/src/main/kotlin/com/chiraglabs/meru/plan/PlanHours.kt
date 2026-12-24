@@ -23,14 +23,17 @@ data class Hours(
     val before: Int = 0,
 )
 
-/** [hours] is null until they've answered. [off]: single days without work. [kept]: what they left where it is although a meeting is there. */
+/** [hours] is null until they've answered. [off]: single days without work. [shifts]: work from and to on a single day, instead of the usual. [kept]: what they left where it is although a meeting is there. */
 data class Planning(
     val hours: Hours? = null,
     val off: Set<LocalDate> = emptySet(),
     val remind: Boolean = true,
     val kept: Map<LocalDate, Set<String>> = emptyMap(),
+    val shifts: Map<LocalDate, Pair<Int, Int>> = emptyMap(),
 ) {
-    fun works(date: LocalDate) = hours != null && date.dayOfWeek in hours.days && date !in off
+    fun works(date: LocalDate) = on(date) != null
+    /** Work from and to on [date], or null when there is none. */
+    fun on(date: LocalDate): Pair<Int, Int>? = if (hours == null || date in off) null else shifts[date] ?: (hours.start to hours.end).takeIf { date.dayOfWeek in hours.days }
 }
 
 /** Your hours, in a small file of their own that Android's backup and Meru's own leave out. Nothing about any event is in it. */
@@ -40,17 +43,20 @@ class PlanHours(private val file: File, private val today: () -> LocalDate = Loc
 
     fun save(hours: Hours) = put { it.copy(hours = hours) }
     fun work(day: LocalDate, on: Boolean) = put { it.copy(off = if (on) it.off - day else it.off + day) }
+    /** Work from [start] to [end] on [day] only. */
+    fun shift(day: LocalDate, start: Int, end: Int) = put { it.copy(shifts = it.shifts + (day to (start to end)), off = it.off - day) }
     fun remind(on: Boolean) = put { it.copy(remind = on) }
     /** Hours, days off and the reminder as they were in [was]. */
-    fun back(was: Planning) = put { it.copy(hours = was.hours, off = was.off, remind = was.remind) }
+    fun back(was: Planning) = put { it.copy(hours = was.hours, off = was.off, remind = was.remind, shifts = was.shifts) }
     fun keep(day: LocalDate, key: String) = put { it.copy(kept = it.kept + (day to it.kept[day].orEmpty() + key)) }
 
     @Synchronized private fun put(change: (Planning) -> Planning) {
         val first = today().minusDays(1)
-        val next = change(now.value).let { p -> p.copy(off = p.off.filterTo(HashSet()) { it >= first }, kept = p.kept.filterKeys { it >= first }) }
+        val next = change(now.value).let { p -> p.copy(off = p.off.filterTo(HashSet()) { it >= first }, kept = p.kept.filterKeys { it >= first }, shifts = p.shifts.filterKeys { it >= first }) }
         now.value = next
         val json = JSONObject().put("remind", next.remind).put("off", JSONArray(next.off.map { it.toString() }))
             .put("kept", JSONObject().apply { next.kept.forEach { (day, keys) -> put(day.toString(), JSONArray(keys)) } })
+            .put("shifts", JSONObject().apply { next.shifts.forEach { (day, s) -> put(day.toString(), JSONArray(listOf(s.first, s.second))) } })
             .put(
                 "hours",
                 next.hours?.let { h ->
@@ -72,6 +78,7 @@ class PlanHours(private val file: File, private val today: () -> LocalDate = Loc
             off = days(o.optJSONArray("off")),
             remind = o.optBoolean("remind", true),
             kept = o.optJSONObject("kept")?.let { k -> k.keys().asSequence().associate { d -> LocalDate.parse(d) to k.getJSONArray(d).let { a -> List(a.length()) { a.getString(it) }.toSet() } } }.orEmpty(),
+            shifts = o.optJSONObject("shifts")?.let { k -> k.keys().asSequence().associate { d -> LocalDate.parse(d) to k.getJSONArray(d).let { a -> a.getInt(0) to a.getInt(1) } } }.orEmpty().filterValues { it.first in 0..DAY && it.second in 0..DAY },
         )
     }.getOrDefault(Planning())
 

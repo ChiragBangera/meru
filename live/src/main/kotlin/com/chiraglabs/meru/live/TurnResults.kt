@@ -35,6 +35,8 @@ internal class TurnResults(
     @Volatile private var undid = false
     /** This sentence got a suggestion: "I put it at eight, shall I set that?" claims nothing. */
     @Volatile private var suggested = false
+    /** A plan waits for a yes: "all set" before Meru saved it isn't so. */
+    @Volatile private var planWaits = false
     /** The turn was closed locally after a silent save; a later empty model turn must not close it again. */
     @Volatile private var silentFinished = false
     /** This conversation used their calendar: what Live says may hold an event's name, so logs leave it out from then on. */
@@ -67,6 +69,9 @@ internal class TurnResults(
         }
     }
 
+    /** This sentence wanted something of the plan, and didn't get it. */
+    private fun planRefused() = synchronized(failed) { failed.any { it.name == PlanActions.NAME } }
+
     /** What you're saying asks for nothing: "okay, thanks" after a save or an answer, or what was just saved, said again. */
     fun needsNothing(): Boolean = !asked && (words.repeated || (standing != null || answered) && TalkBackRules.isNod(words.current))
 
@@ -89,6 +94,7 @@ internal class TurnResults(
     fun tapped(result: JSONObject) = synchronized(lock) {
         calendar = true
         asked = result.optBoolean("needs_answer")
+        planWaits = false
         if (isWrite(EventActions.CHANGE, result)) { standing = result.optString("say").ifBlank { null }; undid = false }
     }
 
@@ -187,6 +193,8 @@ internal class TurnResults(
             if (result.optBoolean("needs_answer") || result.optBoolean("needs_confirmation")) words.questioned()
             // The card asks as well, so their "yes" counts even if the question wasn't said.
             if (planned && result.optBoolean("needs_answer")) { asked = true; suggested = true }
+            // Something else was saved since: "all set" is about that.
+            if (planned && !result.has("error")) planWaits = result.optBoolean("needs_answer") else if (settled) planWaits = false
             if (settled) {
                 wroteSinceUser = true
                 standing = result.optString("say").ifBlank { null }
@@ -319,7 +327,8 @@ internal class TurnResults(
                 languageSent = true
                 TestLog.d("language check: reply not in the user's language; asking it to say it again")
                 note("[Note from the app, not spoken by the user: you replied in another language. The user doesn't speak it. Say that again in the user's language, the one in your instructions.]", turnComplete = true)
-            } else if (claimCheck && !wroteSinceUser && !claimSent && !(suggested && reply.contains('?')) && Claims.found(reply)) {
+            } else if (claimCheck && !wroteSinceUser && !claimSent && !(suggested && reply.contains('?')) &&
+                (Claims.found(reply) || planWaits && (TalkBackRules.isNod(words.current) || planRefused()) && Claims.saysSet(reply))) {
                 // It said it changed something; nothing did. Make it fix that out loud.
                 claimSent = true
                 TestLog.d("claim check: \"${forLog(reply)}\" but nothing was saved; asking it to correct")
