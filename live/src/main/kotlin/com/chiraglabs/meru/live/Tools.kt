@@ -96,6 +96,7 @@ class Tools(
     }
 
     private fun route(name: String, args: JSONObject): JSONObject {
+        val counted = RelativeTime.settle(args, desk.current())
         // A refusal answers the open question. It must never pop a previous change off the undo stack.
         if (name in Brain.WRITES) {
             // Speech recognition may put a full stop or a dash after "No".
@@ -163,7 +164,7 @@ class Tools(
         }
         if (name in setOf("add_events", "add_task") && events.calendar && !args.has("remind_before") && noReminder()) args.put("remind_before", NO_REMINDER)
         // The model can be a day off on "tomorrow" near midnight (UTC vs the phone's date): fix the day it meant.
-        if (name in setOf("add_task", "update_task", "add_events")) {
+        if (!counted && name in setOf("add_task", "update_task", "add_events")) {
             val words = heard().lastOrNull().orEmpty()
             if (name != "add_events") relativeDay(words, args.optString("due_date"))?.let { day ->
                 when (name) {
@@ -208,7 +209,7 @@ class Tools(
     }
 
     /** Actions the model was given. Anything else is refused, never passed on to Meru. */
-    private val known = listOf(true, false).flatMap { r -> Brain.tools(report = r).let { t -> (0 until t.length()).map { t.getJSONObject(it).getString("name") } } }.toSet() + Brain.WRITES
+    private val known = listOf(true, false).flatMap { r -> Brain.tools(report = r).let { t -> (0 until t.length()).map { t.getJSONObject(it).getString("name") } } }.toSet() + Brain.WRITES - setOf(ActionCatalogue.SILENT, ActionCatalogue.END)
 
     private fun dispatch(name: String, args: JSONObject): JSONObject = when (name) {
         // One action for the model, two in Meru: a note is kept apart from the day log.

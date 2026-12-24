@@ -65,10 +65,9 @@ class Voice private constructor(context: Context) {
     val canUndo get() = call.canUndo && call.chat.receiptVisible
     val typing get() = call.typing
     val sending get() = call.sending
-    /** Leaving Meru doesn't end a session the widget started. */
-    val fromWidget get() = call.fromWidget
-    /** The phone stays awake while a session is on and Meru is open. */
-    fun shownOn(keepAwake: (Boolean) -> Unit) { call.screen = keepAwake; keepAwake(on) }
+    val fromWidget get() = false
+    /** The phone stays awake while somebody is speaking and Meru is open. */
+    fun shownOn(keepAwake: (Boolean) -> Unit) { call.screen = keepAwake; keepAwake(call.stirs) }
 
     /** True if that was the screen showing it. Android can stop an old screen after the next one has started. */
     fun leftBy(keepAwake: (Boolean) -> Unit): Boolean = (call.screen === keepAwake).also { if (it) call.screen = null }

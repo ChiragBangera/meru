@@ -6,6 +6,11 @@ import org.json.JSONObject
 
 /** Wire format only. The connection consumes resumption instructions locally. */
 internal class GeminiProtocol(private val options: SessionOptions) {
+    private companion object {
+        const val FORGET_AT = 25_000
+        const val FORGET_TO = 8_000
+    }
+
     fun setup(resume: String?): String = with(options) {
         val setup = JSONObject()
             .put("model", "models/$model")
@@ -35,8 +40,11 @@ internal class GeminiProtocol(private val options: SessionOptions) {
             )
             .put("inputAudioTranscription", JSONObject())
             .put("outputAudioTranscription", JSONObject())
-            // Past the 15-minute audio limit: drop the oldest turns instead of ending.
-            .put("contextWindowCompression", JSONObject().put("slidingWindow", JSONObject()))
+            // Everything remembered is paid for again with each answer: in a long call the oldest turns go.
+            .put(
+                "contextWindowCompression", JSONObject().put("triggerTokens", FORGET_AT)
+                    .put("slidingWindow", JSONObject().put("targetTokens", FORGET_TO)),
+            )
             .put("sessionResumption", if (resume != null) JSONObject().put("handle", resume) else JSONObject())
         JSONObject().put("setup", setup).toString()
     }

@@ -29,14 +29,12 @@ internal class LiveCall(
     /** Test hooks: a key without Android's key store, and a local WebSocket instead of Gemini. */
     private val readKey: (SharedPreferences, String) -> String = LiveKeys::read,
     private val socketUrl: String = GEMINI_SOCKET_URL,
+    private val clock: () -> LocalDateTime = LocalDateTime::now,
 ) {
     private val host = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     /** The app screen, while it's open: keep it awake during a session. */
     var screen: ((Boolean) -> Unit)? = null
-    /** Started from the widget: leaving the app doesn't end it. */
-    var fromWidget = false
-        private set
     /** Hold-to-talk: the mic sends only while the button is held. */
     var holdMode by mutableStateOf(false)
         private set
@@ -91,11 +89,24 @@ internal class LiveCall(
     /** You have been heard in this call. */
     val heard get() = spoke || (audio?.lastVoiceAt ?: 0L) > 0L
     private var spoke = false
+    /** When the connection broke. */
+    private var brokeAt = 0L
+    /** You spoke, and Gemini never got it. */
+    private fun unheard() = !ready && if (again) (audio?.lastVoiceAt ?: 0L) > brokeAt else heard
     /** More was said while connecting than can be kept. */
     val overflow get() = kept.full
     private var toolBusy by mutableStateOf(false)
     private var quiet = QuietTimer(0)
-    private var goodbye = false
+    /** When a goodbye was heard. Null: none was, or more was said since. */
+    private var goodbyeAt: Long? = null
+    private var micOffSince: Long? = null
+    private var today = clock().toLocalDate()
+    /** Grows with every start and every going on, so the widget follows the right one. */
+    var run = 0
+        private set
+    private var awake = false
+    /** Somebody is speaking, or Meru is at work. */
+    val stirs get() = active && awake
     private var playing by mutableStateOf(false)
 
     val configured get() = options.accepted && prefs.contains("sealed.key")
@@ -108,38 +119,24 @@ internal class LiveCall(
     fun volume() = if (transmit) audio?.level ?: 0f else 0f
     fun loudness() = if (transmit) audio?.loudness ?: 0f else 0f
 
-    fun start(text: String? = null, widget: Boolean = false) {
+    /** Starts a call, or goes on with the paused one. */
+    fun start(text: String? = null) {
         if (active || undoing || !configured) return
-        fromWidget = widget
-        holdMode = false
+        if (paused) return goOn(text)
         val settings = options
         val current = ++generation
         // Dev builds keep each session's log on the phone (adb pull); release builds never log.
         if (devBuild) TestLog.file = host.getExternalFilesDir(null)?.let { dir ->
             java.io.File(dir, "live-" + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".log")
         }
-        chat = Conversation().apply { phase = Phase.Connecting }
-        active = true
-        startedAt = SystemClock.elapsedRealtime()
-        muted = false
+        chat = Conversation()
         demo = false
-        ready = false
-        goodbye = false
-        queued = text
-        sending = text != null
         tools = null
-        again = false
-        doing = null
-        spoke = false
-        lost = false
         kept = KeptWords()
         val words = kept
-        quiet = QuietTimer(SystemClock.elapsedRealtime(), options.waitMs)
-        screen?.invoke(true)
+        begin(text)
         // First of all the microphone: what is said from now on is kept until Gemini is ready.
-        if (!typing && !openAudio { if (generation == current) end("Microphone unavailable. You can still type.") }) {
-            return end("Microphone unavailable. You can still type.")
-        }
+        if (!typing && !openAudio { if (generation == current) end(NO_MIC) }) return end(NO_MIC)
         job = scope.launch {
             // From the tap, whatever it is that takes so long.
             launch { delay(CONNECT); if (generation == current && !ready && !again) end(NO_ANSWER) }
@@ -151,9 +148,8 @@ internal class LiveCall(
                     val (real, why) = withContext(Dispatchers.IO) { LiveHost.findMeru(host) }
                     real ?: return@launch end(why)
                 }
-                val instructions = withContext(Dispatchers.IO) {
-                    Brain.instructions(settings.language, LocalDateTime.now(), ZoneId.systemDefault(), port, talkBack = settings.talkBack)
-                }
+                fun instructions() = Brain.instructions(settings.language, clock(), ZoneId.systemDefault(), port, talkBack = settings.talkBack)
+                val first = withContext(Dispatchers.IO) { instructions() }
                 val (key, tavily) = keys.await()
                 if (key.isBlank()) return@launch end("Add your Google key in Settings.")
                 val events = CallEvents(current, words)
@@ -162,7 +158,7 @@ internal class LiveCall(
                     turn = { session.utterance }, counts = { session.counts() }, onScreen = { screen != null })
                 tools = engine
                 session = LiveSession(
-                    key, settings.model, settings.voice, instructions,
+                    key, settings.model, settings.voice, first,
                     Brain.tools(report = "report" in port.actions, actions = port.actions), false,
                     { name, args ->
                         synchronized(engine) {
@@ -177,26 +173,119 @@ internal class LiveCall(
                     { if (current == generation) audio else null }, events, settings.waitMs,
                     isWrite = Brain::changed,
                     claimCheck = true, latinOnly = true, numberCheck = true,
-                    talkBack = settings.talkBack, socketUrl = socketUrl,
+                    talkBack = settings.talkBack, socketUrl = socketUrl, clock = clock,
+                    renew = { listOf(instructions(), port.open()).filter { it.isNotBlank() }.joinToString("\n").also(session::told) },
                 )
                 socket = session
                 session.start()
-                while (isActive && active) {
-                    delay(50)
-                    playing = audio?.speaking == true
-                    if (!playing && goodbye) { end(); break }
-                    if (quiet.expired(SystemClock.elapsedRealtime(), if (transmit) audio?.lastVoiceAt ?: 0L else 0L,
-                            playing || toolBusy || undoing)) {
-                        end(if (ready) null else NO_ANSWER)
-                        break
-                    }
-                }
+                follow()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 end("Check your Google key in Settings.")
             }
         }
+    }
+
+    /** What a start and a going on have in common. */
+    private fun begin(text: String?) {
+        run++
+        paused = false
+        active = true
+        startedAt = SystemClock.elapsedRealtime()
+        chat.phase = Phase.Connecting
+        chat.error = null
+        muted = false
+        holdMode = false
+        ready = false
+        goodbyeAt = null
+        micOffSince = null
+        queued = text
+        sending = text != null
+        again = false
+        doing = null
+        spoke = false
+        lost = false
+        today = clock().toLocalDate()
+        quiet = QuietTimer(SystemClock.elapsedRealtime(), options.waitMs)
+        awake = true
+        screen?.invoke(true)
+    }
+
+    /** The same conversation, with what it suggested and what was said, over a new connection. */
+    private fun goOn(text: String?) {
+        val session = socket ?: return
+        begin(text)
+        val now = run
+        if (!typing && !openAudio { if (run == now) pause(NO_MIC) }) return pause(NO_MIC)
+        job = scope.launch {
+            launch { delay(CONNECT); if (run == now && !ready) pause(NO_ANSWER) }
+            session.resume()
+            follow()
+        }
+    }
+
+    /**
+     * The microphone and the connection go off, and the conversation stays. A tap goes on with it.
+     * [error]: why it couldn't go on.
+     */
+    fun pause(error: String? = null) {
+        if (!active || demo) return
+        // Nothing to go on with yet.
+        val session = socket ?: return end(error)
+        job?.cancel()
+        job = null
+        lost = unheard()
+        active = false
+        paused = true
+        muted = false
+        holdMode = false
+        sending = false
+        toolBusy = false
+        queued = null
+        kept.empty()
+        session.pause()
+        closeAudio()
+        chat.pause()
+        chat.error = error
+        rest()
+    }
+
+    private fun rest() {
+        awake = false
+        screen?.invoke(false)
+    }
+
+    /** Twenty times a second, for as long as the call is live. */
+    private suspend fun follow() {
+        while (currentCoroutineContext().isActive && active) {
+            delay(50)
+            playing = audio?.speaking == true
+            val now = SystemClock.elapsedRealtime()
+            val busy = playing || toolBusy || undoing || saving
+            val lastVoice = if (transmit) audio?.lastVoiceAt ?: 0L else 0L
+            goodbyeAt?.let { at ->
+                // Meru may still say goodbye itself.
+                if (!busy && now - at >= FAREWELL) { if (saysGoodbye()) return end() else goodbyeAt = null }
+            }
+            micOffSince = if (transmit) null else micOffSince ?: now
+            if (quiet.expired(now, lastVoice, busy, micOffSince)) return pause()
+            val stirs = busy || !ready || now - lastVoice < LINGER && lastVoice > 0
+            if (stirs != awake) { awake = stirs; screen?.invoke(stirs) }
+            // A note would stop a reply, and words that are on their way belong to the day they were said.
+            if (ready && !busy && !sending && now - lastVoice > options.waitMs + 2_500 && clock().toLocalDate() != today) {
+                today = clock().toLocalDate()
+                socket?.tellTime()
+            }
+        }
+    }
+
+    private fun saysGoodbye() = socket?.let { it.leaving || Goodbye.isOne(it.heard().lastOrNull().orEmpty()) } == true
+
+    /** A phone call began, or another app took the microphone. */
+    @VisibleForTesting internal fun taken() {
+        TestLog.d("the microphone was taken")
+        if (socket == null) end("Another call is using the microphone.") else pause()
     }
 
     /** Another group of actions in the same call. */
@@ -206,12 +295,11 @@ internal class LiveCall(
         private val conversation = chat
         private fun post(block: () -> Unit) {
             main.post {
-                if (generation == id && active) {
-                    quiet.touch(SystemClock.elapsedRealtime())
-                    block()
-                }
+                if (generation == id && active) block()
             }
         }
+        /** Something that was meant for Meru: the ten minutes start again. */
+        private fun forMeru() = quiet.forMeru(SystemClock.elapsedRealtime())
         override fun status(text: String) {
             val back = text.startsWith("Reconnecting")
             val connecting = back || text.startsWith("Connecting")
@@ -219,7 +307,7 @@ internal class LiveCall(
             if (connecting) words.hold()
             post {
                 when {
-                    connecting -> { ready = false; if (back) again = true; chat.phase = Phase.Connecting }
+                    connecting -> { if (back && ready) { again = true; brokeAt = SystemClock.elapsedRealtime() }; ready = false; sending = queued != null; chat.phase = Phase.Connecting }
                     text.contains("cut in") -> { chat.phase = Phase.Listening; sending = false }
                     text == "Speaking" -> chat.phase = Phase.Speaking
                 }
@@ -229,7 +317,7 @@ internal class LiveCall(
             words.release(end = { socket?.endAudio() }) { socket?.sendMic(it) }
             post {
                 ready = true
-                chat.phase = Phase.Listening
+                chat.phase = if (chat.question) Phase.Asking else Phase.Listening
                 queued?.let { queued = null; send(it) }
             }
         }
@@ -240,11 +328,10 @@ internal class LiveCall(
             if (newTurn || nodding) {
                 val nod = socket?.needsNothing() == true
                 if (nod || nodding) chat.stands(nod)
-                if (newTurn || !nod) quiet.words(SystemClock.elapsedRealtime(), nod)
                 nodding = nod
             }
         }
-        override fun gemini(text: String, newTurn: Boolean) = post { chat.speech(false, text, newTurn) }
+        override fun gemini(text: String, newTurn: Boolean) = post { forMeru(); chat.speech(false, text, newTurn) }
         override fun geminiCut(heard: String) = post { chat.cut(heard) }
         override fun latency(fromLastWordMs: Long?, fromServerEndMs: Long?) = Unit
         override fun tokens(total: Int) = Unit
@@ -256,7 +343,7 @@ internal class LiveCall(
             chat.caption = if ("reading:" in message) "Reading " + message.substringAfter("://").substringBefore("/")
                 else "Looking up " + message.substringAfter("searching: ")
         }
-        fun working(name: String) = post { toolBusy = true; doing = doingOf(name); chat.phase = Phase.Working }
+        fun working(name: String) = post { forMeru(); half = false; toolBusy = true; doing = doingOf(name); chat.phase = Phase.Working }
         /** Threads that began their actions while the call was on: those are finished. */
         private val begun = ConcurrentHashMap.newKeySet<Thread>()
         fun begin(live: Boolean): Boolean {
@@ -278,7 +365,7 @@ internal class LiveCall(
             main.post {
                 conversation.result(name, result)
                 if (generation == id && active) {
-                    quiet.touch(SystemClock.elapsedRealtime())
+                    forMeru()
                     toolBusy = false
                     // An action's error is written for the model ("the user hasn't asked…"), which says what
                     // went wrong in plain words; showing it on screen confused people (16 Dec 2026).
@@ -286,17 +373,21 @@ internal class LiveCall(
                 }
             }
         }
+        /** Part of a request, which counts once: a television can sound unfinished for hours. */
+        private var half = false
+        override fun hushed(unfinished: Boolean) = post {
+            if (unfinished && !half) { half = true; forMeru() }
+            sending = false
+            chat.hushed(unfinished)
+        }
+        override fun goodbye() = post { goodbyeAt = SystemClock.elapsedRealtime() }
         override fun claimCaught(reply: String) = post {
             chat.phase = Phase.Working
             doing = null
             chat.caption = "Checking what was saved…"
         }
-        override fun idle(reply: String) = post { finishReply(reply) }
-        override fun silentSaved() = post {
-            finishReply("")
-            // Done, and nothing to say: one command is one short session. Typing stays open to read.
-            if (!typing && !chat.question) quiet.saved(SystemClock.elapsedRealtime())
-        }
+        override fun idle(reply: String) = post { if (reply.isNotEmpty()) { forMeru(); half = false }; finishReply(reply) }
+        override fun silentSaved() = post { forMeru(); finishReply("") }
         override fun nothingDone() = post {
             finishReply("")
             chat.error = "That didn’t save. Say it another way."
@@ -304,10 +395,8 @@ internal class LiveCall(
         private fun finishReply(reply: String) {
             sending = false
             chat.finishReply(reply)
-            // "Bye", or "good night" (they're going to sleep): end once the reply has been heard.
-            goodbye = socket?.heard()?.lastOrNull()?.trim()?.trimEnd('.', '!')?.lowercase()?.let { w ->
-                w in setOf("bye", "goodbye", "bye meru", "goodbye meru") || ENDS_NIGHT.containsMatchIn(w)
-            } == true
+            // "Bye", or "good night" when the sleep was logged for it: Gemini doesn't always say that it is one.
+            if (Goodbye.isOne(socket?.heard()?.lastOrNull().orEmpty())) goodbyeAt = SystemClock.elapsedRealtime()
         }
         override fun ended(reason: String) = post {
             end(whyEnded(reason))
@@ -315,20 +404,20 @@ internal class LiveCall(
     }
 
     fun composing() {
-        quiet.touch(SystemClock.elapsedRealtime())
+        quiet.forMeru(SystemClock.elapsedRealtime())
     }
 
     fun sendText(text: String) {
         val words = text.trim()
         if (words.isEmpty() || sending || undoing || demo) return
-        if (chat.keepsBack(words)) { quiet.touch(SystemClock.elapsedRealtime()); return }
+        if (chat.keepsBack(words)) { quiet.forMeru(SystemClock.elapsedRealtime()); return }
         if (!active) start(words)
         else if (ready) send(words)
         else { queued = words; sending = true }
     }
 
     private fun send(words: String) {
-        quiet.touch(SystemClock.elapsedRealtime())
+        quiet.forMeru(SystemClock.elapsedRealtime())
         if (audio?.speaking == true) socket?.localBargeIn()
         chat.speech(true, words, true)
         chat.phase = Phase.Working
@@ -341,7 +430,7 @@ internal class LiveCall(
     fun undo() {
         if (!canUndo) return
         val engine = tools ?: return
-        quiet.touch(SystemClock.elapsedRealtime())
+        quiet.forMeru(SystemClock.elapsedRealtime())
         val target = chat.lastChange
         val conversation = chat
         undoing = true
@@ -355,7 +444,6 @@ internal class LiveCall(
                 if (result?.optBoolean("ok") == true) {
                     conversation.result("undo", result)
                     socket?.undone()
-                    if (active && !typing && !options.talkBack) quiet.saved(SystemClock.elapsedRealtime())
                 }
                 // Meru says on the card why it's still there.
                 else if (result != null && EventCard.of(result) != null) { conversation.error = null; conversation.result("undo", result) }
@@ -370,7 +458,7 @@ internal class LiveCall(
     fun answer(id: String): Boolean {
         if (id.isEmpty() || sending || undoing || toolBusy) return false
         val engine = tools ?: return false
-        quiet.touch(SystemClock.elapsedRealtime())
+        quiet.forMeru(SystemClock.elapsedRealtime())
         val conversation = chat
         val asked = conversation.card
         // Talking over a tap would be two answers to one question.
@@ -383,10 +471,7 @@ internal class LiveCall(
                 } ?: return@launch
                 conversation.result(EventActions.CHANGE, result)
                 socket?.tapped(result)
-                if (active) {
-                    conversation.finishReply("")
-                    if (!conversation.question && !typing && !options.talkBack) quiet.saved(SystemClock.elapsedRealtime())
-                }
+                if (active) conversation.finishReply("")
                 if (EventCard.of(result) == null && !result.optBoolean("ok")) conversation.error = "That didn’t work. Say it another way."
             } catch (_: Exception) {
                 conversation.error = "Couldn’t reach Meru. Nothing was changed."
@@ -398,7 +483,7 @@ internal class LiveCall(
     fun showTranscript() {
         typing = true
         closeAudio()
-        if (!ready) kept.finish()
+        if (kept.finish()) socket?.endAudio()
     }
 
     fun showVoice() {
@@ -410,17 +495,18 @@ internal class LiveCall(
     }
 
     fun toggleMute() {
-        quiet.touch(SystemClock.elapsedRealtime())
+        quiet.forMeru(SystemClock.elapsedRealtime())
         muted = !muted
         transmit = !muted && audio != null
-        if (muted && !ready) kept.finish()
+        // Nothing more comes of this sentence, so it is over: Gemini hears silence only from a microphone that is on.
+        if (muted && kept.finish()) socket?.endAudio()
         // A tap after holding switches to hands-free.
         if (!muted) holdMode = false
     }
 
     /** The mic is held: start a session if none, and send the mic while it's held. */
     fun holdStart() {
-        quiet.touch(SystemClock.elapsedRealtime())
+        quiet.forMeru(SystemClock.elapsedRealtime())
         if (!active) start()
         if (!active) return
         holdMode = true
@@ -431,7 +517,7 @@ internal class LiveCall(
     /** Let go: stop sending, and tell Google the speech is over so Meru answers now. */
     fun holdEnd() {
         if (!holdMode) return
-        quiet.touch(SystemClock.elapsedRealtime())
+        quiet.forMeru(SystemClock.elapsedRealtime())
         muted = true
         transmit = false
         if (kept.finish()) socket?.endAudio()
@@ -445,8 +531,11 @@ internal class LiveCall(
         if (host.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
         val words = kept
         val route = options.route
+        var own: CallAudio? = null
         val channel = CallAudio(host, { if (transmit) words.add(it) },
-            { if (transmit) socket?.localBargeIn() }, route, options.boost)
+            { if (transmit) socket?.localBargeIn() }, route, options.boost,
+            onTaken = { main.post { if (audio === own) taken() } })
+        own = channel
         audio = channel
         transmit = !muted
         proximity()
@@ -572,12 +661,14 @@ internal class LiveCall(
     }
 
     fun end(error: String? = null) {
-        if (!active) return
+        if (!active && !paused) return
+        val wasPaused = paused
         generation++
         job?.cancel()
         job = null
-        lost = heard && !ready && !again
+        lost = unheard()
         active = false
+        paused = false
         muted = false
         sending = false
         toolBusy = false
@@ -588,7 +679,9 @@ internal class LiveCall(
         closeAudio()
         chat.end()
         chat.error = error
-        screen?.invoke(false)
+        rest()
+        // No service is running then to put these away.
+        if (wasPaused) LiveService.clear(host)
     }
 }
 
@@ -596,5 +689,8 @@ internal class LiveCall(
 private const val CONNECT = 10_000L
 internal const val NO_ANSWER = "Couldn’t connect. Check your network and try again."
 
-/** "Good night", "hi Meru, good night", "good night Meru": the last words of the day. */
-private val ENDS_NIGHT = Regex("""good ?night[,.!]*( meru)?$""")
+private const val NO_MIC = "Microphone unavailable. You can still type."
+/** How long a goodbye leaves Meru to say one too. */
+private const val FAREWELL = 1_500L
+/** How long the screen stays on after the last word. */
+private const val LINGER = 5_000L

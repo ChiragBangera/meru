@@ -50,6 +50,14 @@ internal class KeptWords(private val limit: Int = FRAMES) {
     /** The connection was lost: keep again until it is back. */
     @Synchronized fun hold() { send = null }
 
+    /** The call pauses: what wasn't sent by now is let go, and going on keeps words again. */
+    @Synchronized fun empty() {
+        held.clear()
+        send = null
+        ended = false
+        full = false
+    }
+
     /** The call is over. */
     @Synchronized fun drop() {
         over = true

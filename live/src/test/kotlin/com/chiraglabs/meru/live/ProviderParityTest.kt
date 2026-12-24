@@ -19,7 +19,7 @@ class ProviderParityTest {
     private fun trace(script: ScriptedProvider?): List<String> {
         val server = if (script == null) FakeGemini() else null
         val provider = script ?: VoiceProviderFactory { config, emit ->
-            GeminiConnection("test", server!!.url, config, emit)
+            GeminiConnection("test", server!!.url, config, emit = emit)
         }
         val meru = FakeMeru(now = { Evals.NOW }, zone = Evals.ZONE, existingLunch = true)
         val events = Recorder()

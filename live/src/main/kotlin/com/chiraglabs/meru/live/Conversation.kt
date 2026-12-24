@@ -36,7 +36,47 @@ internal class Conversation {
     private var lastCard: EventCard? = null
     var error by mutableStateOf<String?>(null)
 
+    /** Everything on the screen before the last words, in case they turn out not to be for Meru. */
+    private class Before(chat: Conversation) {
+        val turns = chat.turns.toList()
+        val caption = chat.caption
+        val question = chat.question
+        val logQuestion = chat.logQuestion
+        val reminderChoice = chat.reminderChoice
+        val receipt = chat.receiptVisible
+        val done = chat.doneLine
+        val card = chat.card
+        val error = chat.error
+    }
+    private var before: Before? = null
+    /** The last sentence wasn't finished: what comes next goes on with it. */
+    var halfway = false
+        private set
+
+    /** Nothing is due for what was just said. If it wasn't for Meru, the screen is as if it had never been said. */
+    fun hushed(unfinished: Boolean) {
+        halfway = unfinished
+        if (!unfinished) before?.let { b ->
+            turns.clear(); turns.addAll(b.turns)
+            caption = b.caption
+            question = b.question
+            logQuestion = b.logQuestion
+            reminderChoice = b.reminderChoice
+            receiptVisible = b.receipt
+            doneLine = b.done
+            card = b.card
+            error = b.error
+        }
+        before = null
+        phase = if (question) Phase.Asking else Phase.Listening
+    }
+
+    fun pause() { phase = Phase.Paused }
+
     fun speech(user: Boolean, words: String, fresh: Boolean) {
+        if (user && (fresh || halfway)) before = Before(this)
+        if (!user) before = null
+        halfway = false
         if (fresh && user) {
             question = false
             logQuestion = null
@@ -67,6 +107,8 @@ internal class Conversation {
     }
 
     fun result(name: String, result: JSONObject) {
+        // What was done stays on the screen, whatever the words turn out to be.
+        before = null
         val shown = EventCard.of(result)
         if (name == "add_events") reminderChoice = result.optBoolean("needs_answer") && shown == null
         val action = result.optString("resolved_as", name)
@@ -199,43 +241,31 @@ internal fun clock(line: String, is24: Boolean): String =
         else "${(hour + 11) % 12 + 1}${if (minutes == "00") "" else ":$minutes"} ${if (pm) "pm" else "am"}"
     }
 
-/** When a session ends by itself: after a long quiet, or soon after a save that needs no reply. */
+/**
+ * When a call pauses by itself: nothing was meant for Meru for ten minutes, or its microphone has
+ * been off for a while. What is only heard doesn't count, or a television would keep it open.
+ */
 internal class QuietTimer(start: Long, pauseMs: Int = 1_200) {
     private var last = start
-    private var savedAt: Long? = null
-    /** All you said since the save was "okay, thanks": there is nothing left to wait for. */
-    private var nodded = false
-    private val pause = pauseMs.toLong()
     /** From your last sound to your words arriving, at the longest. */
-    private val words = pause + 2_500L
+    private val words = pauseMs + 2_500L
 
-    fun touch(now: Long) { last = maxOf(last, now) }
+    /** A request, an answer, a tap or typing. */
+    fun forMeru(now: Long) { last = maxOf(last, now) }
 
-    /** Everything asked for is saved and nothing will be said: the session has done its job. */
-    fun saved(now: Long) { touch(now); savedAt = now; nodded = false }
-
-    /** You said something new: the last save no longer ends it, unless it was only an okay to that save. */
-    fun words(now: Long, nod: Boolean = false) {
-        touch(now)
-        if (!nod) savedAt = null
-        nodded = savedAt != null
-    }
-
-    fun expired(now: Long, lastVoice: Long, busy: Boolean): Boolean {
-        touch(lastVoice)
-        // Anything done or said after the save means that save wasn't the end of it.
-        if (busy) { touch(now); savedAt = null; nodded = false; return false }
-        if (nodded && now - lastVoice >= pause) return true
-        val done = savedAt?.let { now - it }
-        // Anything heard since is waited for: its words come only after the pause, from the network.
-        // A loud place is never quiet, so noise can't hold it open for good.
-        if (done != null && (done >= SAVED_MAX || done >= SAVED && now - lastVoice >= words)) return true
-        return now - last >= QUIET
+    /** [micOffSince]: nothing you say has been sent since then. Null: the microphone is on. */
+    fun expired(now: Long, lastVoice: Long, busy: Boolean, micOffSince: Long? = null): Boolean {
+        if (busy) { forMeru(now); return false }
+        if (micOffSince != null && now - maxOf(last, micOffSince) >= MIC_OFF) return true
+        val over = now - last - QUIET
+        // Somebody talking just then may be talking to Meru: that sentence is waited for.
+        return over >= GRACE || over >= 0 && now - lastVoice >= words
     }
 
     private companion object {
-        const val QUIET = 30_000L
-        const val SAVED = 5_000L
-        const val SAVED_MAX = 20_000L
+        const val QUIET = 600_000L
+        const val GRACE = 30_000L
+        /** Google closes a silent connection after two minutes. */
+        const val MIC_OFF = 90_000L
     }
 }

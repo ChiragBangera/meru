@@ -2,6 +2,9 @@ package com.chiraglabs.meru.live
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** What the screen hears about. All calls come from OkHttp's thread. */
 interface LiveEvents {
@@ -24,6 +27,10 @@ interface LiveEvents {
     fun late(name: String, result: JSONObject) {}
     /** Setup is done: input can go in. */
     fun ready() {}
+    /** Nothing is due for what was just said: it isn't finished yet, or it wasn't meant for Meru. */
+    fun hushed(unfinished: Boolean) {}
+    /** Gemini took it for a goodbye. [LiveSession.leaving] says whether it still is one. */
+    fun goodbye() {}
     /** Gemini finished answering (no tool call pending), with what it said. */
     fun idle(reply: String) {}
     /** Talk back off: a change was saved with no answer needed, so the turn is done now. */
@@ -44,7 +51,7 @@ class LiveSession internal constructor(
     private val audio: () -> CallAudio?,
     private val events: LiveEvents,
     /** Whether an action changed Meru (so a reply claiming a change can be checked). */
-    isWrite: (String, JSONObject) -> Boolean = { _, _ -> false },
+    private val isWrite: (String, JSONObject) -> Boolean = { _, _ -> false },
     /** Catch replies that claim a change nothing made. English wording only, for now. */
     claimCheck: Boolean = false,
     /** The user's language is written in Latin letters: a reply in another script gets sent back (15 Dec: Mandarin to an English speaker). */
@@ -53,6 +60,8 @@ class LiveSession internal constructor(
     numberCheck: Boolean = false,
     /** Talk back option: off = speak only answers and clarifications; successful changes stay silent. */
     talkBack: Boolean = false,
+    /** The phone's time, given with every answer. Null: none is given. */
+    private val clock: (() -> LocalDateTime)? = null,
 ) {
     constructor(
         key: String,
@@ -78,17 +87,20 @@ class LiveSession internal constructor(
         talkBack: Boolean = false,
         /** Test hook: a local WebSocket instead of Gemini. */
         socketUrl: String = GEMINI_SOCKET_URL,
+        clock: (() -> LocalDateTime)? = null,
+        /** The instructions as they are now, for when the conversation has to start anew. */
+        renew: () -> String = { systemText },
     ) : this(
         SessionOptions(model, voice, systemText, toolDecls, search, waitMs),
-        VoiceProviderFactory { config, emit -> GeminiConnection(key, socketUrl, config, emit) },
-        runTool, audio, events, isWrite, claimCheck, latinOnly, numberCheck, talkBack,
+        VoiceProviderFactory { config, emit -> GeminiConnection(key, socketUrl, config, renew, emit = emit) },
+        runTool, audio, events, isWrite, claimCheck, latinOnly, numberCheck, talkBack, clock,
     )
 
     private val provider = factory.create(options, ::receive)
     private val unavailable = provider.capabilities.missing(options)
     @Volatile private var stopped = false
 
-    private val words = TurnEvidence(options.systemText, audio, this, { stopped }, ::newSentence)
+    private val words = TurnEvidence(options.systemText, audio, this, { stopped }, ::newSentence, ::joined)
     val utterance: Int get() = words.utterance
     fun heard(): List<String> = words.heard()
     fun counts(): List<String> = words.counts()
@@ -103,6 +115,13 @@ class LiveSession internal constructor(
     @Volatile private var processed = 0L
 
     private fun newSentence(): Unit = results.newSentence(media::newSentence)
+    private fun joined(): Unit = results.reset(media::newSentence)
+    /** They said goodbye, and nothing since. */
+    val leaving get() = synchronized(this) { results.leaving }
+    /** Grows with every new connection: an answer can come too late for the one that asked. */
+    @Volatile private var line = 0
+    @Volatile private var met = false
+    fun told(text: String) = words.told(text)
     fun needsNothing() = results.needsNothing()
     fun undone() = results.undone()
 
@@ -138,6 +157,31 @@ class LiveSession internal constructor(
         provider.sendText(text)
     }
 
+    /** Closes the connection. What Meru is still doing is finished, and nothing reconnects until [resume]. */
+    fun pause() {
+        provider.pause()
+        broken()
+    }
+
+    fun resume() = provider.resume()
+
+    private fun broken() = synchronized(this) {
+        line++
+        about = -1
+        results.broken()
+        media.newSentence()
+        media.nextTurn(false, words)
+    }
+
+    private fun stamp(at: LocalDateTime) = at.format(DateTimeFormatter.ofPattern("EEE yyyy-MM-dd HH:mm", Locale.ENGLISH))
+
+    /** After midnight, and on a new connection. Only while nobody speaks: a note stops a reply. */
+    fun tellTime() {
+        val at = clock?.invoke() ?: return
+        words.now = stamp(at)
+        provider.correct("[Note from the app, not spoken by the user: it is now ${stamp(at)}. ${Brain.days(at)} ${results.soFar()} Say nothing about it.]", false)
+    }
+
     fun stop() {
         stopped = true
         provider.stop()
@@ -152,7 +196,10 @@ class LiveSession internal constructor(
     private fun receive(event: ProviderEvent) {
         if (stopped) return
         when (event) {
-            is ProviderEvent.Connecting -> events.status(if (event.resuming) "Reconnecting…" else "Connecting…")
+            is ProviderEvent.Connecting -> {
+                if (event.resuming) broken()
+                events.status(if (event.resuming) "Reconnecting…" else "Connecting…")
+            }
             is ProviderEvent.Ended -> events.ended(event.reason)
             is ProviderEvent.Usage -> {
                 events.tokens(event.total)
@@ -160,6 +207,9 @@ class LiveSession internal constructor(
                 lastUsage = event.detail
             }
             ProviderEvent.Ready -> {
+                // Before the words that were kept: they may say "in an hour".
+                if (met) tellTime()
+                met = true
                 events.status("Listening")
                 events.ready()
             }
@@ -179,6 +229,36 @@ class LiveSession internal constructor(
     }
 
     private fun actions(event: ProviderEvent.Actions) {
+        val silence = event.calls.firstOrNull { it.name == ActionCatalogue.SILENT }
+        val real = event.calls.filter { it.name != ActionCatalogue.SILENT && it.name != ActionCatalogue.END }
+        if (event.calls.any { it.name == ActionCatalogue.END }) {
+            synchronized(this) { results.leave() }
+            events.goodbye()
+        }
+        fun fine(call: ActionCall) = ActionReply(call, timed(JSONObject().put("ok", true)))
+        val unfinished = silence != null && silence.args.optString("reason").contains("unfinished")
+        if (silence != null && (unfinished || real.isEmpty())) {
+            synchronized(this) {
+                words.hush(if (unfinished) Quiet.UNFINISHED else Quiet.NOT_FOR_ME)
+                results.hush()
+            }
+            media.hush()
+            event.respond(event.calls.map { if (it in real) ActionReply(it, JSONObject().put("error", "not done: they haven't finished")) else fine(it) })
+            events.hushed(unfinished)
+            return
+        }
+        if (real.isEmpty()) return event.respond(event.calls.map(::fine))
+        val rest = event.calls - real.toSet()
+        perform(if (rest.isEmpty()) event else event.copy(calls = real, respond = { event.respond(it + rest.map(::fine)) }))
+    }
+
+    /** The answer as Gemini gets it, with the time. */
+    private fun timed(answer: JSONObject): JSONObject = clock?.invoke()?.let { at ->
+        words.now = stamp(at)
+        JSONObject(answer.toString()).put("now", words.now)
+    } ?: answer
+
+    private fun perform(event: ProviderEvent.Actions) {
         val alone = results.startBatch()
         // Decided here, in the order Google sent it: the end of this turn can overtake the thread below.
         val wordsDueAfter = synchronized(this) { words.actionRequested() }
@@ -196,6 +276,8 @@ class LiveSession internal constructor(
         }
         val responses = mutableListOf<ActionReply>()
         val batch = results.Batch(alone)
+        val on = line
+        val saved = mutableListOf<String>()
         for (call in event.calls) {
             val (name, args) = Brain.resolve(call.name, call.args)
             val result = runCatching { runTool(name, args) }
@@ -204,17 +286,19 @@ class LiveSession internal constructor(
             words.result(Brain.forModel(result))
             if (!stopped) events.tool(name, args, result) else events.late(name, result)
             logLong(if (name in EventActions.ALL || result.optString("resolved_as") in EventActions.ALL) eventLogLine(name, result) else "tool $name $args -> $result")
-            responses += ActionReply(call, Brain.forModel(result))
+            if (isWrite(name, result)) saved += result.optString("say")
+            responses += ActionReply(call, timed(Brain.forModel(result)))
         }
         if (batch.finish(event, responses) && !stopped) events.silentSaved()
+        // The connection that asked is gone, and the one there is now doesn't know.
+        if (on != line && saved.isNotEmpty()) provider.correct("[Note from the app, not spoken by the user: done meanwhile: ${saved.joinToString(" ")} Say nothing about it.]", false)
     }
 
     private fun content(sc: ProviderEvent.Content) {
         if (sc.hasOutput && about < 0) about = words.utterance
         sc.input?.let {
             synchronized(this) {
-                val fresh = words.input(it)
-                events.you(it, fresh)
+                words.input(it)?.let { heard -> events.you(heard.text, heard.fresh) }
             }
         }
         val policy = results.policy(sc.hasOutput)

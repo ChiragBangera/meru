@@ -585,6 +585,8 @@ object Evals {
             // Talk back is off: a saved change closes the turn from the real result, with no
             // model reply to wait for. Wake the eval so it checks what Meru actually saved.
             override fun silentSaved() { synchronized(rec) { lastReply = "" }; idle.countDown() }
+            override fun hushed(unfinished: Boolean) { synchronized(rec) { lastReply = "" }; idle.countDown() }
+            override fun goodbye() { synchronized(rec) { lastReply = "" }; idle.countDown() }
             override fun claimCaught(reply: String) { rec.claims++ }
             override fun processed(total: Long) { rec.tokens = total }
             @Volatile var lastReply = ""

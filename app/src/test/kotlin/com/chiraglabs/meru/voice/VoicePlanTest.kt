@@ -557,9 +557,21 @@ class VoicePlanTest {
         assertTrue("asked for in so many words", plan(args("set"), "Set the plan").getBoolean("ok"))
         voice.call(VoiceContract.UNDO, JSONObject())
         plan(args("suggest"), "Plan my evening")
-        now = now.plusMinutes(11)
+        now = now.plusHours(13)
         assertTrue(plan(args("set"), "Plan my evening", "Yes").has("error"))
         assertNull(put(guitar))
+    }
+
+    @Test fun `a suggestion outlives a paused call`() = runBlocking<Unit> {
+        evening()
+        assertEquals("", voice.openPlan())
+        plan(args("suggest"), "Plan my evening")
+        now = now.plusMinutes(100)
+        val open = voice.openPlan()
+        assertTrue(open, open.contains("not set yet") && open.contains("guitar", true))
+        assertTrue(plan(args("set"), "Plan my evening", "Yes").getBoolean("ok"))
+        assertNotNull(put(guitar))
+        assertEquals("", voice.openPlan())
     }
 
     @Test fun `no ends it`() = runBlocking<Unit> {

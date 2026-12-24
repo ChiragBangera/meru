@@ -90,7 +90,38 @@ internal class TurnResults(
         if (isWrite(EventActions.CHANGE, result)) { standing = result.optString("say").ifBlank { null }; undid = false }
     }
 
-    fun newSentence(resetMedia: () -> Unit) = words.begin(wroteSinceUser, undid) {
+    /** No reply is due, so none is played or corrected. */
+    @Volatile private var hushed = false
+    /** An answer was handed over to be read out, and hasn't been yet. */
+    @Volatile private var answerDue = false
+    /** Gemini spoke in this turn, and it was kept back. */
+    private var keptBack = false
+    /** Gemini took your words for a goodbye. [byeDue]: before they came. */
+    @Volatile private var bye = false
+    private var byeDue = false
+    val leaving get() = bye && !Goodbye.insideARequest(words.current)
+
+    fun leave() { bye = true; byeDue = words.wordsDue }
+    fun hush() { hushed = true }
+
+    /** The connection broke or was closed: nothing more comes of what was under way in it. */
+    fun broken() {
+        toolInModelTurn = false
+        hushed = false
+        answerDue = false
+        keptBack = false
+        words.broken()
+    }
+
+    /** For a connection that has to be told how things stand. */
+    fun soFar(): String = if (undid) "The last change was undone." else standing?.let { "Last saved: \"$it\"" } ?: ""
+
+    fun newSentence(resetMedia: () -> Unit) = words.begin(wroteSinceUser, undid) { reset(resetMedia) }
+
+    fun reset(resetMedia: () -> Unit) {
+        hushed = false
+        bye = byeDue
+        byeDue = false
         wroteSinceUser = false
         lookingUp = false
         claimSent = false
@@ -171,6 +202,9 @@ internal class TurnResults(
                 closeSilently = last && TalkBackRules.isSilent(talkBack, allSaved, queryAnswered, needsSpeech)
                 if (closeSilently) silentFinished = true
                 if (last && !closeSilently && responses.isNotEmpty()) {
+                    // It is about what was asked before: a television in between doesn't take it away.
+                    hushed = false
+                    answerDue = true
                     responses[responses.lastIndex] = responses.last().copy(whenIdle = true)
                 }
                 event.respond(responses)
@@ -185,7 +219,8 @@ internal class TurnResults(
         // A plain meal report must reach the log tool first: don't play chatter or guesses before it does.
         val mealReportWaiting = !mealAnswered && !mealPrompted && Tools.isMealReport(words.current)
         val withheld = hasOutput &&
-            (mealGuard.hold(words.current) || mealReportWaiting)
+            (hushed || mealGuard.hold(words.current) || mealReportWaiting)
+        if (withheld) keptBack = true
         // Talk back off (default): a saved change is not spoken; only answers, questions and clarifications are.
         val silentNow = TalkBackRules.isSilent(talkBack, allSaved, queryAnswered, needsSpeech)
         val dayGiven = !claimSent && !allSaved && !queryAnswered && !needsSpeech && TalkBackRules.namesADay(words.current)
@@ -215,6 +250,16 @@ internal class TurnResults(
         // A single spoken answer can span a tool boundary. Its second half may
         // replay the unverified setup question even after a successful lookup.
         if (interrupted) mealGuard.interrupted()
+        val silent = !keptBack && !interrupted && reply.isEmpty() && droppedReply.isEmpty()
+        keptBack = false
+        if (hushed) { if (answerDue) hushed = false; return }
+        if (leaving) return
+        if (finalReply && !over && silent && !wroteSinceUser && !queryAnswered && !needsSpeech && !answerDue && !claimSent && !mealPrompted &&
+            !(asked && (TalkBackRules.isNod(words.current) || TalkBackRules.isRefusal(words.current))) && words.doubt()) {
+            events.hushed(false)
+            return
+        }
+        if (finalReply && reply.isNotEmpty()) answerDue = false
         if (finalReply && reply.isNotEmpty()) { answered = true; if (reply.contains('?')) { asked = true; words.questioned(about) } }
         if (finalReply && over && reply.isEmpty()) {
             events.silentSaved()

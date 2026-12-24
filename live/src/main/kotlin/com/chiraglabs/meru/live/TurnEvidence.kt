@@ -5,15 +5,23 @@ import org.json.JSONObject
 
 /** Sentence identity, the actual transcript and the existing late-transcription window.
  * The socket thread and the waiting action use the same session monitor as before. */
+internal enum class Quiet { UNFINISHED, NOT_FOR_ME }
+
+/** Some of your words as the screen should show them. [fresh]: they begin a new sentence. */
+internal class HeardWords(val text: String, val fresh: Boolean)
+
 internal class TurnEvidence(
     initial: String,
     private val audio: () -> CallAudio?,
     private val lock: Any,
     private val stopped: () -> Boolean,
     private val newSentence: () -> Unit,
+    /** More of a sentence that was left unfinished: it is judged afresh, with all its words. */
+    private val joined: () -> Unit,
 ) {
     /** What backs a number: the instructions (brief, date), every action result, the user's words. */
     private val evidence = StringBuilder(initial)
+    private val start = initial.length
     /** The last sentence that was saved and when: the same words again at once ask for nothing new. */
     private var savedWords = ""
     private var savedWordsAt = 0L
@@ -23,6 +31,22 @@ internal class TurnEvidence(
     /** Counts the things you said: every action one sentence led to carries the same number. */
     @Volatile var utterance = 0
         private set
+    /** Counts the times you began to speak, also when that only went on with a sentence. */
+    @Volatile private var arrived = 0
+    /** Where the words of the last time you spoke begin; past zero when they went on with an unfinished sentence. */
+    private var turnFrom = 0
+    /** Until then, what is said next belongs to the unfinished sentence. Zero: there is none. */
+    private var joinUntil = 0L
+    /** What is still arriving wasn't meant for Meru. */
+    private var ignoring = false
+    /** Gemini did nothing at all with the last words. Unless an action follows after all, they weren't for Meru. */
+    private var doubtful = false
+    /** Judged before the words themselves came. */
+    private var early: Quiet? = null
+    private var earlyAt = 0L
+    private var spoken = false
+    /** The time Meru gave last: that, and not every minute of a long call, may be read out. */
+    @Volatile var now = ""
     /** When the last action of this sentence was asked for (0: none yet). */
     @Volatile private var actedAt = 0L
     /** Google noticed your voice since the last action or finished reply. */
@@ -55,44 +79,120 @@ internal class TurnEvidence(
 
     private fun rememberUser() = synchronized(pastUser) {
         youText.toString().trim().takeIf { it.isNotEmpty() }?.let {
-            synchronized(evidence) { evidence.append('\n').append(it) }
+            told(it)
             pastUser.addLast(Said(utterance, it, asked)); while (pastUser.size > 3) pastUser.removeFirst()
         }
         asked = false
     }
 
     val current: String get() = youText.toString()
-    fun result(result: JSONObject) { synchronized(evidence) { evidence.append('\n').append(result.toString()) } }
-    fun forNumbers() = synchronized(evidence) { evidence.toString() } + "\n" + youText
+    fun result(result: JSONObject) = told(result.toString())
+    fun told(text: String) = synchronized(evidence) {
+        evidence.append('\n').append(text)
+        // A call can last for hours: what was said in the first of them no longer backs anything.
+        if (evidence.length > start + KEPT * 2) evidence.delete(start, evidence.length - KEPT)
+        Unit
+    }
+    fun forNumbers() = synchronized(evidence) { evidence.toString() } + "\n" + youText + "\n" + now
     fun undone() { savedWords = ""; repeated = false }
     fun activity() { spokeSince = true }
     fun finished() { spokeSince = false }
     fun nextInput() { youNewTurn = true }
 
-    fun input(text: String): Boolean {
-        val fresh = youNewTurn && !stillThatSentence()
-        if (fresh) { newSentence(); youNewTurn = false }
-        youText.append(text)
+    /** Null: these words aren't for Meru, and leave no trace. */
+    fun input(text: String): HeardWords? {
+        val at = SystemClock.elapsedRealtime()
+        val why = early?.takeIf { at - earlyAt < LATE_WORDS_MS }
+        if (!youNewTurn || why == null && stillThatSentence()) {
+            if (ignoring) return null
+            return add(text, false)
+        }
+        early = null
+        youNewTurn = false
+        if (why == Quiet.NOT_FOR_ME) {
+            arrived++
+            ignoring = true
+            settle(at)
+            return null
+        }
+        ignoring = false
+        spoken = true
+        if (doubtful) forget(at)
+        val goesOn = joinUntil > at
+        joinUntil = 0L
+        if (goesOn) {
+            joined()
+            if (youText.isNotEmpty() && !youText.last().isWhitespace()) youText.append(' ')
+            turnFrom = youText.length
+            actedAt = 0L
+        } else newSentence()
+        arrived++
+        return add(if (goesOn) " ${text.trimStart()}" else text, !goesOn).also {
+            if (why == Quiet.UNFINISHED) { joinUntil = at + JOIN_MS; settle(at) }
+        }
+    }
+
+    private fun add(text: String, fresh: Boolean): HeardWords {
+        youText.append(if (youText.isNotEmpty() && youText.last().isWhitespace()) text.trimStart() else text)
         noteWords()
         TestLog.d("heard${if (fresh) " (new sentence)" else ""}: \"$text\"")
-        return fresh
+        return HeardWords(text, fresh)
+    }
+
+    /** Nothing is due for what was just said: the sentence isn't finished, or it wasn't for Meru. */
+    fun hush(why: Quiet) {
+        val at = SystemClock.elapsedRealtime()
+        // As in [actionRequested]: the words this is about are still on their way.
+        if (youNewTurn && spokeSince) { early = why; earlyAt = at; return }
+        // Said a second time, or about a sentence that has already led to something.
+        if (youNewTurn && !doubtful && (ignoring || joinUntil > at || actedAt > 0)) return
+        if (why == Quiet.NOT_FOR_ME) { forget(at); ignoring = true }
+        else { doubtful = false; joinUntil = at + JOIN_MS }
+        settle(at)
+    }
+
+    /** Gemini neither said nor did anything with your last words. False: there are none it could have missed. */
+    fun doubt(): Boolean {
+        if (!spoken || youNewTurn || ignoring || youText.substring(maxOf(turnFrom, joinedAt).coerceAtMost(youText.length)).isBlank()) return false
+        doubtful = true
+        return true
+    }
+
+    /** The connection broke in the middle of a sentence: the rest of it comes over the next one. */
+    fun broken() {
+        if (!youNewTurn && spoken && !ignoring && actedAt == 0L && youText.isNotBlank()) joinUntil = SystemClock.elapsedRealtime() + JOIN_MS
+        youNewTurn = true
+        spokeSince = false
+    }
+
+    private fun settle(at: Long) { actedAt = at; spokeSince = false; joinedAt = youText.length }
+
+    private fun forget(at: Long) {
+        youText.setLength(maxOf(turnFrom, joinedAt).coerceAtMost(youText.length))
+        doubtful = false
+        if (turnFrom > 0) joinUntil = at + JOIN_MS
     }
 
     fun typed(text: String) {
         youText.append(text)
         noteWords()
         youNewTurn = false
+        spoken = false
     }
 
+    /** The words that ask for what Gemini does now haven't come yet. */
+    val wordsDue get() = youNewTurn && spokeSince
+
     fun actionRequested(): Int? {
-        if (youNewTurn && spokeSince) return utterance
+        if (wordsDue) return arrived
         acted()
         return null
     }
 
-    fun acted() { actedAt = SystemClock.elapsedRealtime(); spokeSince = false; joinedAt = youText.length }
+    fun acted() { doubtful = false; settle(SystemClock.elapsedRealtime()) }
 
     fun begin(wroteSinceUser: Boolean, undid: Boolean, resetTurnChecks: () -> Unit) {
+        if (doubtful) forget(0L)
         rememberUser()
         if (wroteSinceUser) {
             savedWords = if (undid) "" else plain(youText.toString())
@@ -101,6 +201,10 @@ internal class TurnEvidence(
         repeated = false
         youText.setLength(0)
         joinedAt = 0
+        turnFrom = 0
+        joinUntil = 0L
+        ignoring = false
+        doubtful = false
         resetTurnChecks()
         actedAt = 0L
         utterance++
@@ -128,9 +232,9 @@ internal class TurnEvidence(
     fun awaitWords(before: Int, asksForIt: (String) -> Boolean) {
         fun joined() = synchronized(lock) { youText.substring(joinedAt.coerceAtMost(youText.length)) }
         var waited = 0
-        while (utterance == before && !stopped() && !asksForIt(joined()) && waited < WORDS_WAIT_MS) { Thread.sleep(20); waited += 20 }
+        while (arrived == before && !stopped() && !asksForIt(joined()) && waited < WORDS_WAIT_MS) { Thread.sleep(20); waited += 20 }
         synchronized(lock) {
-            if (utterance != before) return
+            if (arrived != before) return
             val own = joined()
             if (asksForIt(own)) {
                 youText.setLength(joinedAt)
@@ -150,6 +254,10 @@ internal class TurnEvidence(
         const val LATE_WORDS_MS = 3000L
         /** How long an action waits for the words it came from. */
         const val WORDS_WAIT_MS = 1000
+        /** How long an unfinished sentence waits for its other half. */
+        const val JOIN_MS = 120_000L
+        /** How much of what was said and answered is kept, in characters. */
+        const val KEPT = 30_000
     }
 }
 

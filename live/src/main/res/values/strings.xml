@@ -4,4 +4,5 @@
     <string name="widget_description">Call Meru, say what you did or ask about your day, and hang up.</string>
     <string name="call_meru">Call Meru</string>
     <string name="end_call">End call</string>
+    <string name="go_on">Go on</string>
 </resources>

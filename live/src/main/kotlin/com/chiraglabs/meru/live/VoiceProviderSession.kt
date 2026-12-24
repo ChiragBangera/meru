@@ -13,6 +13,9 @@ internal interface VoiceProviderSession {
     fun endAudio()
     fun sendText(text: String)
     fun correct(text: String, turnComplete: Boolean)
+    /** Closes the connection on purpose. Nothing reconnects until [resume], which goes on with the same conversation if it still can. */
+    fun pause()
+    fun resume()
     fun stop()
 }
 

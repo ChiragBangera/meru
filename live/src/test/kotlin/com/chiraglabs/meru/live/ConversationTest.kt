@@ -45,14 +45,6 @@ class ConversationTest {
         assertEquals(1, chat.saved.size)
     }
 
-    @Test fun quietLimitDoesNotExpireMidSpeechOrDuringWork() {
-        val timer = QuietTimer(0)
-        assertFalse(timer.expired(30_000, 21_000, false))
-        assertFalse(timer.expired(52_000, 21_000, true))
-        assertFalse(timer.expired(81_999, 21_000, false))
-        assertTrue(timer.expired(82_000, 21_000, false))
-    }
-
     @Test fun lookedUpEventsWithoutTimesShowReminderChoices() {
         val c = Conversation()
         c.result("add_events", JSONObject("""{"needs_answer":true}"""))
