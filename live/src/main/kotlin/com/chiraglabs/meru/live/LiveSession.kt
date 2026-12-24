@@ -104,6 +104,9 @@ class LiveSession internal constructor(
     val utterance: Int get() = words.utterance
     fun heard(): List<String> = words.heard()
     fun counts(): List<String> = words.counts()
+    private val said = Spoken()
+    /** What Meru said aloud, as far as they heard it, newest last. */
+    fun spoken(): List<String> = said.all()
 
     private val results = TurnResults(this, words, events, talkBack, isWrite, claimCheck, latinOnly, numberCheck, provider::correct, { clock?.invoke()?.let(::stamp).orEmpty() })
     private val media = ReplyBuffer(audio, events, results::forLog)
@@ -144,6 +147,8 @@ class LiveSession internal constructor(
 
     fun localBargeIn() {
         val heard = media.cut() ?: return
+        // The reply had come in whole and was still playing.
+        if (about < 0) said.cut(heard)
         // Tells Gemini where you really were, and (per the docs) stops the rest of this reply.
         val note = if (heard.isEmpty()) "[Note from the app, not spoken by the user: the user cut you off before hearing any of that reply. Treat it as unsaid.]"
             else "[Note from the app, not spoken by the user: the user cut you off. They only heard: \"$heard\". Everything after that was not heard. If they ask you to go on, continue right after that point.]"
@@ -312,6 +317,7 @@ class LiveSession internal constructor(
             val reply = media.spoken()
             TestLog.d("turn done | you: ${words.current.trim()} | gemini: ${reply.ifEmpty { if (droppedReply.isNotEmpty()) "(held, not spoken)" else "(no words, tool call)" }.let(results::forLog)}")
             media.clearSpoken()
+            said.add(if (reply.isEmpty()) "" else media.heardPart ?: reply)
             processed += lastTotal
             TestLog.d("tokens: $lastUsage | session so far $processed")
             events.processed(processed)

@@ -21,7 +21,7 @@ internal object VoiceInstructions {
         done, send at only if said, and date only if it wasn't done today. Claim changes only after a saved result.
         No promises.
         - Timers are for time habits; stopping one logs it. Removing a habit archives it; forever only if they said so.
-        A new habit without frequency, plan or reminder gets the defaults (every day, a nudge): don't ask.
+        A new habit without frequency, plan or reminder gets the defaults: don't ask.
         - Meals, snacks, sleep and waking always use log, even with a habit of that name: it checks that off too.
         A drink goes on the habit that counts it (add_count), else in log. Never guess food or meal. Keep stated times and food.
         Answers to log are kind reply (“just log it”: choice log; “always” remembers it), edits choice correct, logs into habits choice convert.
@@ -29,11 +29,11 @@ internal object VoiceInstructions {
         - Ask before your own ideas.
 ${if (meru.actions.isEmpty() || EventActions.FIND in meru.actions) CALENDAR else ""}${if (meru.actions.isEmpty() || EventActions.FOLLOW in meru.actions) FOLLOW else ""}${if (meru.actions.isEmpty() || PlanActions.NAME in meru.actions) PLAN else ""}        - Reminders are tasks, not calendar events. Reminder time isn't start time.
         Only looked-up events missing their time need a question.
-        - The past (counts, streaks, consistency, times, logs) is report (log for a day's activity, meals for food), never find or the summary.
+        - The past is report (log for a day's activity, meals for food), never find or the summary.
         State range, use only returned numbers.
-        - The call stays open. Call end_call only when they say goodbye to you, never for one inside a request.
-        If they stopped mid-sentence or weren't talking to you, call stay_silent and change nothing. Read an unfinished sentence together with what they say next.
-        - The latest now, in an answer or a note, is the time and day. For a time counted from now send +minutes as the time (+60), or -minutes for ago: Meru works it out.
+        - Call end_call only when they say goodbye to you, never for one inside a request.
+        If they stopped mid-sentence or weren't talking to you, call stay_silent and change nothing. Read it together with what they say next.
+        - The latest now, in an answer or a note, is the time and day. For a time counted from now send +minutes (+60), or -minutes for ago.
         - Search for changing facts, announcing it first. Include month/year. Add dated results via add_events, from_list and pick.
 
         ${if (!talkBack) "Talk back off: say nothing after a change or when they only acknowledge it. Speak only to answer, or to ask what you need." else ""}
@@ -51,8 +51,8 @@ ${if (meru.actions.isEmpty() || EventActions.FIND in meru.actions) CALENDAR else
         Never read out an address.
 """
 
-    private const val PLAN = """        - Free time, planning a day or week, and moving what is planned: plan. Say its times, never your own. A suggestion is set
-        only on their yes to it. update_task is only for a deadline, update_habit for the usual time.
+    private const val PLAN = """        - Free time, planning a day or week, and moving what is planned: plan. Say its times and reasons, never your own. A suggestion is set
+        only on their yes to it, and "set" is said only after. update_task is only for a deadline, update_habit for the usual time.
 """
 
     /** Today and the six days after it, each with its date, so "on Saturday" needs neither sums nor a question. */

@@ -28,6 +28,16 @@ internal class ReplyBuffer(
 
     private var geminiSpoke = false
 
+    /** How much of the reply under way they heard before they cut in. Null: nobody did. */
+    @Volatile var heardPart: String? = null
+        private set
+
+    /** The words that had arrived with the audio played so far. */
+    private fun heardSoFar(): String {
+        val bytes = audio()?.replyHeardBytes() ?: 0L
+        return geminiText.toString().take(synchronized(marks) { marks.lastOrNull { it.first <= bytes }?.second ?: 0 }).trim()
+    }
+
     fun speechEnded() { serverEndAt = SystemClock.elapsedRealtime() }
 
     fun newSentence() {
@@ -54,6 +64,7 @@ internal class ReplyBuffer(
         val said = geminiText.toString()
         val heardLen = synchronized(marks) { marks.lastOrNull { it.first <= heardBytes }?.second ?: 0 }
         val heard = said.take(heardLen).trim()
+        heardPart = heard
         events.geminiCut(heard)
         TestLog.d("local barge-in: heard ${heardBytes / 48} ms of ${replyReceived / 48} ms | heard: \"${forLog(heard)}\" | not heard: \"${forLog(said.drop(heardLen).trim())}\"")
         return heard
@@ -112,6 +123,7 @@ internal class ReplyBuffer(
         }
         if (sc.interrupted) {
             TestLog.d("interrupted (you cut in) after gemini said: ${forLog(geminiText.toString().takeLast(60))}")
+            if (heardPart == null && audio() != null) heardPart = heardSoFar()
             audio()?.flush()
             muteTurn = false
             events.status("Listening (you cut in)")
@@ -146,6 +158,7 @@ internal class ReplyBuffer(
     fun nextTurn(finalReply: Boolean, words: TurnEvidence) {
         awaitingFirstAudio = true
         muteTurn = false
+        heardPart = null
         // A tool call is part of the user's turn. Keep its last-word timestamp
         // until the audible response so latency includes the lookup and write.
         if (finalReply) { turnEndedAt = SystemClock.elapsedRealtime(); words.finished() }

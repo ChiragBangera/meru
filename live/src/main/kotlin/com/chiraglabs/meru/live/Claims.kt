@@ -18,6 +18,9 @@ object Claims {
     /** "It's logged now": sounds like a save in any form. */
     fun soundsSaved(reply: String): Boolean = found(reply) || SAVED.containsMatchIn(reply.lowercase())
 
+    /** "All set, guitar is at eight", as an answer to a yes. */
+    fun saysSet(reply: String): Boolean = reply.split(Regex("(?<=[.!?])\\s+")).any { s -> s.lowercase().let { SAVED.containsMatchIn(it) && !it.trim().endsWith("?") && !NOT.containsMatchIn(it) && !it.contains("nothing") } }
+
     fun found(reply: String): Boolean = reply.replace('\u2019', '\'').split(Regex("(?<=[.!?])\\s+")).any { sentence ->
         // "I have not added…" is the opposite of a claim.
         !sentence.trim().endsWith("?") && sentence.lowercase().let { s ->

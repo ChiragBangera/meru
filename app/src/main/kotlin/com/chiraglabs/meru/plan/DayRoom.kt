@@ -78,16 +78,15 @@ data class DayRoom(val date: LocalDate, val now: Int, val from: Int, val until: 
             var from = wake
             var until = end
             if (hours != null) {
-                val night = hours.end <= hours.start
                 fun work(a: Int, b: Int) { if (b > a) own += Taken("work:$a", "Work", a, b, What.WORK) }
                 /** Work ends at [at] on this day: the day opens up after it, and after what's kept free. */
                 fun over(at: Int) {
                     if (hours.after > 0) own += Taken("after", "Kept free after work", at, minOf(at + hours.after, DAY), What.KEPT)
                     from = maxOf(wake, at + hours.after)
                 }
-                if (night && planning.works(date.minusDays(1))) { work(0, hours.end); over(hours.end) }
-                if (planning.works(date)) {
-                    if (night) { work(hours.start, DAY); until = minOf(end, hours.start) } else { work(hours.start, hours.end); over(hours.end) }
+                planning.on(date.minusDays(1))?.takeIf { it.second <= it.first }?.let { work(0, it.second); over(it.second) }
+                planning.on(date)?.let { (a, b) ->
+                    if (b <= a) { work(a, DAY); until = minOf(end, a) } else { work(a, b); over(b) }
                 }
                 if (hours.before > 0) own += Taken("before", "Kept free before bed", maxOf(end - hours.before, 0), end, What.KEPT)
             }

@@ -35,7 +35,7 @@ internal object ActionCatalogue {
         val date = str()
         val at = str()
         val whenDesc = str("HH:MM, after <moment or habit>, before <moment>, or anytime")
-        val remindAt = str("Untimed event: time that day, or none, as they chose")
+        val remindAt = str("Untimed event: time that day, or none")
         val remindBefore = num("Minutes before; 0 = at the time, -1 = none")
         val alike = num("As in add_task")
         val end = str("Only if said")
@@ -85,10 +85,10 @@ internal object ActionCatalogue {
                 val states = listOfNotNull("pause".takeIf { has("pause_habit") }, "resume".takeIf { has("resume_habit") },
                     "archive".takeIf { has("delete_habit") }, "delete_forever".takeIf { has("delete_habit") })
                 if (states.isNotEmpty()) put(fn("habit_state", "Paused: off Today, streak safe.", JSONObject().put("habit", habit).put("do", str(either(states)))
-                    .put("until", str("Pause: the day it comes back, if said")).put("said", said), listOf("habit", "do")))
+                    .put("until", str("Pause: until when, if said")).put("said", said), listOf("habit", "do")))
                 val timer = listOf("start", "stop", "pause", "resume").filter { has("${it}_timer") }
                 if ("start" in timer && "stop" in timer) put(fn("timer", "Focus timer.", JSONObject().put("do", str(either(timer)))
-                    .put("habit", str("To start: habit id")).put("minutes", num("Only if they say how long")).put("said", said), listOf("do")))
+                    .put("habit", str("To start: habit id")).put("minutes", num("Only if said")).put("said", said), listOf("do")))
             }
             .put(
                 fn(
@@ -137,12 +137,12 @@ internal object ActionCatalogue {
             )
             .apply {
                 if (has(EventActions.FIND)) {
-                    put(fn(EventActions.FIND, "Look in their Google Calendar, by words or days.",
-                        JSONObject().put("words", str("From its name or place")).put("from", str()).put("to", str())))
+                    put(fn(EventActions.FIND, "Look in their Google Calendar.",
+                        JSONObject().put("words", str("Name or place")).put("from", str()).put("to", str())))
                     put(fn(EventActions.CHANGE, "Change one event: only what they said. Find it first.",
                         JSONObject().put("event", str()).put("title", str()).put("date", str())
                             .put("start_time", str()).put("end_time", str()).put("minutes", num()).put("place", str())
-                            .put("remind_before", alike).put("delete", bool("Only if they want it gone")),
+                            .put("remind_before", num()).put("delete", bool("Only if they want it gone")),
                         listOf("event")))
                 }
                 if (has(EventActions.FOLLOW)) put(fn(EventActions.FOLLOW, "Find a published calendar to follow. Call with want first, then as it says. Shows a card, adds nothing.",
@@ -152,11 +152,12 @@ internal object ActionCatalogue {
             .apply {
                 fun list(vararg of: Pair<String, JSONObject>) = JSONObject().put("type", "ARRAY").put("items", JSONObject().put("type", "OBJECT").put("properties", JSONObject().apply { of.forEach { (k, v) -> put(k, v) } }))
                 if (has(PlanActions.NAME)) put(fn(PlanActions.NAME, "Free time and plans. Meru picks the times.", JSONObject()
-                    .put("do", str("suggest (a plan), free (their free time), change, set (a yes), drop (a no) or hours"))
-                    .put("from", str()).put("to", str())
+                    .put("do", str("suggest (a plan; lighter, other: a new version), free (free time), change, set (a yes), drop (a no to all) or hours"))
+                    .put("from", str()).put("to", str()).put("days", strs("Separate days"))
+                    .put("only", strs("Ids")).put("most", num()).put("lighter", of("BOOLEAN", "")).put("other", of("BOOLEAN", ""))
                     .put("items", list("item" to str("Id"), "day" to str(), "on" to str("Its day, if several"), "time" to str(), "after" to str(), "before" to str(),
                         "minutes" to num(), "out" to of("BOOLEAN", "Take it off"), "anyway" to of("BOOLEAN", "Despite a clash")))
-                    .put("busy", list("day" to str(), "from" to str(), "to" to str(), "out" to of("BOOLEAN", "Free after all")))
+                    .put("busy", list("day" to str(), "from" to str(), "to" to str(), "out" to of("BOOLEAN", "")))
                     .put("work_days", str("or none")).put("work_start", str()).put("work_end", str()).put("day_ends", str())
                     .put("day_off", str()).put("day_on", str()).put("remind", of("BOOLEAN", "")), listOf("do")))
             }
@@ -172,7 +173,7 @@ internal object ActionCatalogue {
             .put(fn(SILENT, "No reply is due. Changes nothing.", JSONObject().put("reason", str("unfinished or not_for_me")), listOf("reason")))
             .put(fn(END, "They said goodbye to you. Do what else they asked first."))
             .put(fn("undo", "Undo your last change."))
-            .put(fn("web_search", "Dated results return a list id.", JSONObject().put("query", str("What and when")).put("need", str("What the answer must contain")), listOf("query", "need")))
+            .put(fn("web_search", "Dated results return a list id.", JSONObject().put("query", str("What and when")).put("need", str("What to answer")), listOf("query", "need")))
             .put(fn("read_page", "Read one web page.", JSONObject().put("url", str()).put("need", str("What to pick out")), listOf("url", "need")))
     }
 }

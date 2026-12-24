@@ -559,7 +559,7 @@ object Evals {
         val meru = FakeMeru(now = { NOW }, zone = ZONE, existingLunch = c.existingLunch)
         rec.before = meru.snapshot()
         var live: LiveSession? = null
-        val tools = Tools(meru, c.web, heard = { live?.heard().orEmpty() }, turn = { live?.utterance ?: -1 }, counts = { live?.counts().orEmpty() })
+        val tools = Tools(meru, c.web, heard = { live?.heard().orEmpty() }, turn = { live?.utterance ?: -1 }, counts = { live?.counts().orEmpty() }, spoken = { live?.spoken().orEmpty() })
         var turn = 0
         val ready = CountDownLatch(1)
         var idle = CountDownLatch(1)
