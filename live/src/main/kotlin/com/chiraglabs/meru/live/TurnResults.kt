@@ -49,6 +49,13 @@ internal class TurnResults(
     @Volatile private var pendingTools = 0
     /** The last thing it did was look something up for this request: the action it's for comes next. */
     @Volatile private var lookingUp = false
+    /** The web was looked at for this sentence, and what was said of it since. */
+    @Volatile private var searched = false
+    @Volatile private var answer = ""
+    /** Since the web was used in this conversation, a saved name can be a page's words: notes leave it out. */
+    @Volatile private var webUsed = false
+    /** It was told once that it only said it was searching. */
+    private var searchSent = false
     /** Everything asked for so far is saved: nothing left to do or say. */
     private val allSaved get() = wroteSinceUser && !lookingUp
     /** Actions of this sentence that were refused. Once the same request works, there's nothing to say about it. */
@@ -148,6 +155,9 @@ internal class TurnResults(
         needsSpeech = false
         suggested = false
         silentFinished = false
+        searched = false
+        answer = ""
+        searchSent = false
         resetMedia()
         mealGuard.nextTurn()
         mealAnswered = false
@@ -155,10 +165,15 @@ internal class TurnResults(
         synchronized(failed) { failed.clear() }
     }
 
-    fun startBatch(): Boolean {
+    /** [said]: aloud, before this call and in the same breath. */
+    fun startBatch(said: String = ""): Boolean {
+        // Half a sentence is no answer yet: its other half still has to be heard.
+        if (said.trimEnd().lastOrNull()?.let { it in ".!?" } == true) told(said)
         toolInModelTurn = true
         return synchronized(lock) { ++pendingTools == 1 }
     }
+
+    private fun told(reply: String) { if (searched && reply.isNotBlank() && !Claims.searching(reply)) answer += " $reply" }
 
     inner class Batch(private val alone: Boolean) {
         private val failedBefore = synchronized(failed) { failed.toList() }
@@ -166,6 +181,7 @@ internal class TurnResults(
 
         fun record(name: String, args: JSONObject, result: JSONObject) {
             mealGuard.result(name, result)
+            if (name in WEB || name == EventActions.FOLLOW) { searched = true; webUsed = true }
             if (name in EventActions.ALL || result.optString("resolved_as") in EventActions.ALL) calendar = true
             val found = name == EventActions.FIND && (result.optJSONArray("events")?.length() ?: 0) > 0
             // A look for a change is the way to it, not an answer. Finding nothing is worth hearing.
@@ -244,7 +260,8 @@ internal class TurnResults(
         val silentNow = TalkBackRules.isSilent(talkBack, allSaved, queryAnswered, needsSpeech)
         val dayGiven = !claimSent && !allSaved && !queryAnswered && !needsSpeech && TalkBackRules.namesADay(words.current)
         val holdNow = dayGiven || TalkBackRules.holds(talkBack, allSaved, queryAnswered, needsSpeech, TalkBackRules.isCommand(words.current))
-        return Policy(withheld, silentNow, dayGiven, holdNow)
+        // What was found has been said: anything more waits until it's clear that it isn't the same again.
+        return Policy(withheld, silentNow, dayGiven, holdNow || !silentNow && answer.isNotEmpty())
     }
 
     data class Finish(val over: Boolean, val finalReply: Boolean, val needless: Boolean, val drop: Boolean)
@@ -260,7 +277,10 @@ internal class TurnResults(
     }
 
     fun held(drop: Boolean, held: String) =
-        if (drop) TalkBackRules.Held.DROP else if (talkBack) TalkBackRules.Held.SPEAK
+        if (drop) TalkBackRules.Held.DROP else if (answer.isNotEmpty() && !needsSpeech) {
+            // Saved without a word is how it is with talk back off.
+            if (TalkBackRules.repeats(held, answer) || !talkBack && wroteSinceUser && !held.contains('?') && Claims.soundsSaved(held)) { answerDue = false; TalkBackRules.Held.SILENT } else TalkBackRules.Held.SPEAK
+        } else if (talkBack) TalkBackRules.Held.SPEAK
         else TalkBackRules.held(held, talkBack, allSaved, queryAnswered, needsSpeech)
 
     fun complete(finish: Finish, interrupted: Boolean, reply: String, droppedReply: String, about: Int = words.utterance) {
@@ -271,6 +291,7 @@ internal class TurnResults(
         if (interrupted) mealGuard.interrupted()
         val silent = !keptBack && !interrupted && reply.isEmpty() && droppedReply.isEmpty()
         keptBack = false
+        told(reply)
         if (hushed) { if (answerDue) hushed = false; return }
         if (leaving) {
             // Its goodbye, what went wrong, or a question that keeps the call open.
@@ -307,8 +328,8 @@ internal class TurnResults(
             events.claimCaught(droppedReply)
             note(
                 "[Note from the app, not spoken by the user: that reply was not played because ${if (wroteSinceUser) "what you looked up hasn't been used" else "nothing was saved in Meru"} " +
-                    "for this request. ${standing?.let { "Meru still has this from before: \"$it\" If they want that different, change it with its tool. " } ?: ""}" +
-                    "If the user asked for it, do it now with the right tool${TalkBackRules.rightTool(words.current)}. If no tool can do it, tell them plainly it wasn't done.]",
+                    "for this request. ${standing?.let { if (webUsed) "What they asked for before this is still saved. If they want that different, change it with its tool. " else "Meru still has this from before: \"$it\" If they want that different, change it with its tool. " } ?: ""}" +
+                    "If the user asked for it, do it now with the right tool${if (!searched && Claims.searching(droppedReply, webUsed)) ": web_search" else TalkBackRules.rightTool(words.current)}. If no tool can do it, tell them plainly it wasn't done.]",
                 turnComplete = true,
             )
         } else if (finalReply && mealGuard.retry()) {
@@ -316,6 +337,8 @@ internal class TurnResults(
             TestLog.d("meal check: withheld unverified setup reply")
             note("[App: Your reply was not played. Verify the requested habit with find. If checked, say only that it is already done today. Do not create or change anything.]", turnComplete = true)
         } else if (finalReply) {
+            // After a lookup a time may be proposed: nothing is planned yet, and they still say yes or no to it.
+            val stated = if (searched && !wroteSinceUser && !planWaits) reply.replace(PROPOSED, " ") else reply
             val correction = if (claimCheck && !wroteSinceUser && !mealPrompted && !interrupted)
                 Tools.mealCorrection(words.current, reply, mealAnswered) else null
             if (correction != null) {
@@ -327,6 +350,10 @@ internal class TurnResults(
                 languageSent = true
                 TestLog.d("language check: reply not in the user's language; asking it to say it again")
                 note("[Note from the app, not spoken by the user: you replied in another language. The user doesn't speak it. Say that again in the user's language, the one in your instructions.]", turnComplete = true)
+            } else if (claimCheck && !searched && !searchSent && !interrupted && Claims.searching(reply, webUsed)) {
+                searchSent = true
+                TestLog.d("search check: \"${forLog(reply)}\" but nothing was looked up; asking it to")
+                note("[Note from the app, not spoken by the user: you said you are looking something up, but nothing was. Call web_search now if they need it. If not, say plainly that you didn't look it up.]", turnComplete = true)
             } else if (claimCheck && !wroteSinceUser && !claimSent && !(suggested && reply.contains('?')) &&
                 (Claims.found(reply) || planWaits && (TalkBackRules.isNod(words.current) || planRefused()) && Claims.saysSet(reply))) {
                 // It said it changed something; nothing did. Make it fix that out loud.
@@ -339,11 +366,11 @@ internal class TurnResults(
                     turnComplete = true,
                 )
             } else if (numberCheck && !numbersSent && reply.isNotEmpty() && !reply.endsWith("?") &&
-                Numbers.unbacked(reply, words.forNumbers() + "\n" + time()).isNotEmpty()) {
+                Numbers.unbacked(stated, words.forNumbers() + "\n" + time()).isNotEmpty()) {
                 // A number with no source: an estimate, a sum it did itself, or a slip. Make it say only Meru's.
                 numbersSent = true
                 val now = time()
-                val bad = Numbers.unbacked(reply, words.forNumbers() + "\n" + now)
+                val bad = Numbers.unbacked(stated, words.forNumbers() + "\n" + now)
                 TestLog.d("number check: ${bad.joinToString()} in \"${forLog(reply)}\" has no source; asking it to correct")
                 note(
                     "[Note from the app, not spoken by the user: you said ${bad.joinToString(", ")}, which isn't in anything Meru gave you " +
@@ -361,12 +388,15 @@ internal class TurnResults(
     /** Tools whose result answers a question from the user, so it must be heard. */
     private val QUERY_TOOLS = setOf("report", "get_today", "get_stats", "web_search", "read_page")
 
-    private companion object {
-        val UNDO = Regex("""\b(undo|revert|take (it|that|this) back)\b""")
+    companion object {
+        internal val WEB = setOf("web_search", "read_page")
+        /** "I suggest tomorrow at 6:00 PM": only the clock time in it. */
+        private val PROPOSED = Regex("""(?<=\bI(?: would|['’]d)? (?:suggest|propose|recommend)\b[^.!?:]{0,60})\b\d{1,2}(?:[: ]\d{2})?\s*[ap]\.?m\b""", RegexOption.IGNORE_CASE)
+        private val UNDO = Regex("""\b(undo|revert|take (it|that|this) back)\b""")
         /** What they ask a plan for that is an answer, not a change. */
-        val PLAN_ANSWERS = setOf("free", "suggest")
+        private val PLAN_ANSWERS = setOf("free", "suggest")
         /** Scripts other than Latin letters: CJK, Japanese, Korean, Indian, Cyrillic, Arabic, Thai. */
-        val OTHER_SCRIPT = Regex("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}\\p{IsDevanagari}\\p{IsBengali}\\p{IsTamil}\\p{IsTelugu}\\p{IsKannada}\\p{IsCyrillic}\\p{IsArabic}\\p{IsThai}]")
+        private val OTHER_SCRIPT = Regex("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}\\p{IsDevanagari}\\p{IsBengali}\\p{IsTamil}\\p{IsTelugu}\\p{IsKannada}\\p{IsCyrillic}\\p{IsArabic}\\p{IsThai}]")
     }
 }
 

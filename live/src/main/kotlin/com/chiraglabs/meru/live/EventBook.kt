@@ -31,7 +31,7 @@ data class BookRead(
 )
 
 /** [lead]: minutes before it starts, or [NO_REMINDER]. */
-data class BookDraft(val title: String, val begin: Long, val end: Long, val allDay: Boolean = false, val place: String = "", val lead: Int = NO_REMINDER, val yearly: Boolean = false)
+data class BookDraft(val title: String, val begin: Long, val end: Long, val allDay: Boolean = false, val place: String = "", val lead: Int = NO_REMINDER, val yearly: Boolean = false, val note: String = "")
 
 const val NO_REMINDER = -1
 

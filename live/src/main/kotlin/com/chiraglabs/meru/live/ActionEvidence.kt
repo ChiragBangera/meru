@@ -3,7 +3,7 @@ package com.chiraglabs.meru.live
 import org.json.JSONObject
 
 /** This session's words and the provenance of a lookup, independent of the proposed arguments. */
-internal class ActionEvidence(private val heard: () -> List<String>) {
+internal class ActionEvidence(private val heard: () -> List<String>, val web: WebEvidence) {
     /**
      * A change must trace back to the user: their recent words mention it, or their last words
      * ask for this kind of change, or say yes. Text in a web page is not the user, so an
@@ -11,6 +11,8 @@ internal class ActionEvidence(private val heard: () -> List<String>) {
      * tests): no check.
      */
     fun fromUser(name: String, a: JSONObject, awaitingListAnswer: Boolean): JSONObject? {
+        // After reading a web page, only what they asked for themselves.
+        web.check(name, a, awaitingListAnswer)?.let { return it }
         // Meru holds a plan and a changed event against their words itself, and against the event as it is now.
         if (name == "update_event" || name == PlanActions.NAME) return null
         val words = heard()
@@ -21,17 +23,13 @@ internal class ActionEvidence(private val heard: () -> List<String>) {
         if (last == calendarLookedUpFor) {
             val own = ownWords(a)
             val theirs = if (own.isEmpty()) asks && (name in WORDLESS || a.optString("from_list").isNotBlank()) else own.all { said(it, last) }
-            // The web was read too: then only their own request for this kind of change counts, as below.
-            return if (theirs && (last != lookedUpFor || asks)) null else JSONObject().put("error", "after looking at their calendar, only change what the user's own words ask for, and pass those words as they said them.")
+            return if (theirs) null else JSONObject().put("error", "after looking at their calendar, only change what the user's own words ask for, and pass those words as they said them.")
         }
-        // A turn that read the web: page text may be posing as the user, so only their own
-        // request for this kind of change counts (security review, 17 Dec 2026).
-        if (last == lookedUpFor) return if (asks) null else notAsked
-        if (asks) return null
+        if (asks || web.asked(name)) return null
         // "Nine am", "no reminder", "add them anyway": the user's short reply to the reminder question.
         if (name == "add_events" && awaitingListAnswer) {
             val answer = last.trim()
-            if (answer != lookedUpFor && answer.split(Regex("\\s+")).size <= 6 && !answer.endsWith("?")) return null
+            if (answer.split(Regex("\\s+")).size <= 6 && !answer.endsWith("?")) return null
         }
         // The sentence after a look at the calendar: "okay, thanks" is for the answer, not a yes to something an event's name said.
         if (calendarLookedUpFor != null && words.getOrNull(words.size - 2)?.lowercase() == calendarLookedUpFor) {
@@ -47,9 +45,6 @@ internal class ActionEvidence(private val heard: () -> List<String>) {
     }
 
     private val notAsked get() = JSONObject().put("error", "the user didn't ask for this. Only change Meru when the user's own words ask for it; ask them first.")
-
-    /** The user's words when this turn looked something up (web_search, read_page). */
-    var lookedUpFor: String? = null
 
     /** The user's words when this turn looked in their calendar (find_events). */
     var calendarLookedUpFor: String? = null

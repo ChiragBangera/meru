@@ -113,6 +113,10 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
     private var replies = 0
     /** The sentences before this one. */
     private var earlier = ""
+    /** What a lookup gave for this sentence, or null. */
+    private var web: WebFacts? = null
+    /** A length that was taken from it: Meru says where it is from. */
+    private val sized = linkedMapOf<String, Int>()
     /** The sentence Live was told it had missed a part of. Once is enough. */
     private var nudged = ""
 
@@ -127,6 +131,18 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
     }.orEmpty()
 
     suspend fun run(sent: JSONObject, heard: List<String>): Outcome {
+        web = WebFacts.of(sent)
+        sized.clear()
+        return ran(sent, heard).also { o ->
+            if (sized.isNotEmpty() && !o.json.has("error")) {
+                // Said first, so that a question stays last.
+                val from = sized.entries.joinToString(" ") { (title, m) -> "$title takes ${Reports.duration(m.toDouble())}, from the web." }
+                for (k in listOf("say", "brief")) if (o.json.optString(k).isNotBlank()) o.json.put(k, "$from ${o.json.getString(k)}")
+            }
+        }
+    }
+
+    private suspend fun ran(sent: JSONObject, heard: List<String>): Outcome {
         val now = desk.now()
         if (open?.let { old(it.at, now) } == true) open = null
         if (done?.let { old(it.at, now) } == true) done = null
@@ -181,6 +197,10 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         // "Sun 2026-12-27" is a day too.
         for (i in items(a)) for (k in listOf("day", "on")) DATE.find(i.optString(k))?.let { i.put(k, it.value) }
         if (items(a).isNotEmpty() && !DIFFERENT.containsMatchIn(low)) a.remove("other")
+        // "At most two", with one thing named and no number said.
+        if (items(a).isNotEmpty() && Tools.numbers(low).isEmpty() && !FEW.containsMatchIn(low)) a.remove("most")
+        // "Plan it for tomorrow evening" is about that one thing, not a plan for the whole day.
+        if (does == "suggest" && open?.fix != false && items(a).isNotEmpty() && WISHES.none(a::has) && ONE_THING.containsMatchIn(low) && !PLANS.containsMatchIn(low.replace(ONE_THING, " "))) items(a).mapNotNull { i -> i.optString("item").ifBlank { null } }.takeIf { it.size == items(a).size }?.let { a.put("only", JSONArray(it)) }
         // A time they finish work, in a sentence that is about no such thing.
         if (does != "hours" && !WORKING.containsMatchIn(low)) SaidWords(text, today).let { said -> for (k in listOf("work_start", "work_end")) if (clock(a, k)?.let { heard(said, it) } == false) a.remove(k) }
         if (a.optString("do").trim().equals("suggest", true) && items(a).isNotEmpty() && PLANS.containsMatchIn(low) && !POINTS.containsMatchIn(low)) {
@@ -672,6 +692,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val sent = if (i.has("minutes")) i.optInt("minutes").takeIf { it in 5..720 } ?: return "minutes must be 5 to 720" else null
         val known = length(key, seen, own)
         val minutes = when {
+            sent != null && sent in web?.lengths.orEmpty() -> sent.also { if (it != known && Tools.numbers(low).none { n -> n.toInt() == it }) sized[title] = it }
             sent == null || lengthSaid(low) && (sent != known || TIMED.containsMatchIn(low)) -> sent
             // It has a length already, and they said nothing about another.
             known != null -> null
@@ -908,12 +929,23 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         for (n in 0 until l.length()) {
             val b = l.optJSONObject(n) ?: continue
             val day = date(b, "day") ?: today
+            // Something found on the web that day, with no time given: the day isn't taken by it.
+            if (web?.timeless(day) == true && b.optString("from").isBlank() && b.optString("to").isBlank() && !b.optBoolean("out") && !TAKEN.containsMatchIn(said.text.lowercase())) continue
             // Left out means from now, or until midnight. Something else than a time doesn't.
             for (key in listOf("from", "to")) if (b.optString(key).isNotBlank() && clock(b, key) == null) return fail("$key must be HH:MM or +minutes")
+            var found = false
             val from = clock(b, "from") ?: if (day == today) desk.now().let { it.hour * 60 + it.minute } else 0
-            val to = clock(b, "to")?.let { if (it == 0) DAY else it } ?: DAY
+            val ends = web?.takeUnless { b.optBoolean("out") }?.end(day, from)
+            // What was found may end after midnight, or its end was left out.
+            val to = clock(b, "to")?.let { if (it == 0 || it <= from && ends == DAY) DAY else it } ?: ends ?: DAY
+            web?.takeUnless { b.optBoolean("out") || said.whole.relative }?.let { w ->
+                val theirs = listOf("from" to from, "to" to to).filter { b.optString(it.first).isNotBlank() }.all { heard(said, it.second) }
+                if (w.holds(day, from, to)) found = true
+                else if (w.endless(day, from) && !(theirs && b.optString("to").isNotBlank())) return fail("the lookup doesn't say when it ends. Ask how long they'll be there")
+                else if (!theirs) return fail("neither they nor the lookup gave those times. Pass the times that were found, or leave busy out")
+            }
             if (to <= from || day < today) return fail("that stretch has passed, or ends before it starts")
-            if (times.isNotEmpty() && listOf(from, to).none { heard(said, it) } && !said.whole.relative) return fail("those aren't the times they said")
+            if (!found && times.isNotEmpty() && listOf(from, to).none { heard(said, it) } && !said.whole.relative) return fail("those aren't the times they said")
             busy = if (b.optBoolean("out")) busy.filterNot { it.day == day && it.from < to && it.to > from } else (busy + Busy(day, from, to)).distinct()
         }
         return null
@@ -1073,6 +1105,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         } else if (some.isNotEmpty()) {
             val old = was.hours
             val none = NONE.matches(a.optString("work_days").trim().lowercase())
+            if (none && !NO_WORK.containsMatchIn(low.replace('’', '\''))) return fail("they didn't say that they don't work. Pass the days they said, or ask")
             val days = if (none) emptySet() else weekdays(a.optString("work_days")) ?: return fail("work_days must be names of days, or none")
             val start = clock(a, "work_start") ?: old?.start; val end = clock(a, "work_end") ?: old?.end
             if (!none && (start == null || end == null || start == end)) return fail("ask when they start and stop work, or pass work_days none if they don't work")
@@ -1155,7 +1188,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         all.firstOrNull { it.first == key }?.let { return it }
         if (key != null) return "there is no open task or habit $r. Use find"
         all.filter { it.second.equals(r, true) }.ifEmpty { all.filter { r.isNotEmpty() && names(it.second, r.lowercase()) } }.let { hits ->
-            return hits.singleOrNull() ?: if (hits.isEmpty()) "no task or habit called \"$r\". Use find" else "\"$r\" could be ${hits.take(5).joinToString { "${it.first.replace(":", "")} ${it.second}" }}. Ask which one"
+            return hits.singleOrNull() ?: if (hits.isEmpty()) (if (r.isEmpty()) "say which item" else "no task or habit called \"$r\". Use find") + ". Something new: add_task first, then plan it" else "\"$r\" could be ${hits.take(5).joinToString { "${it.first.replace(":", "")} ${it.second}" }}. Ask which one"
         }
     }
 
@@ -1179,6 +1212,8 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
     private fun fail(why: String) = Outcome(JSONObject().put("error", why))
 
     private companion object {
+        /** They say themselves that the day, or a part of it, is taken. */
+        val TAKEN = Regex("""\b(busy|out|away|gone|travel\w*|off|taken|unavailable|(?:i|we) have|(?:i|we)'ve got|there's (?:a|my)|not (?:here|home|free|there)|all day|whole day|i(?:'m| am|'ll be) (?:at|in|on|with)|block)\b""")
         /** A call can be paused for hours and gone on with. What was asked meanwhile decides whether a yes is for it, not the clock. */
         const val OPEN_MINUTES = 12 * 60L
         val TAP = Regex("""p\d+""")
@@ -1189,6 +1224,8 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         /** So many other versions are tried. */
         const val OTHERS = 12
         /** What a suggestion can be asked to be. */
+        val FEW = Regex("""\b(couple|pair|few|both|less|fewer|only|just|most)\b""")
+        val ONE_THING = Regex("""\bplan (it|that|this)\b(?! (?:day|week|weekend|morning|afternoon|evening|night)\b)""")
         val WISHES = listOf("most", "only", "lighter", "other")
         private const val DAY_NAME = """(?:today|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)"""
         /** "Friday evening" is only a part of it. */
@@ -1291,6 +1328,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val CLAUSE = Regex("""[,;]\s*|\s+and\s+(?:then\s+)?|\s+then\s+""")
         /** "To Thursday" is where something goes. */
         val INTO_DAY = Regex("""\bto (the |next |this )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tonight|tomorrow|day after|\d+(st|nd|rd|th))\b""")
+        val NO_WORK = Regex("""\b(no|not|none|never|don't|dont|without|retired|unemployed|stopped|quit|off)\b""")
         val NONE = Regex("""(none|no|never|no days|i don't work)""")
         /** Too common to tell one thing from another. */
         val PLAIN = setOf("the", "and", "for", "with", "put", "set", "get", "make", "take", "move", "plan", "add", "day", "week", "time", "today", "tomorrow", "morning", "afternoon", "evening", "tonight", "night", "minutes", "hours", "hour")

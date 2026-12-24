@@ -28,7 +28,11 @@ object Grounding {
             val end = parts.getOrNull(3)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             val dateOk = dateWritten(date, text) || (end != null && dateWritten(end, text) && rangeStart(date, text))
             val timeOk = time == null || timeWritten(time, text)
-            if (dateOk && timeOk) kept += raw
+            if (dateOk && timeOk) kept += raw.split("|").filter { p ->
+                val x = p.trim().lowercase(Locale.ENGLISH)
+                // An end or a place the source doesn't show is left out, and the rest stays.
+                when { x.startsWith("end ") -> VoiceNames.clock(x.substring(4))?.let { timeWritten(it, text) } == true; x.startsWith("at ") && p !== parts.getOrNull(1) -> placeWritten(x.substring(3), text); else -> true }
+            }.joinToString("|").trimEnd()
             else dropped += parts.getOrNull(1).orEmpty().ifBlank { line } + (if (!dateOk) " (date not in source)" else " (time not in source)")
         }
         if (dropped.isNotEmpty()) kept += "MISSING: ${dropped.size} item(s) left out because the source doesn't show their date or time: ${dropped.take(3).joinToString("; ")}"
@@ -56,6 +60,8 @@ object Grounding {
         )
         return patterns.any { Regex(it).containsMatchIn(t) }
     }
+
+    private fun placeWritten(place: String, t: String): Boolean = place.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 1 }.let { w -> w.isNotEmpty() && w.all { Regex("(?<![\\p{L}\\p{N}])${Regex.escape(it)}(?![\\p{L}\\p{N}])").containsMatchIn(t) } }
 
     /** "29-30 january" or "january 29-30": the first day of a range written once. */
     private fun rangeStart(d: LocalDate, t: String): Boolean {

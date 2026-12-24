@@ -106,7 +106,7 @@ class GoogleEventBook(
 
     override fun add(place: BookPlace, draft: BookDraft): Booked {
         val source = editor.places().firstOrNull { it.key == place.key } ?: return Booked.Refused(if (editor.allowed()) BookWhy.CALENDAR else BookWhy.ACCESS)
-        val d = EventDraft(draft.title, draft.begin, draft.end, draft.allDay, draft.place, draft.lead, draft.yearly)
+        val d = EventDraft(draft.title, draft.begin, draft.end, draft.allDay, draft.place, draft.lead, draft.yearly, draft.note)
         return added(editor.add(source, d), d)
     }
 

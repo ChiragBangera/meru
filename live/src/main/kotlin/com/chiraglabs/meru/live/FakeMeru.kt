@@ -47,6 +47,7 @@ class FakeMeru(
     internal val desk = EventPreparation(now, zone)
     fun snapshot(): MeruState = store.snapshot()
     override fun brief(): String = store.brief()
+    override fun title(id: String): String? = snapshot().let { s -> s.tasks.firstOrNull { it.id == id }?.title ?: s.habits.firstOrNull { it.id == id }?.title }
     fun call(name: String, a: JSONObject): JSONObject = store.call(name, a, emptyList())
     val dayLog get() = store.state.dayLog
     val notes get() = store.state.notes

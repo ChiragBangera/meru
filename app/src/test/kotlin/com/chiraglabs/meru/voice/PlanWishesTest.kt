@@ -1144,4 +1144,87 @@ class PlanWishesTest {
             assertTrue("$day $key $other $r", r.optBoolean("needs_answer") && r.all().size == 17 && r.plan().getValue("2026-12-27").none { it.contains("Guitar") })
         }
     }
+
+    // ── What a lookup gave ───────────────────────────────────────────────
+
+    private fun JSONObject.web(lengths: List<Int> = emptyList(), vararg times: JSONObject) = put("from_web", JSONObject().put("same", true).put("lengths", JSONArray(lengths)).put("times", JSONArray(times.toList())))
+    private fun busy(from: String? = null, to: String? = null, day: LocalDate = date) = JSONObject().put("day", day.toString()).apply { from?.let { put("from", it) }; to?.let { put("to", it) } }
+
+    @Test fun `a length from the web is used when it was found, and Meru says so`() = runBlocking<Unit> {
+        val id = task("Paint the shelf", null)
+        val words = "Find out how long it takes to paint the shelf, and plan it for this evening"
+        val no = say(words, "suggest") { items(item("t$id") { put("minutes", 60) }).web(listOf(90)) }
+        assertFalse("not what was found: $no", no.toString().contains("60 min"))
+        val r = say(words, "suggest") { items(item("t$id") { put("minutes", 90) }).web(listOf(90)) }
+        assertTrue(r.toString(), r.getString("say").contains("from the web") && r.getBoolean("needs_answer"))
+        assertTrue(r.toString(), r.getString("say").trim().endsWith("?"))
+        assertTrue(say("Yes", "set") { told(r.getString("say")) }.optBoolean("changed"))
+        assertEquals(90, row(id).plannedMinutes)
+    }
+
+    @Test fun `a found date without a time keeps the day free`() = runBlocking<Unit> {
+        three()
+        val r = say("Look up when the parade is, and plan my evening around it", "suggest") { put("busy", JSONArray(listOf(busy()))).web() }
+        assertEquals(r.toString(), 3, r.all().size)
+    }
+
+    @Test fun `a found time is kept free, and one nobody gave is not`() = runBlocking<Unit> {
+        three()
+        val words = "Look up when the parade is, and plan my evening around it"
+        val found = JSONObject().put("day", date.toString()).put("from", "20:00").put("to", "21:30")
+        assertTrue(say(words, "suggest") { put("busy", JSONArray(listOf(busy("19:00", "23:00")))).web(emptyList(), found) }.has("error"))
+        val r = say(words, "suggest") { put("busy", JSONArray(listOf(busy("20:00", "21:30")))).web(emptyList(), found) }
+        assertTrue(r.toString(), r.all().isNotEmpty() && r.all().none { it.take(5) in "20:00".."21:29" })
+    }
+
+    @Test fun `their own busy time still counts beside a lookup`() = runBlocking<Unit> {
+        three()
+        val r = say("Look up the weather and plan my evening, I'm out from eight to nine", "suggest") { put("busy", JSONArray(listOf(busy("20:00", "21:00")))).web() }
+        assertTrue(r.toString(), !r.has("error") && r.all().none { it.take(5) in "20:00".."20:59" })
+    }
+
+    @Test fun `a task keeps a length that was found`() = runBlocking<Unit> {
+        heard += "Find out how long it takes to paint the shelf and add a task for it"
+        suspend fun add(name: String, minutes: Int) = voice.call(VoiceContract.ADD_TASK, JSONObject().put("title", name).put("minutes", minutes).web(listOf(90)), heard).let { db.taskDao().getById(it.getString("id").drop(1).toLong())!!.durationMinutes }
+        assertEquals(90, add("Paint the shelf", 90)); assertNull(add("Paint the door", 60))
+    }
+
+    @Test fun `their own day is taken, also right after a lookup`() = runBlocking<Unit> {
+        three()
+        val r = say("Plan today, I have a wedding", "suggest") { put("busy", JSONArray(listOf(busy()))).web() }
+        assertTrue(r.toString(), r.all().isEmpty())
+    }
+
+    @Test fun `something found that ends at midnight or later is kept free`() = runBlocking<Unit> {
+        three()
+        for ((end, sent) in listOf("00:00" to "00:00", "01:00" to "01:00", "00:00" to null)) {
+            val found = JSONObject().put("day", date.toString()).put("from", "21:00").put("to", end)
+            val r = say("Look up when the concert is tonight and plan my evening around it", "suggest") { put("busy", JSONArray(listOf(busy("21:00", sent)))).web(emptyList(), found) }
+            assertTrue("$end $sent $r", !r.has("error") && r.all().isNotEmpty() && r.all().none { it.take(5) >= "21:00" })
+        }
+    }
+
+    @Test fun `work days are gone only when they say so`() = runBlocking<Unit> {
+        val was = hours.state.value
+        say("My work days are long", "hours") { put("work_days", JSONArray()) ; put("work_days", "none") }
+        assertEquals(was, hours.state.value)
+    }
+
+    @Test fun `something new is added before it is planned`() = runBlocking<Unit> {
+        three()
+        val r = say("Plan cleaning a chain for this evening", "suggest") { put("items", JSONArray().put(JSONObject().put("time", "20:00").put("minutes", 30))) }
+        assertTrue(r.toString(), r.optString("error").contains("add_task first"))
+    }
+
+    /** From the phone: Gemini sent "at most two", which nobody said, and the one task became a plan for the whole day. */
+    @Test fun `one named thing is planned alone when nobody said how many`() = runBlocking<Unit> {
+        three(); val tomorrow = date.plusDays(1).toString()
+        val r = say("Find out how long it takes to paint a shelf. And plan it for tomorrow evening.", "suggest") {
+            put("days", JSONArray(listOf(tomorrow))); put("most", 2); items(item("t$shelf") { put("minutes", 90); put("after", "17:00") }).web(listOf(90))
+        }
+        assertFalse(r.toString(), r.has("error") || r.optString("say").contains("Pack"))
+        if (row(shelf).plannedDay == null) assertTrue("$r", say("Yes, set it.", "set") { told(r.getString("say")) }.optBoolean("changed"))
+        assertEquals("${date.plusDays(1).toEpochDay()} 90 null", "${row(shelf).plannedDay} ${row(shelf).plannedMinutes} ${row(pack).plannedDay}")
+        say("Yes, set it.", "set").let { assertFalse("nothing else is waiting: $it", it.optBoolean("needs_answer") || it.optBoolean("changed")) }
+    }
 }
