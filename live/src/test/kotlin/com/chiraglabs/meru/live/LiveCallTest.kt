@@ -176,4 +176,29 @@ class LiveCallTest {
         assertFalse(call.active)
         assertEquals(NO_ANSWER, call.chat.error)
     }
+
+    /** Two requests at once: the one that only looks something up is done first. */
+    @Test fun aLookupThatEndsDoesNotHideThatSomethingIsStillBeingSaved() {
+        tap(LiveService.CALL); connected()
+        gemini.hears("Add a task to buy milk. And what is on my list?")
+        gemini.sendToolCall("add_task", JSONObject().put("title", "Buy milk"))
+        assertTrue(begun.await(4, TimeUnit.SECONDS))
+        val events = call.eventsForTest()
+        val lookup = Thread { events.acting(listOf("find")); events.begin(true); events.acted() }
+        lookup.start(); lookup.join()
+        pass(700)
+        assertTrue(call.saving)
+        tap(LiveService.HANG_UP)
+        pass(200)
+        assertTrue(call.saving)
+        assertFalse(shadowOf(service.get()).isStoppedBySelf)
+        write.countDown()
+        until("saved and shown") { shown()?.contains("Buy milk") == true }
+    }
+
+    @Test fun whatWasSaidBeforeAConnectionThatNeverCameIsKnownToBeLost() {
+        tap(LiveService.CALL)
+        repeat(110) { pass(100) }
+        assertFalse("silence is nothing to repeat", call.lost)
+    }
 }

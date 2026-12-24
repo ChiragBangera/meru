@@ -92,7 +92,7 @@ class LiveService : Service() {
 
     /** What the call looks like now. [sinceSave]: milliseconds since the last thing was saved. */
     private fun face(call: LiveCall, sinceSave: Long) = WidgetFace.of(Seen(
-        active = call.active, phase = call.phase, heard = call.heard, again = call.again, overflow = call.overflow,
+        active = call.active, phase = call.phase, heard = call.heard, lost = call.lost, again = call.again, overflow = call.overflow,
         doing = call.doing, question = call.chat.caption, done = call.doneLine, sinceSave = sinceSave, error = call.chat.error, locked = locked,
     ))
 
@@ -143,8 +143,8 @@ class LiveService : Service() {
                 // Hung up in the middle of a save: it finishes, and is shown.
                 withTimeoutOrNull(SAVING) { while (call.saving) delay(50) }
                 follow()
+                if (shown?.look == WidgetLook.Saved) { delay((WidgetFace.TICK - sinceSave()).coerceAtLeast(0)); follow() }
                 if (shown?.look == WidgetLook.Failed) delay(5_000)
-                else if (shown?.look == WidgetLook.Saved) delay((WidgetFace.TICK - sinceSave()).coerceAtLeast(0))
             }
             if (!call.active) {
                 withContext(Dispatchers.Default) { LiveWidget.rest(this@LiveService) }

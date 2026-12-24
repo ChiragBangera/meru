@@ -28,7 +28,7 @@ class WidgetFaceTest {
         assertEquals(WidgetLook.Hearing, WidgetFace.of(quiet.copy(phase = Phase.Connecting, heard = true)).look)
 
     @Test fun moreThanItCanKeepIsSaid() =
-        assertEquals("Wait a moment, then say the rest again", WidgetFace.of(quiet.copy(phase = Phase.Connecting, heard = true, overflow = true)).hint)
+        assertEquals("Wait, then say the rest again", WidgetFace.of(quiet.copy(phase = Phase.Connecting, heard = true, overflow = true)).hint)
 
     @Test fun aLostConnectionIsNamed() =
         assertEquals("Reconnecting…", WidgetFace.of(quiet.copy(phase = Phase.Connecting, again = true)).label)
@@ -123,5 +123,12 @@ class WidgetFaceTest {
     }
 
     @Test fun wordsThatWereLostHaveToBeSaidAgain() =
-        assertEquals("Tap and say it again", WidgetFace.of(Seen(active = false, phase = Phase.Done, heard = true, error = NO_ANSWER)).hint)
+        assertEquals("Tap and say it again", WidgetFace.of(Seen(active = false, phase = Phase.Done, heard = true, lost = true, error = NO_ANSWER)).hint)
+
+    /** Saying it again would save it twice. */
+    @Test fun aSaveIsShownBeforeTheConnectionThatWasLostAfterIt() {
+        val s = Seen(active = false, phase = Phase.Done, heard = true, done = "Buy milk", sinceSave = 100, error = whyEnded("Connection failed"))
+        assertEquals(WidgetLook.Saved to "Buy milk", WidgetFace.of(s).let { it.look to it.hint })
+        assertEquals("No connection" to "Tap to try again", WidgetFace.of(s.copy(sinceSave = 9_000)).let { it.label to it.hint })
+    }
 }

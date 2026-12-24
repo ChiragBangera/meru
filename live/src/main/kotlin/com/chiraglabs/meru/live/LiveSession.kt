@@ -16,7 +16,8 @@ interface LiveEvents {
     fun searched(queries: String)
     fun tool(name: String, args: JSONObject, result: JSONObject)
     fun ended(reason: String)
-    /** Actions were asked for together and are about to be done; [acted] when all of them are, also after [LiveSession.stop]. */
+    /** Actions were asked for together and are about to be done; [acted] when all of them are, also after
+     *  [LiveSession.stop]. Both come from the thread that does them, and several such groups can overlap. */
     fun acting(actions: List<String>) {}
     fun acted() {}
     /** An action that was still running when the session was stopped: it was done all the same. */
@@ -181,9 +182,9 @@ class LiveSession internal constructor(
         val alone = results.startBatch()
         // Decided here, in the order Google sent it: the end of this turn can overtake the thread below.
         val wordsDueAfter = synchronized(this) { words.actionRequested() }
-        events.acting(event.calls.map { Brain.resolve(it.name, it.args).first })
         // Off the socket thread: a web search can take seconds, and audio must keep flowing.
         Thread {
+            events.acting(event.calls.map { Brain.resolve(it.name, it.args).first })
             try { act(event, alone, wordsDueAfter) } finally { events.acted() }
         }.start()
     }

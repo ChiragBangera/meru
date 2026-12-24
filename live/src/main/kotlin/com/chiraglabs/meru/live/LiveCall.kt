@@ -10,11 +10,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.*
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
@@ -74,9 +76,12 @@ internal class LiveCall(
     /** What Meru is doing, for the widget. */
     var doing: String? = null
         private set
-    /** The call that is changing something in Meru right now. That finishes even if you hang up. */
-    @Volatile private var changing: CallEvents? = null
-    val saving get() = changing != null
+    /** The threads that are changing something in Meru right now. That finishes even if you hang up. */
+    private val writing = ConcurrentHashMap.newKeySet<Thread>()
+    val saving get() = writing.isNotEmpty()
+    /** Something was said, and there never was a connection to send it over. */
+    var lost = false
+        private set
     /** You have been heard in this call. */
     val heard get() = spoke || (audio?.lastVoiceAt ?: 0L) > 0L
     private var spoke = false
@@ -118,6 +123,7 @@ internal class LiveCall(
         again = false
         doing = null
         spoke = false
+        lost = false
         kept = KeptWords()
         val words = kept
         quiet = QuietTimer(SystemClock.elapsedRealtime(), options.waitMs)
@@ -185,7 +191,10 @@ internal class LiveCall(
         }
     }
 
-    private inner class CallEvents(private val id: Int, private val words: KeptWords) : LiveEvents {
+    /** Another group of actions in the same call. */
+    @VisibleForTesting internal fun eventsForTest() = CallEvents(generation, kept)
+
+    internal inner class CallEvents(private val id: Int, private val words: KeptWords) : LiveEvents {
         private val conversation = chat
         private fun post(block: () -> Unit) {
             main.post {
@@ -240,14 +249,21 @@ internal class LiveCall(
                 else "Looking up " + message.substringAfter("searching: ")
         }
         fun working(name: String) = post { toolBusy = true; doing = doingOf(name); chat.phase = Phase.Working }
-        /** The thread that is doing the actions that were asked for together. */
-        private var acting: Thread? = null
+        /** Threads that began their actions while the call was on: those are finished. */
+        private val begun = ConcurrentHashMap.newKeySet<Thread>()
         fun begin(live: Boolean): Boolean {
-            if (live) acting = Thread.currentThread()
-            return acting === Thread.currentThread()
+            if (live) begun += Thread.currentThread()
+            return Thread.currentThread() in begun
         }
-        override fun acting(actions: List<String>) { if (generation == id && actions.any { it in ActionResults.WRITES }) changing = this }
-        override fun acted() { main.post { if (changing === this) changing = null } }
+        override fun acting(actions: List<String>) {
+            if (generation == id && actions.any { it in ActionResults.WRITES }) writing += Thread.currentThread()
+        }
+        override fun acted() {
+            val done = Thread.currentThread()
+            begun -= done
+            // After the result, which is on its way to the main thread too.
+            main.post { writing -= done }
+        }
         override fun tool(name: String, args: JSONObject, result: JSONObject) = late(name, result)
         override fun late(name: String, result: JSONObject) {
             // Decided on the main thread, where a hang-up happens too: what was done is always shown.
@@ -552,6 +568,7 @@ internal class LiveCall(
         generation++
         job?.cancel()
         job = null
+        lost = heard && !ready && !again
         active = false
         muted = false
         sending = false
