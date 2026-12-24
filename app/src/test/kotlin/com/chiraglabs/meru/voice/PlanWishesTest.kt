@@ -1215,4 +1215,16 @@ class PlanWishesTest {
         val r = say("Plan cleaning a chain for this evening", "suggest") { put("items", JSONArray().put(JSONObject().put("time", "20:00").put("minutes", 30))) }
         assertTrue(r.toString(), r.optString("error").contains("add_task first"))
     }
+
+    /** From the phone: Gemini sent "at most two", which nobody said, and the one task became a plan for the whole day. */
+    @Test fun `one named thing is planned alone when nobody said how many`() = runBlocking<Unit> {
+        three(); val tomorrow = date.plusDays(1).toString()
+        val r = say("Find out how long it takes to paint a shelf. And plan it for tomorrow evening.", "suggest") {
+            put("days", JSONArray(listOf(tomorrow))); put("most", 2); items(item("t$shelf") { put("minutes", 90); put("after", "17:00") }).web(listOf(90))
+        }
+        assertFalse(r.toString(), r.has("error") || r.optString("say").contains("Pack"))
+        if (row(shelf).plannedDay == null) assertTrue("$r", say("Yes, set it.", "set") { told(r.getString("say")) }.optBoolean("changed"))
+        assertEquals("${date.plusDays(1).toEpochDay()} 90 null", "${row(shelf).plannedDay} ${row(shelf).plannedMinutes} ${row(pack).plannedDay}")
+        say("Yes, set it.", "set").let { assertFalse("nothing else is waiting: $it", it.optBoolean("needs_answer") || it.optBoolean("changed")) }
+    }
 }

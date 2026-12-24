@@ -197,6 +197,10 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         // "Sun 2026-12-27" is a day too.
         for (i in items(a)) for (k in listOf("day", "on")) DATE.find(i.optString(k))?.let { i.put(k, it.value) }
         if (items(a).isNotEmpty() && !DIFFERENT.containsMatchIn(low)) a.remove("other")
+        // "At most two", with one thing named and no number said.
+        if (items(a).isNotEmpty() && Tools.numbers(low).isEmpty() && !FEW.containsMatchIn(low)) a.remove("most")
+        // "Plan it for tomorrow evening" is about that one thing, not a plan for the whole day.
+        if (does == "suggest" && open?.fix != false && items(a).isNotEmpty() && WISHES.none(a::has) && ONE_THING.containsMatchIn(low) && !PLANS.containsMatchIn(low.replace(ONE_THING, " "))) items(a).mapNotNull { i -> i.optString("item").ifBlank { null } }.takeIf { it.size == items(a).size }?.let { a.put("only", JSONArray(it)) }
         // A time they finish work, in a sentence that is about no such thing.
         if (does != "hours" && !WORKING.containsMatchIn(low)) SaidWords(text, today).let { said -> for (k in listOf("work_start", "work_end")) if (clock(a, k)?.let { heard(said, it) } == false) a.remove(k) }
         if (a.optString("do").trim().equals("suggest", true) && items(a).isNotEmpty() && PLANS.containsMatchIn(low) && !POINTS.containsMatchIn(low)) {
@@ -1220,6 +1224,8 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         /** So many other versions are tried. */
         const val OTHERS = 12
         /** What a suggestion can be asked to be. */
+        val FEW = Regex("""\b(couple|pair|few|both|less|fewer|only|just|most)\b""")
+        val ONE_THING = Regex("""\bplan (it|that|this)\b(?! (?:day|week|weekend|morning|afternoon|evening|night)\b)""")
         val WISHES = listOf("most", "only", "lighter", "other")
         private const val DAY_NAME = """(?:today|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)"""
         /** "Friday evening" is only a part of it. */

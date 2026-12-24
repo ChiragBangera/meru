@@ -191,4 +191,23 @@ class WebTurnTest {
         assertEquals("answers go back as they were asked", listOf("a", "b"), order)
         assertTrue(meru.snapshot().tasks.last().notes, meru.snapshot().tasks.last().notes.contains("https://a.example/x"))
     }
+
+    /** A time Meru only proposes needs no source. One it states as a fact still does. */
+    @Test fun aProposedTimeIsNotTakenForAFact() {
+        val t = Tools(meru, web, heard = { session.heard() })
+        fun corrections(reply: String): List<String> {
+            val p = ScriptedProvider(); lateinit var s: LiveSession
+            s = LiveSession(SessionOptions("model", "Kore", "fixed", JSONArray(), false, 1200), p, t::run, { null }, Recorder(), isWrite = Brain::changed, numberCheck = true)
+            s.start(); s.sendText("Find out how long cleaning takes and plan it for tomorrow evening")
+            val done = CountDownLatch(1)
+            p.emit(ProviderEvent.Actions(listOf(ActionCall("a", "web_search", JSONObject().put("query", "cleaning")))) { done.countDown() })
+            assertTrue(done.await(5, TimeUnit.SECONDS)); p.emit(ProviderEvent.Content(complete = true))
+            p.emit(ProviderEvent.Content(output = reply)); p.emit(ProviderEvent.Content(complete = true)); s.stop()
+            return p.corrections
+        }
+        answer = "15 minutes to 2 hours"
+        assertEquals(emptyList<String>(), corrections("It takes between 15 minutes and 2 hours. I suggest planning it for tomorrow at 6:00 PM."))
+        assertEquals("a fact", 1, corrections("It takes 40 minutes. I suggest planning it for tomorrow at 6:00 PM.").size)
+        assertEquals("a time as a fact", 1, corrections("The shop opens at 6:00 PM.").size)
+    }
 }

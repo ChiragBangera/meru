@@ -337,6 +337,8 @@ internal class TurnResults(
             TestLog.d("meal check: withheld unverified setup reply")
             note("[App: Your reply was not played. Verify the requested habit with find. If checked, say only that it is already done today. Do not create or change anything.]", turnComplete = true)
         } else if (finalReply) {
+            // After a lookup a time may be proposed: nothing is planned yet, and they still say yes or no to it.
+            val stated = if (searched && !wroteSinceUser && !planWaits) reply.replace(PROPOSED, " ") else reply
             val correction = if (claimCheck && !wroteSinceUser && !mealPrompted && !interrupted)
                 Tools.mealCorrection(words.current, reply, mealAnswered) else null
             if (correction != null) {
@@ -364,11 +366,11 @@ internal class TurnResults(
                     turnComplete = true,
                 )
             } else if (numberCheck && !numbersSent && reply.isNotEmpty() && !reply.endsWith("?") &&
-                Numbers.unbacked(reply, words.forNumbers() + "\n" + time()).isNotEmpty()) {
+                Numbers.unbacked(stated, words.forNumbers() + "\n" + time()).isNotEmpty()) {
                 // A number with no source: an estimate, a sum it did itself, or a slip. Make it say only Meru's.
                 numbersSent = true
                 val now = time()
-                val bad = Numbers.unbacked(reply, words.forNumbers() + "\n" + now)
+                val bad = Numbers.unbacked(stated, words.forNumbers() + "\n" + now)
                 TestLog.d("number check: ${bad.joinToString()} in \"${forLog(reply)}\" has no source; asking it to correct")
                 note(
                     "[Note from the app, not spoken by the user: you said ${bad.joinToString(", ")}, which isn't in anything Meru gave you " +
@@ -388,6 +390,8 @@ internal class TurnResults(
 
     companion object {
         internal val WEB = setOf("web_search", "read_page")
+        /** "I suggest tomorrow at 6:00 PM": only the clock time in it. */
+        private val PROPOSED = Regex("""(?<=\bI(?: would|['’]d)? (?:suggest|propose|recommend)\b[^.!?:]{0,60})\b\d{1,2}(?:[: ]\d{2})?\s*[ap]\.?m\b""", RegexOption.IGNORE_CASE)
         private val UNDO = Regex("""\b(undo|revert|take (it|that|this) back)\b""")
         /** What they ask a plan for that is an answer, not a change. */
         private val PLAN_ANSWERS = setOf("free", "suggest")
