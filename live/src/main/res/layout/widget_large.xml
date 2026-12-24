@@ -1,25 +1,75 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 3 x 2 and larger. -->
+<!-- 3 x 2 and larger: the picture above, the words and the button below. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/talk" android:background="@drawable/widget_surface"
-    android:layout_width="match_parent" android:layout_height="match_parent"
-    android:contentDescription="@string/talk" android:gravity="center"
-    android:orientation="horizontal" android:paddingStart="8dp" android:paddingEnd="14dp" android:paddingVertical="10dp">
-    <ViewFlipper android:id="@+id/ring" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
-        android:autoStart="true" android:flipInterval="50">
-        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter"
-            android:src="@drawable/widget_ring" android:contentDescription="@null" />
-    </ViewFlipper>
-    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-        android:orientation="vertical" android:paddingStart="8dp" android:paddingEnd="0dp">
-        <TextView android:id="@+id/label" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="@string/talk" android:textColor="#FAF6F0" android:textSize="17sp"
-            android:maxLines="2" android:ellipsize="end" android:fontFamily="sans-serif-medium" />
-        <TextView android:id="@+id/hint" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:textColor="#D8CBBB" android:textSize="13sp" android:maxLines="3" android:ellipsize="end"
-            android:layout_marginTop="1dp" android:visibility="gone" />
-        <ImageView android:id="@+id/act" android:layout_width="44dp" android:layout_height="44dp" android:layout_marginTop="10dp"
-            android:background="@drawable/widget_act" android:src="@drawable/widget_mic" android:scaleType="center"
-            android:contentDescription="@null" />
+    android:id="@android:id/background" android:background="@drawable/widget_surface" android:clipToOutline="true"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false" android:paddingHorizontal="14dp" android:paddingTop="12dp" android:paddingBottom="14dp">
+  <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:clipChildren="false">
+    <FrameLayout android:id="@+id/rings" android:layout_width="match_parent" android:layout_height="match_parent" android:clipChildren="false" android:importantForAccessibility="noHideDescendants">
+        <ProgressBar android:id="@+id/ring_rest" style="@style/WidgetMotion" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_margin="-13dp" android:layout_gravity="center" android:indeterminateDrawable="@drawable/ring_rest" android:indeterminateOnly="true" android:visibility="visible" />
+        <ProgressBar android:id="@+id/ring_speaking" style="@style/WidgetMotion" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_margin="-13dp" android:layout_gravity="center" android:indeterminateDrawable="@drawable/ring_speaking" android:indeterminateOnly="true" android:visibility="gone" />
+        <ProgressBar android:id="@+id/ring_done" style="@style/WidgetMotion" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_margin="-13dp" android:layout_gravity="center" android:indeterminateDrawable="@drawable/ring_done" android:indeterminateOnly="true" android:visibility="gone" />
+        <ImageView android:id="@+id/ring_still" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_margin="-13dp" android:scaleType="fitCenter" android:visibility="gone" android:contentDescription="@null" />
+        <ImageView android:id="@+id/tick" android:layout_width="34dp" android:layout_height="34dp" android:layout_gravity="center" android:src="@drawable/widget_tick" android:visibility="gone" android:contentDescription="@null" />
+    </FrameLayout>
+    <FrameLayout android:id="@+id/wave" android:layoutDirection="ltr" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone" android:importantForAccessibility="noHideDescendants">
+        <ViewFlipper android:id="@+id/glide" android:layout_width="match_parent" android:layout_height="72dp" android:layout_gravity="center" android:inAnimation="@anim/widget_glide_40">
+            <LinearLayout android:id="@+id/bars" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal">
+                <ImageView android:id="@+id/bar0" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar1" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar2" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar3" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar4" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar5" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar6" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar7" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar8" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar9" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar10" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar11" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar12" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar13" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar14" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar15" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar16" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar17" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar18" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar19" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar20" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar21" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar22" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar23" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar24" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar25" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar26" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar27" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar28" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar29" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar30" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar31" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar32" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar33" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar34" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar35" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar36" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar37" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar38" style="@style/WidgetBar" />
+                <ImageView android:id="@+id/bar39" style="@style/WidgetBar" />
+            </LinearLayout>
+        </ViewFlipper>
+        <ProgressBar android:id="@+id/veil" style="@style/WidgetMotion" android:layout_width="match_parent" android:layout_height="72dp" android:layout_gravity="center" android:indeterminateDrawable="@drawable/widget_veil" android:indeterminateOnly="false" android:visibility="gone" />
+        <ImageView android:id="@+id/fade_start" android:layout_width="24dp" android:layout_height="match_parent" android:layout_gravity="start" android:src="@drawable/widget_fade_start" android:scaleType="fitXY" android:contentDescription="@null" />
+        <ImageView android:id="@+id/fade_end" android:layout_width="24dp" android:layout_height="match_parent" android:layout_gravity="end" android:src="@drawable/widget_fade_end" android:scaleType="fitXY" android:contentDescription="@null" />
+        <ProgressBar android:id="@+id/dots" style="@style/WidgetMotion" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_gravity="center" android:indeterminateDrawable="@drawable/widget_dots" android:indeterminateOnly="true" android:visibility="gone" />
+    </FrameLayout>
+  </FrameLayout>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="56dp" android:layout_marginTop="10dp" android:gravity="center_vertical" android:orientation="horizontal">
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="4dp" android:layout_marginEnd="12dp" android:orientation="vertical">
+      <TextView android:id="@+id/label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FAF6F0" android:textSize="17sp" android:maxLines="1" android:ellipsize="end" android:visibility="gone" android:fontFamily="sans-serif-medium" />
+      <TextView android:id="@+id/hint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#D8CBBB" android:textSize="13sp" android:maxLines="2" android:ellipsize="end" android:visibility="gone"  />
     </LinearLayout>
+    <FrameLayout android:layout_width="56dp" android:layout_height="56dp" >
+        <Switch android:id="@+id/call" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_call" android:thumb="@android:color/transparent" android:track="@android:color/transparent" android:switchMinWidth="0dp" android:showText="false" android:textOn="" android:textOff="" android:contentDescription="@string/call_meru" />
+        <ImageView android:id="@+id/setup" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone" android:importantForAccessibility="yes" />
+    </FrameLayout>
+  </LinearLayout>
 </LinearLayout>

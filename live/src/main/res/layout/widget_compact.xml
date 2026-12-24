@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The smallest: the ring alone. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/talk" android:background="@drawable/widget_surface"
-    android:layout_width="match_parent" android:layout_height="match_parent"
-    android:contentDescription="@string/talk" android:gravity="center"
-    android:orientation="vertical" android:padding="4dp">
-    <ViewFlipper android:id="@+id/ring" android:layout_width="match_parent" android:layout_height="match_parent"
-        android:autoStart="true" android:flipInterval="50">
-        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter"
-            android:src="@drawable/widget_ring" android:contentDescription="@null" />
-    </ViewFlipper>
-</LinearLayout>
+<!-- The smallest: the whole widget is the button. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background" android:background="@drawable/widget_surface" android:clipToOutline="true"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:clipChildren="false">
+    <FrameLayout android:id="@+id/rings" android:layout_width="match_parent" android:layout_height="match_parent" android:clipChildren="false" android:importantForAccessibility="noHideDescendants">
+        <ProgressBar android:id="@+id/ring_rest" style="@style/WidgetMotion" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_margin="-6dp" android:layout_gravity="center" android:indeterminateDrawable="@drawable/ring_rest" android:indeterminateOnly="true" android:visibility="visible" />
+        <ProgressBar android:id="@+id/ring_speaking" style="@style/WidgetMotion" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_margin="-6dp" android:layout_gravity="center" android:indeterminateDrawable="@drawable/ring_speaking" android:indeterminateOnly="true" android:visibility="gone" />
+        <ProgressBar android:id="@+id/ring_done" style="@style/WidgetMotion" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_margin="-6dp" android:layout_gravity="center" android:indeterminateDrawable="@drawable/ring_done" android:indeterminateOnly="true" android:visibility="gone" />
+        <ImageView android:id="@+id/ring_still" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_margin="-6dp" android:scaleType="fitCenter" android:visibility="gone" android:contentDescription="@null" />
+        <ImageView android:id="@+id/tick" android:layout_width="34dp" android:layout_height="34dp" android:layout_gravity="center" android:src="@drawable/widget_tick" android:visibility="gone" android:contentDescription="@null" />
+    </FrameLayout>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent" android:padding="6dp">
+        <Switch android:id="@+id/call" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_call_small" android:thumb="@android:color/transparent" android:track="@android:color/transparent" android:switchMinWidth="0dp" android:showText="false" android:textOn="" android:textOff="" android:contentDescription="@string/call_meru" />
+        <ImageView android:id="@+id/setup" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone" android:importantForAccessibility="yes" />
+    </FrameLayout>
+</FrameLayout>

@@ -1,6 +1,7 @@
 package com.chiraglabs.meru.live
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,21 +12,31 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import kotlinx.coroutines.*
 
 /**
- * Holds a session while it runs: started by the widget (tap to talk, tap to end, no app) or by
+ * Holds a session while it runs: started by the widget (tap to call, tap to hang up, no app) or by
  * the app. A widget tap may start a microphone service directly; Android lets that one use the
  * mic with the app closed. Shows what's happening in a quiet notification and on the widget.
  */
 class LiveService : Service() {
     companion object {
-        const val TOGGLE = "com.chiraglabs.meru.live.service.TOGGLE"
+        /** The widget's button, when it showed a call. */
+        const val CALL = "com.chiraglabs.meru.live.service.CALL"
+        /** The widget's red button. */
+        const val HANG_UP = "com.chiraglabs.meru.live.service.HANG_UP"
+        /** "End call" in the notification. */
         const val END = "com.chiraglabs.meru.live.service.END"
         const val SHOW = "com.chiraglabs.meru.live.service.SHOW"
         private const val CHANNEL = "session"
         private const val ID = 7
+        /** One step of the wave, in ms: the home screen glides for just as long (anim/widget_glide_*). */
+        internal const val STEP = 100L
+        /** How long a save may still take after hanging up. */
+        private const val SAVING = 8_000L
+        private val CALLING = WidgetFace.of(Seen(active = true, phase = Phase.Connecting))
 
         fun intent(context: Context, action: String): Intent = Intent(context, LiveService::class.java).setAction(action)
     }
@@ -33,16 +44,27 @@ class LiveService : Service() {
     private val scope = MainScope()
     private var watching: Job? = null
     private var watched: Conversation? = null
+    private var startedAt = -Tap.TOO_SOON
+    private var lastStart = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStart = startId
         val call = Live.call(this)
+        val now = SystemClock.elapsedRealtime()
+        val tap = when (intent?.action) {
+            CALL -> Tap.of(wantsCall = true, call.active, now - startedAt)
+            HANG_UP -> Tap.of(wantsCall = false, call.active, now - startedAt)
+            END -> Tap.End
+            else -> null
+        }
         // Android needs the notification at once, whatever the action.
-        val initial = if (intent?.action == TOGGLE && !call.active) WidgetLook.Connecting else WidgetLook.of(call)
-        if (!foreground(notification(initial))) { stopSelf(); return START_NOT_STICKY }
-        when (intent?.action) {
-            TOGGLE -> if (call.active) call.end() else {
+        if (!foreground(notification(if (tap == Tap.Start) CALLING else face(call, Long.MAX_VALUE)))) { stopSelf(startId); return START_NOT_STICKY }
+        when (tap) {
+            Tap.Start -> {
+                startedAt = now
+                LiveHaptics.tap(this, strong = true)
                 if (call.demo) call.reset()
                 if (call.configured && micAllowed()) {
                     call.showVoice()
@@ -50,10 +72,13 @@ class LiveService : Service() {
                 } else {
                     // Setup isn't done: open the app if Android allows it, and the widget opens it from now on.
                     runCatching { startActivity(LiveHost.open(this, LiveWidget.TALK).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    LiveWidget.refresh(this)
+                    scope.launch(Dispatchers.Default) { LiveWidget.refresh(this@LiveService) }
                 }
             }
-            END -> call.end()
+            Tap.End -> call.end()
+            // The home screen has already flipped the button: put it back.
+            Tap.Redraw -> scope.launch(Dispatchers.Default) { LiveWidget.refresh(this@LiveService) }
+            null -> Unit
         }
         watch(call)
         return START_NOT_STICKY
@@ -67,74 +92,87 @@ class LiveService : Service() {
         true
     }.getOrElse { TestLog.d("foreground refused: ${it.message}"); false }
 
-    /** Follows the session: widget look and notification change with it; ends with it. */
+    /** What the call looks like now. [sinceSave]: milliseconds since the last thing was saved. */
+    private fun face(call: LiveCall, sinceSave: Long) = WidgetFace.of(Seen(
+        active = call.active, phase = call.phase, heard = call.heard, lost = call.lost, again = call.again, overflow = call.overflow,
+        doing = call.doing, question = call.chat.caption, done = call.doneLine, sinceSave = sinceSave, error = call.chat.error, locked = locked,
+    ))
+
+    private var locked = false
+
+    /** Follows the call: the widget and the notification change with it, and end with it. */
     private fun watch(call: LiveCall) {
-        if (call.active && watched === call.chat && watching?.isActive == true) return
+        // The same one also shows how the call ended: what was saved just before a hang-up stays its moment.
+        if (watched === call.chat && watching?.isActive == true) return
         watching?.cancel()
-        watched = call.chat
+        val chat = call.chat
+        watched = chat
         watching = scope.launch {
-            // Prepare the next frames while the socket connects, without delaying Connecting
-            // or holding the lock that publishes the current widget.
-            if (call.active && call.phase == Phase.Connecting) launch(Dispatchers.Default) {
-                if (LiveWidget.pinned(this@LiveService)) {
-                    // Listening is needed next, then Hearing, so leave those two in the two-look cache.
-                    for (next in listOf(WidgetLook.Asking, WidgetLook.Hearing, WidgetLook.Listening)) {
-                        ensureActive()
-                        LiveWidget.frames(next)
-                    }
-                }
+            val screen = getSystemService(PowerManager::class.java)
+            val guard = getSystemService(KeyguardManager::class.java)
+            val wave = Wave()
+            val moving = LiveWidget.moving(this@LiveService)
+            var awake = true
+            var shown: WidgetFace? = null
+            var completed = chat.completed
+            var savedAt: Long? = null
+            fun sinceSave() = savedAt?.let { SystemClock.elapsedRealtime() - it } ?: Long.MAX_VALUE
+            fun current(): WidgetFace {
+                if (chat.completed != completed) { completed = chat.completed; savedAt = SystemClock.elapsedRealtime() }
+                return face(call, sinceSave())
             }
-            var shown: WidgetLook? = null
-            var shownLine: String? = null
-            var completed = call.chat.completed
-            var savedAt = 0L
+            suspend fun follow() {
+                val face = current()
+                if (face == shown) return
+                shown = face
+                publish(face, wave.levels(Wave.BARS))
+            }
+            var tick = 0
+            var next = SystemClock.elapsedRealtime()
+            var loudness = 0f
             while (isActive && call.active) {
-                if (call.chat.completed != completed) {
-                    completed = call.chat.completed
-                    savedAt = SystemClock.elapsedRealtime()
-                }
-                val error = call.chat.error
-                val look = if (error != null) WidgetLook.Asking else
-                    WidgetLook.shown(WidgetLook.of(call), call.phase, call.chat.doneLine != null, SystemClock.elapsedRealtime() - savedAt)
-                val line = if (look == WidgetLook.Saved) call.doneLine else error
-                if (look != shown || line != shownLine) {
-                    shown = look
-                    shownLine = line
-                    publish(look, line)
-                }
-                delay(50)
-            }
-            // One job owns the final frame and reset. A new session cancels both.
-            if (call.phase == Phase.Done) {
-                val saved = call.chat.saved.size
-                val error = call.chat.error
-                when {
-                    error != null -> { publish(WidgetLook.Failed, error); delay(5_000) }
-                    saved > 0 -> {
-                        val line = call.doneLine ?: if (saved == 1) "1 change saved" else "$saved changes saved"
-                        if (shown != WidgetLook.Saved || shownLine != line) publish(WidgetLook.Saved, line)
-                        delay(1_600)
+                if (tick % 10 == 0) { awake = screen.isInteractive; locked = guard.isKeyguardLocked }
+                follow()
+                // Ten steps a second, only while somebody can see it and it is their turn.
+                // The mean of the two looks a step has.
+                loudness += call.loudness() / 2
+                if (tick % 2 == 0) {
+                    if (moving && awake && (shown?.look == WidgetLook.Hearing || shown?.look == WidgetLook.Asking) && wave.push(loudness)) {
+                        val levels = wave.levels(Wave.BARS)
+                        withContext(Dispatchers.Default) { LiveWidget.wave(this@LiveService, levels) }
                     }
-                    else -> { publish(WidgetLook.Done, null); delay(550) }
+                    loudness = 0f
                 }
+                tick++
+                // By the clock and not "50 ms after the last one": an uneven beat shows as shaking.
+                val now = SystemClock.elapsedRealtime()
+                next = maxOf(next + STEP / 2, now)
+                delay(next - now)
+            }
+            // One job owns what is left to show, and the way back to rest. A new call cancels both.
+            if (call.phase == Phase.Done) {
+                follow()
+                // Hung up in the middle of a save: it finishes, and is shown.
+                withTimeoutOrNull(SAVING) { while (call.saving) delay(50) }
+                follow()
+                if (shown?.look == WidgetLook.Saved) { delay((WidgetFace.TICK - sinceSave()).coerceAtLeast(0)); follow() }
+                if (shown?.look == WidgetLook.Failed) delay(5_000)
             }
             if (!call.active) {
-                withContext(Dispatchers.Default) { LiveWidget.refresh(this@LiveService) }
-                if (!call.active) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                }
+                withContext(Dispatchers.Default) { LiveWidget.rest(this@LiveService) }
+                // Not if a tap is already on its way: its start is still to come.
+                if (!call.active && stopSelfResult(lastStart)) stopForeground(STOP_FOREGROUND_REMOVE)
             }
         }
     }
 
-    private suspend fun publish(look: WidgetLook, line: String?) {
-        TestLog.d("widget ${look.name}${if (line == null) "" else ": $line"}")
-        getSystemService(NotificationManager::class.java).notify(ID, notification(look, line))
-        withContext(Dispatchers.Default) { LiveWidget.show(this@LiveService, look, line) }
+    private suspend fun publish(face: WidgetFace, levels: List<Int>) {
+        TestLog.d("widget ${face.look.name}${if (face.hint == null) "" else ": ${face.hint}"}")
+        getSystemService(NotificationManager::class.java).notify(ID, notification(face))
+        withContext(Dispatchers.Default) { LiveWidget.show(this@LiveService, face, levels) }
     }
 
-    private fun notification(look: WidgetLook, line: String? = null): Notification {
+    private fun notification(face: WidgetFace): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "${getString(R.string.live_name)} session", NotificationManager.IMPORTANCE_LOW).apply {
@@ -149,15 +187,16 @@ class LiveService : Service() {
             .setSmallIcon(R.drawable.live_icon)
             .setContentTitle(getString(R.string.live_name))
             .setContentText(text)
-        return says(line ?: look.label)
+        val label = face.label.ifEmpty { getString(R.string.live_name) }
+        return says(face.hint ?: label)
             // A locked phone that hides private notifications shows that Meru is on, not what was saved.
             .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(says(look.label).build())
+            .setPublicVersion(says(label).build())
             .setContentIntent(open)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(Notification.Action.Builder(null, "End", end).build())
+            .addAction(Notification.Action.Builder(null, getString(R.string.end_call), end).build())
             .build()
     }
 

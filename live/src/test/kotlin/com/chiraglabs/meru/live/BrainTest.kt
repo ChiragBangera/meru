@@ -82,6 +82,24 @@ class BrainTest {
         assertTrue(far.toString(), far.getString("say").contains("Thu 17 Dec"))
     }
 
+    /** 24 Dec 2026, on the phone: the task for Sunday was saved for tomorrow, because the sentence had a "tomorrow" too. */
+    @Test fun eachTaskKeepsItsOwnDayWhenASentenceNamesTwo() {
+        val sunday = Evals.NOW.toLocalDate().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.SUNDAY))
+        val today = Evals.NOW.toLocalDate()
+        fun add(words: String, day: java.time.LocalDate?): String? {
+            val m = meru()
+            val before = m.snapshot().tasks.map { it.id }
+            val r = Tools(m, null, heard = { listOf(words) }).run("add_task", JSONObject().put("title", "Scan the photos").apply { day?.let { put("due_date", it.toString()) } })
+            assertTrue(r.toString(), r.optBoolean("ok"))
+            return m.snapshot().tasks.first { it.id !in before }.dueDate?.toString()
+        }
+        val two = "Add a task to buy a washer tomorrow, and another to scan the photos on Sunday"
+        assertEquals("$sunday", add(two, sunday))
+        assertEquals("${today.plusDays(1)}", add(two, today.plusDays(1)))
+        assertEquals("$today", add("Add a task to scan the photos today and one to call Sam tomorrow", today))
+        assertEquals("${today.plusDays(1)}", add("Add a task to scan the photos tomorrow", today))
+    }
+
     @Test fun alwaysJustLogItIsAboutTheMealJustSaved() {
         val m = FakeMeru(now = { Evals.NOW }, zone = Evals.ZONE, existingLunch = true)
         val said = mutableListOf("I had lunch")

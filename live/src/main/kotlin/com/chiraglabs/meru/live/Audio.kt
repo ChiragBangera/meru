@@ -44,7 +44,7 @@ class CallAudio(
     private var windowStart = 0L
     private val am = context.getSystemService(AudioManager::class.java)
     private var record: AudioRecord? = null
-    private var track: AudioTrack? = null
+    @Volatile private var track: AudioTrack? = null
     private var aec: AcousticEchoCanceler? = null
     private var ns: NoiseSuppressor? = null
     private var agc: AutomaticGainControl? = null
@@ -61,6 +61,8 @@ class CallAudio(
         private set
     /** Mic level 0..1 for the screen. */
     @Volatile var level = 0f
+    /** The same without a top, so a loud voice still has a shape. */
+    @Volatile var loudness = 0f
         private set
     private var floor = 200.0
     /** Loudest 40 ms of your voice since the last [takePeak], for tuning. */
@@ -100,6 +102,10 @@ class CallAudio(
             agc = AutomaticGainControl.create(rec.audioSessionId)?.also { it.enabled = true }
         }
         aecOn = aec?.enabled == true
+        // The microphone before the speaker: you may be talking already, and Meru has nothing to say yet.
+        rec.startRecording()
+        micThread = Thread({ micLoop(rec) }, "mic").also { it.start() }
+        TestLog.d("mic on")
 
         val outRate = 24_000
         val minOut = AudioTrack.getMinBufferSize(outRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -126,8 +132,6 @@ class CallAudio(
         tr.play()
         TestLog.d("speaker buffer ${tr.bufferSizeInFrames * 1000 / outRate} ms, minOut ${minOut / 2 * 1000 / outRate} ms")
 
-        rec.startRecording()
-        micThread = Thread({ micLoop(rec) }, "mic").also { it.start() }
         playThread = Thread({ playLoop(tr) }, "speaker").also { it.start() }
         TestLog.d("audio started aec=$aecOn ns=${ns?.enabled} agc=${agc?.enabled} boost=$boost route=$route")
     }
@@ -176,6 +180,7 @@ class CallAudio(
                 i += 2
             }
             val rms = sqrt(sum / (frame.size / 2))
+            loudness = (rms / 4000.0).toFloat()
             level = (rms / 4000.0).coerceIn(0.0, 1.0).toFloat()
             // Room noise floor: falls fast, rises slowly, so speech doesn't drag it up.
             floor = if (rms < floor) floor * 0.8 + rms * 0.2 else floor * 0.995 + rms * 0.005

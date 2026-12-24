@@ -1,0 +1,23 @@
+<resources>
+    <style name="WidgetBar">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:paddingStart">1.5dp</item>
+        <item name="android:paddingEnd">1.5dp</item>
+        <item name="android:scaleType">fitXY</item>
+        <item name="android:src">@drawable/widget_wave_bar</item>
+        <item name="android:contentDescription">@null</item>
+    </style>
+    <!-- The home screen starts what is in a progress view by itself; a plain picture stays still. -->
+    <style name="WidgetMotion" parent="android:Widget.Material.ProgressBar">
+        <item name="android:indeterminate">true</item>
+        <item name="android:indeterminateTint">@null</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">0dp</item>
+        <item name="android:maxWidth">1000dp</item>
+        <item name="android:maxHeight">1000dp</item>
+        <item name="android:mirrorForRtl">false</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+</resources>

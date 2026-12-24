@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
  * (Android 17 silences background audio without one).
  */
 internal object Live {
-    @Volatile private var instance: LiveCall? = null
+    @Volatile internal var instance: LiveCall? = null
     private val scope = MainScope()
 
     fun call(context: Context): LiveCall = instance ?: synchronized(this) {
