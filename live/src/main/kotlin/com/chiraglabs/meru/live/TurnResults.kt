@@ -14,6 +14,8 @@ internal class TurnResults(
     private val latinOnly: Boolean,
     private val numberCheck: Boolean,
     private val correct: (String, Boolean) -> Unit,
+    /** The phone's day and time, blank without a clock. */
+    private val time: () -> String = { "" },
 ) {
     private fun note(text: String, turnComplete: Boolean) = correct(text, turnComplete)
     @Volatile private var numbersSent = false
@@ -328,15 +330,16 @@ internal class TurnResults(
                     turnComplete = true,
                 )
             } else if (numberCheck && !numbersSent && reply.isNotEmpty() && !reply.endsWith("?") &&
-                Numbers.unbacked(reply, words.forNumbers()).isNotEmpty()) {
+                Numbers.unbacked(reply, words.forNumbers() + "\n" + time()).isNotEmpty()) {
                 // A number with no source: an estimate, a sum it did itself, or a slip. Make it say only Meru's.
                 numbersSent = true
-                val bad = Numbers.unbacked(reply, words.forNumbers())
+                val now = time()
+                val bad = Numbers.unbacked(reply, words.forNumbers() + "\n" + now)
                 TestLog.d("number check: ${bad.joinToString()} in \"${forLog(reply)}\" has no source; asking it to correct")
                 note(
                     "[Note from the app, not spoken by the user: you said ${bad.joinToString(", ")}, which isn't in anything Meru gave you " +
                         "or the user said. Correct it now, using only numbers and times from Meru's answers (ask report if you need one). " +
-                        "If Meru doesn't have it, say you don't know.]",
+                        (if (now.isEmpty()) "" else "Where they are it is now $now. ") + "If Meru doesn't have it, say you don't know.]",
                     turnComplete = true,
                 )
             } else {

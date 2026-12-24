@@ -366,4 +366,21 @@ class SilenceTest {
         gemini.sendReply("Hi there!")
         waitFor { events.idles.any { "Hi there" in it } }
     }
+
+    /** Gemini said the time of another zone. The correction carries the phone's, or it would be a guess again. */
+    @Test fun aWrongTimeIsCorrectedWithTheRealOne() {
+        start()
+        says("What time is it?")
+        gemini.sendReply("It is 08:35.")
+        val note = gemini.awaitClient("you said 08:35")
+        assertTrue(note, "Where they are it is now Thu 2026-12-24 14:05" in note)
+    }
+
+    @Test fun theRightTimeNeedsNoCorrection() {
+        start()
+        says("What time is it?")
+        gemini.sendReply("It is 14:05.")
+        waitFor { events.idles.any { "14:05" in it } }
+        assertFalse(noted())
+    }
 }

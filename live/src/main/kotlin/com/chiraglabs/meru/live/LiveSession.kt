@@ -105,7 +105,7 @@ class LiveSession internal constructor(
     fun heard(): List<String> = words.heard()
     fun counts(): List<String> = words.counts()
 
-    private val results = TurnResults(this, words, events, talkBack, isWrite, claimCheck, latinOnly, numberCheck, provider::correct)
+    private val results = TurnResults(this, words, events, talkBack, isWrite, claimCheck, latinOnly, numberCheck, provider::correct, { clock?.invoke()?.let(::stamp).orEmpty() })
     private val media = ReplyBuffer(audio, events, results::forLog)
     /** The sentence the reply being heard is about; -1 between replies. */
     private var about = -1
