@@ -7,13 +7,13 @@ package com.chiraglabs.meru.live
 object Claims {
     private val CLAIM = Regex(
         "\\b(i've|i have|i just|i'll|i will|i'm going to|i am going to|has been|have been|is now|are now)\\s+(\\w+\\s+){0,2}?" +
-            "(add|log|set|creat|updat|mark|remov|chang|fix|schedul|sav|mov|tick|start|stop|put|delet|made|make|turn|record|book|noted|check|complet)",
+            "(add|log|set|creat|updat|mark|remov|chang|fix|schedul|sav|mov|tick|start|stop|put|delet|made|make|turn|record|book|noted|check|complet|lock)",
     )
     /** "I've got Sam's birthday down": counts as a claim too. */
     private val DOWN = Regex("\\b(i've|i have) got .{1,40} down\\b")
 
     private val NOT = Regex("\\b(not|never|no)\\b")
-    private val SAVED = Regex("\\b(logged|saved|added|checked|ticked|marked|recorded|updated|changed|moved|removed|deleted|created|scheduled|booked|noted|done|set)\\b")
+    private val SAVED = Regex("\\b(logged|saved|added|checked|ticked|marked|recorded|updated|changed|moved|removed|deleted|created|scheduled|booked|noted|done|set|locked)\\b")
 
     /** "It's logged now": sounds like a save in any form. */
     fun soundsSaved(reply: String): Boolean = found(reply) || SAVED.containsMatchIn(reply.lowercase())

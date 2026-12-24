@@ -21,6 +21,7 @@ class PlanTurnTest {
     private class Desk : MeruPort {
         val fake = FakeMeru({ Evals.NOW }, Evals.ZONE)
         var takesBack = false
+        var refuses = false
         val calls = mutableListOf<Pair<String, JSONObject>>()
         override val label = "Meru"
         override val actions = fake.actions + PlanActions.NAME
@@ -30,6 +31,7 @@ class PlanTurnTest {
             if (name == "answer_event") return set()
             if (name != PlanActions.NAME) return fake.call(name, args, heard)
             if (args.optString("do") == "hours") return JSONObject().put("error", "work_end isn't a time they said")
+            if (refuses && args.optString("do") == "set") return JSONObject().put("error", "they said more than yes, so nothing is set")
             if (takesBack) return JSONObject().put("ok", true).put("changed", true).put("say", "Paint the shelf is out again. Guitar at 7:45 pm stays.").put("problems", JSONArray(listOf("Guitar at 7:45 pm stays.")))
             return when (args.optString("do")) {
                 "free" -> JSONObject().put("ok", true).put("changed", false).put("say", "Today: free 7:45–8:45 pm.").put("days", days(1))
@@ -129,6 +131,18 @@ class PlanTurnTest {
         // "Yes", and Gemini says it is done without calling anything.
         session.sendText("Yes"); reply("All set, guitar is at 7:45.")
         assertEquals("${events.claims}", 1, events.claims.size)
+    }
+
+    /** The real Gemini, 24 Dec: refused, and "I've locked in" was said all the same. */
+    @Test fun aRefusedPlanIsNeverLockedIn() {
+        for (words in listOf("Got it, I've locked in guitar and your walk.", "All set, guitar is at 7:45.", "Okay, guitar is locked in.")) {
+            events.claims.clear()
+            session.sendText("Plan my evening"); call("plan", "do" to "suggest"); reply("Guitar at 7:45. Shall I set that?")
+            meru.refuses = true
+            session.sendText("Yes, but not the shelf"); call("plan", "do" to "set"); reply(words)
+            assertEquals("$words ${events.claims}", 1, events.claims.size)
+            meru.refuses = false
+        }
     }
 
     @Test fun aThankYouForSomethingElseIsNoClaim() {

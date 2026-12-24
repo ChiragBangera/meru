@@ -69,6 +69,9 @@ internal class TurnResults(
         }
     }
 
+    /** This sentence wanted something of the plan, and didn't get it. */
+    private fun planRefused() = synchronized(failed) { failed.any { it.name == PlanActions.NAME } }
+
     /** What you're saying asks for nothing: "okay, thanks" after a save or an answer, or what was just saved, said again. */
     fun needsNothing(): Boolean = !asked && (words.repeated || (standing != null || answered) && TalkBackRules.isNod(words.current))
 
@@ -325,7 +328,7 @@ internal class TurnResults(
                 TestLog.d("language check: reply not in the user's language; asking it to say it again")
                 note("[Note from the app, not spoken by the user: you replied in another language. The user doesn't speak it. Say that again in the user's language, the one in your instructions.]", turnComplete = true)
             } else if (claimCheck && !wroteSinceUser && !claimSent && !(suggested && reply.contains('?')) &&
-                (Claims.found(reply) || planWaits && TalkBackRules.isNod(words.current) && Claims.saysSet(reply))) {
+                (Claims.found(reply) || planWaits && (TalkBackRules.isNod(words.current) || planRefused()) && Claims.saysSet(reply))) {
                 // It said it changed something; nothing did. Make it fix that out loud.
                 claimSent = true
                 TestLog.d("claim check: \"${forLog(reply)}\" but nothing was saved; asking it to correct")

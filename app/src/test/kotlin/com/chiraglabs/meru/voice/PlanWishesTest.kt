@@ -951,4 +951,72 @@ class PlanWishesTest {
         val r = say("Actually, put pack at eight tonight", "change") { items(item("t$pack") { put("time", "20:00"); put("day", "2026-12-22") }) }
         assertFalse(r.toString(), r.optString("say").contains("busy"))
     }
+
+    // ── What the real Gemini did (24 Dec) ────────────────────────────────
+
+    @Test fun `yes but not what isn't in it is a yes`() = runBlocking<Unit> {
+        three(); val big = task("Sort the attic", 600)
+        for (words in listOf("Yes, but not the attic.", "Yeah, without the attic", "Okay, just leave out the attic")) for (what in listOf("set", "change", "suggest")) {
+            no(); val r = say("Plan my evening", "suggest") { told() }
+            assertTrue("$words $what", say(words, what) { told(r.getString("say")) }.optBoolean("changed"))
+            assertTrue(row(big).plannedDay == null && set() == 3)
+            voice.call(VoiceContract.UNDO, JSONObject())
+        }
+    }
+
+    @Test fun `yes but not one of them suggests the rest`() = runBlocking<Unit> {
+        three()
+        for (words in listOf("Yes, but not the shelf.", "Yes, without the shelf", "Not the shelf", "Leave out the shelf")) for (what in listOf("set", "change")) {
+            no(); val r = say("Plan my evening", "suggest") { told() }
+            val next = say(words, what) { told(r.getString("say")) }
+            assertTrue("$words $what $next", next.optBoolean("needs_answer") && next.all().size == 2 && next.all().none { it.contains("shelf") })
+            assertEquals(0, set())
+            assertTrue(say("Yes", "set") { told(r.getString("say"), next.getString("say")) }.optBoolean("changed"))
+            assertEquals(2, set()); voice.call(VoiceContract.UNDO, JSONObject())
+        }
+    }
+
+    @Test fun `just the guitar is a plan with the guitar`() = runBlocking<Unit> {
+        three()
+        for (words in listOf("Just the guitar then.", "Only guitar practice, please", "Okay, just guitar", "Yes, just the guitar")) for (what in listOf("set", "change", "drop", "suggest")) {
+            no(); say("Plan my evening", "suggest"); say("Make it lighter", "suggest") { put("lighter", true) }
+            val r = say(words, what)
+            assertTrue("$words $what $r", r.optBoolean("needs_answer") && r.all().size == 1 && r.all()[0].contains("Guitar"))
+            assertEquals(0, set())
+        }
+        no(); say("Plan my evening", "suggest")
+        val r = say("Just the guitar and the pack", "set")
+        assertEquals("$r", 2, r.all().size)
+    }
+
+    @Test fun `what isn't only about one of them stays with Live`() = runBlocking<Unit> {
+        three(); no(); say("Plan my evening", "suggest")
+        for (words in listOf("Just the guitar at nine", "Just do it later", "Yes, but call Sam first", "Yes, but not so late")) assertTrue(words, say(words, "set").has("error"))
+        assertEquals(0, set())
+    }
+
+    @Test fun `nothing after nine`() = runBlocking<Unit> {
+        three()
+        fun ends(r: JSONObject) = r.all().all { l -> l.take(5).let { val (h, m) = it.split(":").map(String::toInt); h * 60 + m } < 21 * 60 }
+        for (words in listOf("Plan my evening, but nothing after nine", "Plan my evening. But nothing after 9:00.", "Plan my evening, nothing later than 9 pm", "Plan my evening, not after 21:00")) {
+            no(); val r = say(words, "suggest")
+            assertTrue("$words $r", r.all().isNotEmpty() && ends(r) && r.all().size < 3)
+        }
+        for (what in listOf("suggest", "change", "set")) {
+            no(); say("Plan my evening", "suggest")
+            val r = say("Nothing after nine, please", what)
+            assertTrue("$what $r", r.optBoolean("needs_answer") && r.all().isNotEmpty() && ends(r) && r.all().size < 3)
+            assertTrue("it stays so", ends(say("Another version", "suggest") { put("other", true) }))
+        }
+        no(); assertEquals("all of the evening again", 3, say("Plan my evening again", "suggest").all().size)
+    }
+
+    @Test fun `two a day stays two a day`() = runBlocking<Unit> {
+        guitar = habit("Guitar practice"); habit("Yoga"); habit("Reading")
+        no(); val r = say("Plan my week, two things a day", "suggest") { put("most", 2) }
+        assertTrue("$r", r.plan().values.all { it.size == 2 })
+        val next = say("Keep Friday free", "suggest") { put("most", 2) }
+        assertTrue("$next", next.plan().size == 5 && next.plan().values.all { it.size == 2 })
+        assertEquals("said now", 2, say("Only two things in all", "suggest") { put("most", 2) }.all().size)
+    }
 }

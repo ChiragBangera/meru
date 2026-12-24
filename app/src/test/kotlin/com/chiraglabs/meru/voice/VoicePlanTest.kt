@@ -412,7 +412,8 @@ class VoicePlanTest {
         }
         // One of them by name still isn't a no to the rest.
         plan(args("suggest"), "Plan the rest of my day")
-        assertTrue(plan(args("drop"), "Plan the rest of my day", "Leave the therapy worksheet out").has("error"))
+        val rest = plan(args("drop"), "Plan the rest of my day", "Leave the therapy worksheet out")
+        assertTrue("$rest", rest.getBoolean("needs_answer") && !rest.getString("say").contains("Therapy") && rest.getString("say").contains("Pack"))
     }
 
     @Test fun `a no to the only thing in question names it`() = runBlocking<Unit> {
@@ -453,7 +454,7 @@ class VoicePlanTest {
         val run = habit("Running", 20.0)
         plan(args("suggest"), "Plan the rest of my day")
         val r = plan(args("drop"), "Plan the rest of my day", "Leave the run out")
-        assertTrue("$run: $r", r.optString("error").contains("change"))
+        assertTrue("$run: $r", r.getBoolean("needs_answer") && !r.getString("say").contains("Running") && r.getString("say").contains("Pack"))
         assertTrue(plan(args("drop"), "Plan the rest of my day", "I don't want any of that").optBoolean("ok"))
         // New times for two things they had set: a no to one of them.
         val desk = listOf(task("Fold laundry", 30), task("Sweep the hall", 30))
