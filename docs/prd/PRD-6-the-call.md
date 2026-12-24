@@ -1,6 +1,6 @@
 # PRD 6: the call
 
-**Approved by the owner on 24 Dec 2026.** Written 23 Dec 2026. Phase A is merged. Phase B is built.
+**Approved by the owner on 24 Dec 2026.** Written 23 Dec 2026. Phases A, B and C are merged. Phase D is built and still has to be tried on the phone.
 
 On 23 Dec 2026 the owner asked for four things: a voice widget that reacts at once and shows that it is listening, no automatic hang-up, a mic at the bottom of the app that suits both hands, and a check of how well Meru Live plans and uses what it finds on the web. The owner asked for a plan first.
 
@@ -206,7 +206,7 @@ Each phase has its own branch and pull request. Tests are written first. Each co
 
 ### Limits to respect
 
-- Instructions and actions for Gemini stay under 15,000 characters, and almost all of it is used. Phase B starts by shortening older text by about 1,000 characters, and the count is written down after each phase: 14,965 after phase B, 14,991 after phase C.
+- Instructions and actions for Gemini stay under 15,000 characters, and almost all of it is used. Phase B starts by shortening older text by about 1,000 characters, and the count is written down after each phase: 14,965 after phase B, 14,991 after phase C, just under 15,000 after phase D.
 - The tests against hidden instructions in web pages must all still pass, unchanged. Phase D starts with new tests for the rules in WEB-R02, before anything is loosened.
 - Calendar privacy stays as it is: planning sends only “busy”, and event text is never an instruction.
 - Red means overdue or danger elsewhere. Hanging up is a named exception, asked for by the owner.
@@ -263,6 +263,17 @@ Made while building phase C:
 - Sentences that are only about things Meru knows by name, such as “just the guitar”, “yes, but not the shelf” and “take everything out except the guitar”, are read by Meru, whatever Gemini sends.
 - “Plan my evening” never changes a task by itself. “Two things a day” holds until something else is said. “Nothing after nine” is the evening unless they say otherwise.
 
+Made while building phase D:
+
+- In the sentence that looks something up, Meru adds or changes only what is asked for plainly. Marking something done, deleting and undoing need a direct order there, such as “delete the dentist task”, or “I paid the bill”. “I want to cancel my phone plan, look up how” deletes nothing.
+- In the five sentences after it, people can speak as they always do. A bare yes is only for what Meru offered aloud, and only once.
+- “Add it” is one thing. If the lookup found several, Meru takes the one that was named, or the next one, or asks.
+- A task gets the page's link, place and time only if it is about what was looked up.
+- When the source gives another place's time, Meru is shown the time on this phone as well.
+- A day, time, length or priority that nobody said and the lookup may not give is left out, and Meru is told so.
+- Meru gives each reason why the web search didn't work once: the allowance, the key, nothing found, or a page that couldn't be read.
+- A link is added only when it is clear which page it came from.
+
 ## Not included
 
 - Listening for a wake word.
@@ -281,3 +292,4 @@ Made while building phase C:
 | 24 Dec 2026 | Phase B tried on the owner's phone with the real Gemini: the mic above New, a television, goodbye, undo and the time. A wrong time is now corrected with the phone's own. **TALK-R06 is met only in part:** in none of five tries did Gemini stay silent after a sentence that broke off. It asked for the rest or answered, and used what came next. A request that already sounds complete, like "add a task to call", is saved as it stands. Other wording didn't change that. Not tried on the phone: a call that pauses after 10 minutes, an incoming phone call, and switching the microphone off. Those passed in the automatic tests |
 | 24 Dec 2026 | Phase C built: a yes is checked against what was really said, changes are taken in any words, and a plan can be lighter, shorter, another version, or without some days or things. Four rounds of review found 53 problems, some of them serious, such as a yes that saved a thing just left out. All fixed, with tests. |
 | 24 Dec 2026 | Phase C tried on the owner's phone with the real Gemini: 21 spoken conversations on made-up tasks. Most of what went wrong came from Gemini leaving out what was said or adding what wasn't. The worst: asked only to plan the evening, it also moved a task, and Meru saved that. Meru now reads the common sentences itself and drops what the words don't support. Each problem got a test that failed first. No yes saved anything that wasn't offered. Still open: Gemini sometimes answers in its own words instead of reading out Meru's plan, and then a yes needs one more turn. The last two small fixes, a date written with its weekday and a made-up “another version”, were tested but not tried on the phone |
+| 24 Dec 2026 | Phase D built: look something up and add or plan it in one sentence. Tests for the safety rules came first, and most of them failed on the old code. Two rounds of review then found 40 problems, some of them serious, such as “check the bank's opening hours” ticking off a task about the bank. The second round showed that lists of verbs would never be enough, so the rule was made simpler. All fixed, with tests. The older tests against hidden instructions pass unchanged. Not yet tried on the phone with the real Gemini and Tavily |
