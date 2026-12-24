@@ -1,7 +1,6 @@
 package com.chiraglabs.meru.ui.habits
 
 import com.chiraglabs.meru.data.CountBehavior
-import com.chiraglabs.meru.data.DEFAULT_MOMENTS
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.HabitLineParser
@@ -14,26 +13,18 @@ import org.junit.Test
 
 class HabitDraftTest {
 
-    private val moments = DEFAULT_MOMENTS.mapIndexed { i, m -> m.copy(id = i + 1L) }
-    private fun line(text: String) = HabitDraft().withLine(HabitLineParser.parse(text, moments))
-    private fun save(d: HabitDraft, base: HabitEntity = HabitEntity(title = "")) = d.toHabit(base, moments, emptyList())
+    private val meditate = HabitEntity(id = 9, title = "Meditate", planKind = PlanKind.CLOCK.ordinal, planMinute = 6 * 60 + 30)
+    private fun line(text: String) = HabitDraft().withLine(HabitLineParser.parse(text, listOf(9L to "Meditate")))
+    private fun save(d: HabitDraft, base: HabitEntity = HabitEntity(title = "")) = d.toHabit(base, listOf(meditate))
 
     @Test
-    fun `after coffee saves a moment plan with a nudge ten minutes in`() {
-        val h = save(line("Meditate 20 min after coffee"))
-        assertEquals(PlanKind.MOMENT.ordinal, h.planKind)
-        assertEquals(2L, h.momentId)
-        assertEquals(6 * 60 + 40, h.reminderMinutes)
+    fun `after another habit saves that plan with a nudge ten minutes in`() {
+        val h = save(line("Read 20 min after meditate"))
+        assertEquals(PlanKind.AFTER_HABIT.ordinal, h.planKind)
+        assertEquals(9L, h.afterHabitId)
+        assertEquals(windowStart(h, listOf(meditate))!! + 10, h.reminderMinutes)
         assertEquals(TrackingMode.MINUTES.ordinal, h.trackingMode)
         assertEquals(5.0, h.minimumAmount, 0.0)
-        assertEquals("indigo", h.colorKey)
-    }
-
-    @Test
-    fun `before bed opens thirty minutes early`() {
-        val h = save(line("Read 20 pages before bed"))
-        assertEquals(-30, h.planMinute)
-        assertEquals(22 * 60 + 10, h.reminderMinutes)
     }
 
     @Test

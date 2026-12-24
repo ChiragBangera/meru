@@ -62,8 +62,6 @@ class FakeMeru(
     companion object {
         /** Minutes before a timed task or event that Meru reminds, as Meru does (VoiceActions.DEFAULT_BEFORE). */
         const val DEFAULT_BEFORE = 10
-        /** The moments every Meru starts with, for planning habits after/before one. */
-        val MOMENTS = listOf("Waking up", "Coffee", "Shower", "Lunch", "Work ends", "Dinner", "Bedtime")
         fun norm(s: String) = VoiceNames.norm(s)
         fun num(d: Double) = VoiceNames.num(d)
         fun clock(s: String): LocalTime? = VoiceNames.clock(s)

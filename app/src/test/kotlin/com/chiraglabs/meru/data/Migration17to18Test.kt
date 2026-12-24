@@ -2,7 +2,6 @@ package com.chiraglabs.meru.data
 
 import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.SupportSQLiteDatabase
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -41,9 +40,9 @@ class Migration17to18Test {
     }
 
     @Test
-    fun `migration list chains 1 to 27 without gaps`() {
+    fun `migration list chains 1 to 28 without gaps`() {
         val steps = AppDatabase.ALL_MIGRATIONS.map { it.startVersion to it.endVersion }
-        assertEquals((1..26).map { it to it + 1 }, steps)
+        assertEquals((1..27).map { it to it + 1 }, steps)
     }
 
     @Test
@@ -88,9 +87,8 @@ class Migration17to18Test {
             assertEquals(0, d.int("SELECT COUNT(*) FROM habit_completions WHERE loggedLater != 0"))
             assertEquals(0, d.int("SELECT COUNT(*) FROM effort_sessions WHERE loggedLater != 0"))
 
-            assertEquals(DEFAULT_MOMENTS.size, d.count("moments"))
             assertEquals(
-                DEFAULT_MOMENTS.map { it.name to it.minuteOfDay },
+                listOf("Waking up" to 375, "Coffee" to 390, "Shower" to 480, "Lunch" to 780, "Work ends" to 1080, "Dinner" to 1230, "Bedtime" to 1350),
                 d.rows("SELECT name, minuteOfDay FROM moments ORDER BY sortOrder") { it.getString(0) to it.getInt(1) },
             )
             assertEquals(0, d.count("plan_overrides"))
@@ -111,17 +109,6 @@ class Migration17to18Test {
             assertEquals(0, d.int("SELECT COUNT(*) FROM habit_plan_versions WHERE habitId = 2"))
             assertEquals(0, d.count("plan_overrides"))
             assertEquals(1, d.count("rest_days"))
-        }
-    }
-
-    @Test
-    fun `a fresh install starts with the default moments`() {
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        withAppDatabase(context) { fresh ->
-            assertEquals(
-                DEFAULT_MOMENTS.map { it.name },
-                kotlinx.coroutines.runBlocking { fresh.planDao().getMoments() }.map { it.name },
-            )
         }
     }
 

@@ -1,8 +1,8 @@
-Meru is a calm habit, focus and task tracker. Plan your day around moments you already have, focus with a timer that logs the minutes for you, and watch your effort build week by week.
+Meru is a calm habit, focus and task tracker. Give each habit a time or let it follow another one, focus with a timer that logs the minutes for you, and watch your effort build week by week.
 
 Your day on one line
-• Today shows your day in order, around moments like coffee and lunch
-• Habits sit where they belong: after coffee, before bed, at 9:30
+• Today shows your day in order, from the first habit to the last task
+• Habits sit where they belong: at 9:30, after another habit, or any time
 • Tasks sit beside your habits, and overdue ones are never lost
 
 Habits your way

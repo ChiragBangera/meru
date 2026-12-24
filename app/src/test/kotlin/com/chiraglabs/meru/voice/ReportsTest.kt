@@ -7,7 +7,6 @@ import com.chiraglabs.meru.data.CompletionEntity
 import com.chiraglabs.meru.data.CountBehavior
 import com.chiraglabs.meru.data.CountEventEntity
 import com.chiraglabs.meru.data.CountEventSource
-import com.chiraglabs.meru.data.DEFAULT_MOMENTS
 import com.chiraglabs.meru.data.EffortSessionEntity
 import com.chiraglabs.meru.data.EffortSource
 import com.chiraglabs.meru.data.HabitEntity
@@ -50,7 +49,6 @@ class ReportsTest {
     fun setUp() = runBlocking {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).allowMainThreadQueries().build()
         voice = VoiceActions(Repository(db), db, now = { at(0, 17, 30) }, zone = zone)
-        db.planDao().insertMoments(DEFAULT_MOMENTS)
         val h = db.habitDao()
         val s = db.effortSessionDao()
         fun check(id: Long, title: String, daysAgo: Long, hh: Int, mm: Int, later: Boolean = false) = runBlocking {
@@ -193,11 +191,6 @@ class ReportsTest {
         assertEquals(listOf("Read: 5 sessions, 2 h 35 min in all, longest 1 h 5 min (Sat 12), typical 25 min"), plain)
         val withNotes = lines(report("about" to "read", "measure" to "sessions", "range" to "last_week", "notes" to true))
         assertEquals("  Sat 12: \"finished the novel\"", withNotes.last())
-    }
-
-    @Test fun aMomentIsAPlanNotARecord() {
-        assertEquals(listOf("Coffee is a moment in Your day, planned for 06:30. Meru keeps no record of when it actually happens."),
-            lines(report("about" to "coffee", "measure" to "times", "range" to "this_week")))
     }
 
     @Test fun nothingByThatNameIsSaidPlainly() {

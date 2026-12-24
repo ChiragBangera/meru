@@ -327,12 +327,12 @@ class FakeMeruTest {
 
     @Test fun habitPauseResumeArchivePlanReminderAndStepsMirrorTheEditor() {
         val added = say(call("add_habit", "title" to "Yoga", "kind" to "check", "how_often" to "Mon and Thu",
-            "when" to "after coffee", "remind_at" to "07:00", "steps" to JSONArray(listOf("Warm up", "Stretch"))))
-        assertTrue(added, added.contains("Planned after coffee") && added.contains("Reminder at 07:00") && added.contains("2 steps"))
+            "when" to "07:00", "remind_at" to "07:00", "steps" to JSONArray(listOf("Warm up", "Stretch"))))
+        assertTrue(added, added.contains("Planned 07:00") && added.contains("Reminder at 07:00") && added.contains("2 steps"))
         val id = meru.snapshot().habits.first { it.title == "Yoga" }.id
         val yoga = meru.snapshot().habits.first { it.id == id }
         assertEquals("Mon and Thu", yoga.often)
-        assertEquals("after coffee", yoga.whenText)
+        assertEquals("07:00", yoga.whenText)
         assertEquals("07:00", yoga.reminderAt)
         say(call("update_habit", "habit" to id, "remind_at" to "07:15"))
         assertEquals("07:15", meru.snapshot().habits.first { it.id == id }.reminderAt)

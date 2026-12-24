@@ -82,7 +82,8 @@ fun askedSteps(habit: HabitEntity, day: Long): List<AskedStep> =
 @Composable
 fun StepsPill(
     habit: HabitEntity,
-    onToggleStep: (index: Int) -> Unit,
+    /** [close] puts the menu away: it shows today, so a step kept for yesterday has nothing to show there. */
+    onToggleStep: (index: Int, close: () -> Unit) -> Unit,
     onToggleAll: () -> Unit,
 ) {
     val today = Schedule.startOfDayMillis(System.currentTimeMillis())
@@ -144,7 +145,7 @@ fun StepsPill(
                 Box(Modifier.padding(28.dp)) {
                     StepsMenu(habit.title, steps, accent.main) { step ->
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleStep(step.index)
+                        onToggleStep(step.index) { open = false }
                     }
                 }
             }

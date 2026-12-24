@@ -96,6 +96,7 @@ import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.Schedule
+import com.chiraglabs.meru.ui.components.offerNote
 import com.chiraglabs.meru.ui.components.offerUndo
 import com.chiraglabs.meru.data.TrackingMode
 import com.chiraglabs.meru.data.clockRange
@@ -315,25 +316,29 @@ fun HabitHistoryScreen(
                 }
                 when {
                     habit.isAccumulating -> CountWell(habit, plan, state, unit, accent.main, emptyList(), null, is24, onAdd = {
-                        viewModel.addCountEvent(1.0)
-                        snackbar.offerUndo("+1 · ${habit.title}") { viewModel.logCorrection(-1.0) }
+                        viewModel.tapAdd(habit, 1.0) { on -> snackbar.offerUndo(on.said("+1 · ${habit.title}")) { viewModel.undoAdd(habit, 1.0, on.day) } }
                     }, onAmount = { logAmount = true })
                     kind == PageKind.TIME -> TimeWell(habit, plan, state, verbs, accent.main, is24) {
                         val left = ((habit.target - state.todayAmount) * 60).toInt()
                         onStartTimer?.invoke(habit, left.takeIf { it > 0 })
                     }
                     kind == PageKind.COUNT -> CountWell(habit, plan, state, unit, accent.main, doses, pacing?.let { it.startMinutes to it.endMinutes }, is24, onAdd = {
-                        viewModel.addToday(1.0)
                         val word = singularUnit(unit.ifBlank { "times" }) ?: unit.ifBlank { "times" }
-                        snackbar.offerUndo("+1 $word · ${Schedule.formatAmount(state.todayAmount + 1)} of ${Schedule.formatAmount(maxOf(habit.target, 1.0))}") { viewModel.addToday(-1.0) }
+                        viewModel.tapAdd(habit, 1.0) { on ->
+                            snackbar.offerUndo(on.said("+1 $word") + " · ${Schedule.formatAmount(on.amount + 1)} of ${Schedule.formatAmount(maxOf(habit.target, 1.0))}") { viewModel.undoAdd(habit, 1.0, on.day) }
+                        }
                     }, onAmount = { logAmount = true })
                     else -> CheckWell(habit, plan, state, accent.main, is24, today, onRing = {
                         val wasDone = state.todayAmount >= maxOf(habit.target, 1.0)
-                        viewModel.toggleCheckIn()
-                        snackbar.offerUndo((if (wasDone) "Unmarked " else "Kept ") + habit.title) { viewModel.toggleCheckIn() }
+                        viewModel.tap(habit) { on ->
+                            if (on.already) snackbar.offerNote(on.said("Already kept ${habit.title}"))
+                            else snackbar.offerUndo(on.said((if (wasDone) "Unmarked " else "Kept ") + habit.title)) { viewModel.undoTap(habit, on.day) }
+                        }
                     }, onStep = { i ->
-                        viewModel.toggleStep(i)
-                        snackbar.offerUndo("Step changed · ${habit.title}") { viewModel.toggleStep(i) }
+                        viewModel.tapStep(habit, i) { on ->
+                            if (on.already) snackbar.offerNote(on.said("Already ticked"))
+                            else snackbar.offerUndo(on.said("Step changed · ${habit.title}")) { viewModel.undoStep(habit, i, on.day) }
+                        }
                     })
                 }
             }
@@ -508,7 +513,7 @@ private fun amountWords(h: HabitEntity, steps: Int): String? = when {
 private fun planWords(h: HabitEntity, plan: HabitPlanInfo?, steps: Int, interval: Int?, doseCount: Int, is24: Boolean): List<String> {
     val isCount = h.trackingMode == TrackingMode.COUNT.ordinal
     val whenWords = when {
-        plan?.anchor != null -> (if (plan.anchorBefore) "Before " else "After ") + plan.anchor
+        plan?.anchor != null -> "After ${plan.anchor}"
         h.planKind == PlanKind.CLOCK.ordinal && plan?.start != null -> "At " + clockWords(plan.start, is24)
         isCount -> null
         else -> "Any time"
@@ -1181,7 +1186,7 @@ private fun StartsCard(habit: HabitEntity, plan: HabitPlanInfo, today: Long, mai
             main = main,
             tint = tint,
         )
-        val anchor = plan.anchor?.takeIf { !plan.anchorBefore }
+        val anchor = plan.anchor
         val sentence = remember(starts, is24, anchor) { startsSentence(recent, ::startOf, is24, anchor = anchor) }
         BandSentence(monoTimes(sentence ?: "Nothing logged in the last two weeks."))
     }
@@ -1215,7 +1220,7 @@ private fun FinishCard(habit: HabitEntity, plan: HabitPlanInfo, state: HabitHist
             main = main,
             tint = tint,
         )
-        val anchor = plan.anchor?.takeIf { !plan.anchorBefore }
+        val anchor = plan.anchor
         BandSentence(monoTimes(finishSentence(finishes, is24, anchor = anchor) ?: "Nothing checked off in the last two weeks."))
     }
 }

@@ -10,7 +10,7 @@ class NotifWordsTest {
     @Test
     fun `nudge titles follow the plan, as the catalogue words them`() {
         assertEquals("Coffee done? Time to meditate.", NotifWords.nudgeTitle("Meditate", Anchor.After("Coffee")))
-        assertEquals("Bedtime soon. Time for digital sunset.", NotifWords.nudgeTitle("Digital sunset", Anchor.Before("Bedtime")))
+        assertEquals("Dinner done? Time for digital sunset.", NotifWords.nudgeTitle("Digital sunset", Anchor.After("Dinner")))
         assertEquals("Time to read.", NotifWords.nudgeTitle("Read", null))
     }
 
@@ -28,7 +28,7 @@ class NotifWordsTest {
 
     @Test
     fun `check nudge leads with the why`() {
-        val w = NotifWords.checkNudge("Digital sunset", Anchor.Before("Bedtime"), "No screens until morning", 22 * 60 + 40, is24 = true)
+        val w = NotifWords.checkNudge("Digital sunset", Anchor.After("Dinner"), "No screens until morning", 22 * 60 + 40, is24 = true)
         assertEquals("No screens until morning · on plan until 22:40", w.body)
         assertEquals("Once today", NotifWords.checkNudge("Floss", null, "", null, false).body)
     }
@@ -56,9 +56,9 @@ class NotifWordsTest {
 
     @Test
     fun `focus card counts down with plan words`() {
-        val w = NotifWords.focus("Stretch", 162, 600, paused = false, anchor = Anchor.Before("Shower"), dndOn = true)
+        val w = NotifWords.focus("Stretch", 162, 600, paused = false, anchor = Anchor.After("Shower"), dndOn = true)
         assertEquals("Stretch · 7:18 left of 10:00", w.title)
-        assertEquals("Before shower · Do Not Disturb is on until it ends", w.body)
+        assertEquals("After shower · Do Not Disturb is on until it ends", w.body)
     }
 
     @Test
@@ -121,11 +121,5 @@ class NotifWordsTest {
         assertEquals(CardWords("City v Spurs started at 8 pm", "Football"), said(com.chiraglabs.meru.calendar.News.Started("City v Spurs", eight, null), "2026-12-26T21:00"))
         assertEquals(CardWords("An event started at 8 pm", "Football"), said(com.chiraglabs.meru.calendar.News.Started(null, eight, null), "2026-12-26T20:30"))
         assertEquals(CardWords("The event you set this for is gone", "It was at 8 pm · Football"), said(com.chiraglabs.meru.calendar.News.Gone(eight), "2026-12-26T19:50"))
-    }
-
-    @Test
-    fun `the evening notification plans a day by its name`() {
-        assertEquals(CardWords("Plan Wednesday", "One minute: tell Meru what matters, and it finds the time"), NotifWords.eveningPlan("Wednesday", voice = true))
-        assertEquals(CardWords("Plan Wednesday", "One minute: check tomorrow’s moments"), NotifWords.eveningPlan("Wednesday", voice = false))
     }
 }

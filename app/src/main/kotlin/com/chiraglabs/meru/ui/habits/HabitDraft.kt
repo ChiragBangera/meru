@@ -1,6 +1,5 @@
 package com.chiraglabs.meru.ui.habits
 
-import com.chiraglabs.meru.data.BEFORE_MOMENT_MINUTES
 import com.chiraglabs.meru.data.CHECKLIST_ENABLED_EMPTY
 import com.chiraglabs.meru.data.CountBehavior
 import com.chiraglabs.meru.data.DEFAULT_WINDOW_MINUTES
@@ -9,10 +8,9 @@ import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.HabitLineParser
 import com.chiraglabs.meru.data.HabitStep
-import com.chiraglabs.meru.data.MOMENT_NUDGE_MINUTES
+import com.chiraglabs.meru.data.AFTER_NUDGE_MINUTES
 import com.chiraglabs.meru.data.NUDGE_NORMAL
 import com.chiraglabs.meru.data.NUDGE_QUIET
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.TrackingMode
@@ -32,7 +30,7 @@ enum class ReminderStyle { AT, PACED, NONE }
 enum class DaysMode(val label: String) { DAILY("Daily"), DAYS("Days"), WEEK("Week"), MONTH("Month") }
 
 /** Time, as the Schedule sheet offers it. */
-enum class TimeMode(val label: String) { MOMENT("After a moment"), CLOCK("At a time"), ANY("Any time") }
+enum class TimeMode(val label: String) { CLOCK("At a time"), AFTER("After a habit"), ANY("Any time") }
 
 /** Any-time habits with a nudge get it at 9 am. */
 const val ANYTIME_NUDGE_MINUTE = 9 * 60
@@ -61,11 +59,8 @@ data class HabitDraft(
     val timesPerWeek: Int = 3,
     val timesPerMonth: Int = 10,
     val time: TimeMode = TimeMode.ANY,
-    /** A moment for [TimeMode.MOMENT] … */
-    val momentId: Long? = null,
-    /** … or a habit it follows (also [TimeMode.MOMENT] in the sheet: "After Journal"). */
+    /** The habit it follows, for [TimeMode.AFTER]: "After Journal". */
     val afterHabitId: Long? = null,
-    val beforeMoment: Boolean = false,
     val clockMinute: Int = 7 * 60,
     val windowMinutes: Int = DEFAULT_WINDOW_MINUTES,
     /** New habits start with one nudge, as the boards draw them (9 am when there's no set time). */
@@ -117,9 +112,9 @@ data class HabitDraft(
                 else -> DaysMode.DAILY
             }
             val time = when (kind) {
-                PlanKind.MOMENT, PlanKind.AFTER_HABIT -> TimeMode.MOMENT
+                PlanKind.AFTER_HABIT -> TimeMode.AFTER
                 PlanKind.CLOCK -> TimeMode.CLOCK
-                PlanKind.ANYTIME -> TimeMode.ANY
+                PlanKind.ANYTIME, PlanKind.RETIRED -> TimeMode.ANY
             }
             val isCheck = tracking == TrackingMode.DONE
             return HabitDraft(
@@ -139,9 +134,7 @@ data class HabitDraft(
                 timesPerWeek = h.timesPerWeek,
                 timesPerMonth = h.timesPerMonth,
                 time = time,
-                momentId = h.momentId.takeIf { kind == PlanKind.MOMENT },
                 afterHabitId = h.afterHabitId.takeIf { kind == PlanKind.AFTER_HABIT },
-                beforeMoment = kind == PlanKind.MOMENT && (h.planMinute ?: 0) < 0,
                 clockMinute = if (kind == PlanKind.CLOCK) h.planMinute ?: h.reminderMinutes ?: (7 * 60) else (h.reminderMinutes ?: 7 * 60),
                 windowMinutes = h.windowMinutes,
                 reminder = when {
@@ -188,12 +181,12 @@ data class HabitDraft(
             }
             val hadTime = prev.anchor != null || prev.clockMinute != null
             val stillLineTime = when {
-                prev.anchor != null -> time == TimeMode.MOMENT && momentId == prev.anchor.momentId && afterHabitId == prev.anchor.habitId
+                prev.anchor != null -> time == TimeMode.AFTER && afterHabitId == prev.anchor.habitId
                 prev.clockMinute != null -> time == TimeMode.CLOCK && clockMinute == prev.clockMinute
                 else -> false
             }
             if (hadTime && r.anchor == null && r.clockMinute == null && stillLineTime) {
-                d = d.copy(time = fresh.time, momentId = null, afterHabitId = null, beforeMoment = false, clockMinute = fresh.clockMinute)
+                d = d.copy(time = fresh.time, afterHabitId = null, clockMinute = fresh.clockMinute)
             }
             if (prev.frequency != null && r.frequency == null) {
                 val stillLineDays = when (prev.frequency) {
@@ -212,10 +205,8 @@ data class HabitDraft(
         r.unit?.let { d = d.copy(unit = it) }
         when {
             r.anchor != null -> d = d.copy(
-                time = TimeMode.MOMENT,
-                momentId = r.anchor.momentId,
+                time = TimeMode.AFTER,
                 afterHabitId = r.anchor.habitId,
-                beforeMoment = r.anchor.before && r.anchor.momentId != null,
                 reminder = if (d.reminder == ReminderStyle.NONE) ReminderStyle.AT else d.reminder,
             )
             r.clockMinute != null -> d = d.copy(
@@ -239,15 +230,11 @@ data class HabitDraft(
         get() = when (time) {
             TimeMode.ANY -> PlanKind.ANYTIME
             TimeMode.CLOCK -> PlanKind.CLOCK
-            TimeMode.MOMENT -> when {
-                afterHabitId != null -> PlanKind.AFTER_HABIT
-                momentId != null -> PlanKind.MOMENT
-                else -> PlanKind.ANYTIME
-            }
+            TimeMode.AFTER -> if (afterHabitId != null) PlanKind.AFTER_HABIT else PlanKind.ANYTIME
         }
 
     /** Writes the draft onto [base] (a new habit or the one being edited). */
-    fun toHabit(base: HabitEntity, moments: List<MomentEntity>, others: List<HabitEntity>): HabitEntity {
+    fun toHabit(base: HabitEntity, others: List<HabitEntity>): HabitEntity {
         val kind = planKind
         val accumulating = isCount && runningTotal
         val planned = base.copy(
@@ -272,13 +259,8 @@ data class HabitDraft(
             timesPerWeek = timesPerWeek.coerceIn(1, 7),
             timesPerMonth = timesPerMonth.coerceIn(1, 28),
             planKind = kind.ordinal,
-            momentId = momentId.takeIf { kind == PlanKind.MOMENT },
             afterHabitId = afterHabitId.takeIf { kind == PlanKind.AFTER_HABIT },
-            planMinute = when (kind) {
-                PlanKind.CLOCK -> clockMinute
-                PlanKind.MOMENT -> if (beforeMoment) -BEFORE_MOMENT_MINUTES else null
-                else -> null
-            },
+            planMinute = clockMinute.takeIf { kind == PlanKind.CLOCK },
             windowMinutes = windowMinutes,
             // Steps belong to check-offs only; a time or count habit has none.
             stepsJson = if (isCheck && (stepsOn || steps.isNotEmpty())) {
@@ -291,25 +273,37 @@ data class HabitDraft(
         )
         val paced = reminder == ReminderStyle.PACED && canPace
         return planned.copy(
-            reminderMinutes = if (reminder == ReminderStyle.AT) nudgeMinute(planned, moments, others) else null,
+            reminderMinutes = if (reminder == ReminderStyle.AT) nudgeMinute(planned, others) else null,
             distributedReminderJson = if (paced) encodeDistributedReminders(DistributedReminderConfig(enabled = true)) else null,
         )
     }
 
-    /** When the single nudge comes: 10 minutes into a moment's window, at a clock time, or 9 am. */
-    fun nudgeMinute(planned: HabitEntity, moments: List<MomentEntity>, others: List<HabitEntity>): Int {
-        val start = windowStart(planned, moments, others) ?: return ANYTIME_NUDGE_MINUTE
+    /** When the single nudge comes: at a clock time, 10 minutes after the habit it follows, or 9 am. */
+    fun nudgeMinute(planned: HabitEntity, others: List<HabitEntity>): Int {
+        val start = windowStart(planned, others) ?: return ANYTIME_NUDGE_MINUTE
         return when (planned.planKind) {
             PlanKind.CLOCK.ordinal -> start
-            else -> (start + MOMENT_NUDGE_MINUTES).coerceAtMost(24 * 60 - 1)
+            else -> (start + AFTER_NUDGE_MINUTES).coerceAtMost(24 * 60 - 1)
         }
     }
 }
 
+/** Whether the habit being edited ([editing]) can come after [h]: not when [h] itself, in the end, comes after it. */
+fun canFollow(h: HabitEntity, editing: Long?, others: List<HabitEntity>): Boolean {
+    val byId = others.associateBy { it.id }
+    val seen = HashSet<Long>()
+    var at: HabitEntity? = h
+    while (at != null && at.planKind == PlanKind.AFTER_HABIT.ordinal && seen.add(at.id)) {
+        if (at.afterHabitId == editing) return false
+        at = at.afterHabitId?.let(byId::get)
+    }
+    return !h.deleted
+}
+
 /** The window's opening minute for [habit]'s current plan, or null for any time. */
-fun windowStart(habit: HabitEntity, moments: List<MomentEntity>, others: List<HabitEntity>): Int? {
+fun windowStart(habit: HabitEntity, others: List<HabitEntity>): Int? {
     val all = others.filter { it.id != habit.id } + habit
-    val book = PlanBook(moments, all.map { planVersionOf(it, 0L) }, emptyList(), emptyList(), all)
+    val book = PlanBook(all.map { planVersionOf(it, 0L) }, emptyList(), emptyList(), all)
     return book.windowFor(habit, 0L)?.startMinute
 }
 
@@ -334,13 +328,9 @@ fun HabitDraft.daysNote(): String = when (days) {
     DaysMode.MONTH -> "It shows on Today until you’ve done it $timesPerMonth times; then the rest of the month stays quiet."
 }
 
-fun HabitDraft.whenText(moments: List<MomentEntity>, others: List<HabitEntity>, is24: Boolean): String = when (planKind) {
-    PlanKind.ANYTIME -> "Any time"
+fun HabitDraft.whenText(others: List<HabitEntity>, is24: Boolean): String = when (planKind) {
+    PlanKind.ANYTIME, PlanKind.RETIRED -> "Any time"
     PlanKind.CLOCK -> clockWords(clockMinute, is24).replaceFirstChar { it.uppercase() }
-    PlanKind.MOMENT -> {
-        val name = moments.firstOrNull { it.id == momentId }?.name?.lowercase() ?: "a moment"
-        (if (beforeMoment) "Before " else "After ") + name
-    }
     PlanKind.AFTER_HABIT -> "After " + (others.firstOrNull { it.id == afterHabitId }?.title ?: "another habit")
 }
 

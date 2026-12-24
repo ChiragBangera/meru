@@ -23,7 +23,7 @@ enum class NotifKind(
     val summary: String,
     val importance: Int,
 ) {
-    HABIT("nudge_habit", "Habit reminders", "At each habit’s moment · heads-up with Done or Start", NotificationManager.IMPORTANCE_HIGH),
+    HABIT("nudge_habit", "Habit reminders", "At each habit’s time · heads-up with Done or Start", NotificationManager.IMPORTANCE_HIGH),
     PACING("nudge_pacing", "Pacing nudges", "Count and time habits spread across the day · quiet", NotificationManager.IMPORTANCE_DEFAULT),
     STEP("nudge_step", "Step alerts", "Steps that carry their own time", NotificationManager.IMPORTANCE_DEFAULT),
     MORNING("checkin_morning", "Morning check-in", "8:00 · one question about last night’s unanswered habits", NotificationManager.IMPORTANCE_DEFAULT),
@@ -31,16 +31,12 @@ enum class NotifKind(
     OVERDUE("task_overdue", "Overdue digest", "Once at 7:00 when anything is late", NotificationManager.IMPORTANCE_DEFAULT),
     TIMER("focus_timer", "Focus timer", "The live card while a session runs · silent", NotificationManager.IMPORTANCE_LOW),
     TIMES_UP("focus_completion", "Time’s up", "Chime and a short buzz · set under Timer sound", NotificationManager.IMPORTANCE_HIGH),
-    EVENING_PLAN("plan_evening", "Evening plan", "Plan tomorrow in a minute", NotificationManager.IMPORTANCE_DEFAULT),
     LOOK_BACK("plan_lookback", "Sunday look-back", "Sunday 6 pm · drift and next week’s focus, on Effort", NotificationManager.IMPORTANCE_DEFAULT),
     BACKUP("data_backup", "Backup problems", "Only after two failed nights in a row", NotificationManager.IMPORTANCE_DEFAULT),
 }
 
 /** The Sunday look-back: 6 pm (NotifCatalog). */
 const val LOOK_BACK_MINUTE = 18 * 60
-
-/** The evening plan's default time: 9 pm (Settings › Your day). */
-const val EVENING_PLAN_MINUTE = 21 * 60
 
 private val Context.notifPrefs by preferencesDataStore(name = "notif_prefs")
 
@@ -49,14 +45,6 @@ class NotifPrefs(private val context: Context) {
     private fun key(kind: NotifKind) = booleanPreferencesKey("on_${kind.name}")
     private val quietKey = booleanPreferencesKey("quiet_night")
     private val masterKey = booleanPreferencesKey("master_on")
-    private val eveningKey = androidx.datastore.preferences.core.intPreferencesKey("evening_minute")
-
-    /** When the evening plan arrives, minute of the day. */
-    val eveningMinute: Flow<Int> = context.notifPrefs.data.map { it[eveningKey] ?: EVENING_PLAN_MINUTE }
-
-    suspend fun setEveningMinute(minute: Int) {
-        context.notifPrefs.edit { it[eveningKey] = minute.coerceIn(0, 24 * 60 - 1) }
-    }
 
     /** The page's master switch: off silences every kind (a running timer's card stays, as Android requires). */
     val master: Flow<Boolean> = context.notifPrefs.data.map { it[masterKey] ?: true }
@@ -92,6 +80,8 @@ object NotifChannels {
         "focus_timer_complete",
         // Meru's card and peeks; the bead and card were removed on 17 Dec 2026.
         "meru_card", "meru_peek",
+        // The evening plan, removed on 24 Dec 2026.
+        "plan_evening",
     )
 
     /**

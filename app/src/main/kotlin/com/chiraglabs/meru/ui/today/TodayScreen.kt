@@ -90,6 +90,8 @@ import com.chiraglabs.meru.ui.components.MeruFab
 import com.chiraglabs.meru.ui.components.MeruScreenHeader
 import com.chiraglabs.meru.ui.components.MeruSnackbarHost
 import com.chiraglabs.meru.ui.components.rememberTodayLabel
+import com.chiraglabs.meru.ui.components.offerNote
+import com.chiraglabs.meru.ui.components.offerUndo
 import com.chiraglabs.meru.ui.components.showUndo
 import com.chiraglabs.meru.ui.habits.HabitRowUi
 import com.chiraglabs.meru.ui.habits.HabitsViewModel
@@ -110,7 +112,7 @@ import kotlinx.coroutines.launch
 /**
  * Today (boards Main and TodayDark): the day bar, All day, the Earlier fold,
  * Still open, the NOW line with the featured card, then the rail by time of
- * day with moments as diamonds. Every log offers Undo.
+ * day in time order. Every log offers Undo.
  */
 @Composable
 fun TodayScreen(
@@ -127,7 +129,6 @@ fun TodayScreen(
     // Fully drawn once the day's data is on screen (startup metrics, Play vitals).
     androidx.activity.compose.ReportDrawnWhen { !state.isLoading }
     val plans by habitsVm.plans.collectAsStateWithLifecycle()
-    val moments by habitsVm.moments.collectAsStateWithLifecycle()
     val tasks by tasksVm.allTasks.collectAsStateWithLifecycle()
     val allTags by tasksVm.tags.collectAsStateWithLifecycle()
     val timer by TimerStateHolder.state.collectAsStateWithLifecycle()
@@ -146,15 +147,17 @@ fun TodayScreen(
 
     val app = context.applicationContext as com.chiraglabs.meru.MeruApp
     val seen = com.chiraglabs.meru.ui.calendar.rememberDaySeen(nowHere().toLocalDate(), habitsVm)
+    val book by remember { app.repository.planBook }.collectAsStateWithLifecycle(com.chiraglabs.meru.data.PlanBook.EMPTY)
+    val planning by app.planHours.state.collectAsStateWithLifecycle()
+    val ends = remember(book, planning.hours, state) { book.dayEnds(Schedule.startOfDayMillis(devNow() ?: System.currentTimeMillis()), planning.hours?.until) }
     val clash = remember(seen, is24) { seen?.let { com.chiraglabs.meru.plan.PlanClash.of(it, is24) } }
-    val ui = remember(state, plans, moments, tasks, timer?.habitId, pinned, ghosts, clash) {
+    val ui = remember(state, plans, ends, tasks, timer?.habitId, pinned, ghosts, clash) {
         val now = devNow() ?: System.currentTimeMillis()
         val live = state.rows.map { it.habit.id }.toSet()
         val held = ghosts.values.filter { it.first.habit.id !in live }
         TodayModel.build(
             rows = state.rows + held.map { it.first },
             plans = plans + held.mapNotNull { (r, p) -> p?.let { r.habit.id to it } },
-            moments = moments,
             tasks = tasks,
             today = Schedule.startOfDayMillis(now),
             nowMillis = now,
@@ -162,6 +165,7 @@ fun TodayScreen(
             runningHabitId = timer?.habitId,
             pinned = pinned,
             overlaps = clash?.let { mapOf(it.key to it.words) }.orEmpty(),
+            ends = ends,
         )
     }
     val rowsById = remember(state.rows) { state.rows.associateBy { it.habit.id } }
@@ -220,6 +224,13 @@ fun TodayScreen(
         onOpenTimer(h.id, h.title, h.icon, left, h.colorKey)
     }
 
+    fun tick(h: com.chiraglabs.meru.data.HabitEntity, step: Int, close: () -> Unit) = habitsVm.tapStep(h, step) { on ->
+        // Today's steps are on the screen, yesterday's aren't: say it, and offer the way back. The menu would cover it.
+        if (on.lastNight) close()
+        if (on.already) snackbar.offerNote(on.said("Already ticked"))
+        else if (on.lastNight) snackbar.offerUndo(on.said("Step ticked")) { habitsVm.undoStep(h, step, on.day) }
+    }
+
     fun act(item: TodayItem) {
         val h = item.habit
         val row = h?.let { rowsById[it.id] }
@@ -232,26 +243,27 @@ fun TodayScreen(
                     return
                 }
                 val step = row.paceStep.coerceAtLeast(1).toDouble()
-                habitsVm.checkIn(h, step)
-                val next = row.todayEffort + step
                 val unit = h.unit.ifBlank { "times" }
                 val word = if (step == 1.0) singularUnit(unit) ?: unit else unit
-                undoable(item.key, "+${Schedule.formatAmount(step)} $word · ${Schedule.formatAmount(next)} of ${Schedule.formatAmount(row.effectiveTarget)}") {
-                    habitsVm.decrementCheckIn(h, step)
+                habitsVm.tapAdd(h, step) { on ->
+                    undoable(item.key, on.said("+${Schedule.formatAmount(step)} $word") + " · ${Schedule.formatAmount(on.amount + step)} of ${Schedule.formatAmount(row.effectiveTarget)}") {
+                        habitsVm.undoAdd(h, step, on.day)
+                    }
                 }
             }
             ItemKind.TOTAL -> {
                 if (row == null) return
                 val step = row.paceStep.coerceAtLeast(1).toDouble()
-                habitsVm.addCountEvent(h, step)
-                undoable(item.key, "+${Schedule.formatAmount(step)} · ${h.title}") { habitsVm.logCountCorrection(h, -step) }
+                habitsVm.tapAdd(h, step) { on ->
+                    undoable(item.key, on.said("+${Schedule.formatAmount(step)} · ${h.title}")) { habitsVm.undoAdd(h, step, on.day) }
+                }
             }
             ItemKind.CHECK -> {
                 if (row == null) return
-                if (row.steps.isNotEmpty()) habitsVm.toggleAllSteps(h) else habitsVm.toggleCheckIn(h)
                 val was = item.done
-                undoable(item.key, (if (was) "Unmarked " else "Kept ") + h.title) {
-                    if (row.steps.isNotEmpty()) habitsVm.toggleAllSteps(h) else habitsVm.toggleCheckIn(h)
+                habitsVm.tap(h) { on ->
+                    if (on.already) snackbar.offerNote(on.said("Already kept ${h.title}"))
+                    else undoable(item.key, on.said((if (was) "Unmarked " else "Kept ") + h.title)) { habitsVm.undoTap(h, on.day) }
                 }
             }
             ItemKind.TASK -> {
@@ -300,7 +312,7 @@ fun TodayScreen(
                     item(key = "allDayLabel") { TodayLabel("ALL DAY", null, partColor(null)) }
                     ui.allDay.forEach { it ->
                         item(key = it.key) {
-                            StandaloneCard(it, timer, onTap = { open(it, onOpenHistory) }, onDial = { act(it) }, onHold = { hold(it) }, onStep = { i -> it.habit?.let { h -> habitsVm.toggleStep(h, i) } }, swipe = swipeFor(it))
+                            StandaloneCard(it, timer, onTap = { open(it, onOpenHistory) }, onDial = { act(it) }, onHold = { hold(it) }, onStep = { i, close -> it.habit?.let { h -> tick(h, i, close) } }, swipe = swipeFor(it))
                             Spacer(Modifier.height(8.dp))
                         }
                     }
@@ -320,7 +332,7 @@ fun TodayScreen(
                     item(key = "stillLabel") { TodayLabel("STILL OPEN", "· past its window, still counts today", lateColor()) }
                     ui.stillOpen.forEach { it ->
                         item(key = it.key) {
-                            StandaloneCard(it, timer, onTap = { open(it, onOpenHistory) }, onDial = { act(it) }, onHold = { hold(it) }, onStep = { i -> it.habit?.let { h -> habitsVm.toggleStep(h, i) } }, swipe = swipeFor(it))
+                            StandaloneCard(it, timer, onTap = { open(it, onOpenHistory) }, onDial = { act(it) }, onHold = { hold(it) }, onStep = { i, close -> it.habit?.let { h -> tick(h, i, close) } }, swipe = swipeFor(it))
                             Spacer(Modifier.height(8.dp))
                         }
                     }
@@ -328,11 +340,10 @@ fun TodayScreen(
                 item(key = "now") { NowLine(ui.dayBar.nowMinute) }
                 ui.sections.forEach { sec ->
                     if (sec.showLabel) {
-                        item(key = "label" + sec.part.name) { TodayLabel(sec.part.label.uppercase(), sec.note, partColor(sec.part)) }
+                        item(key = "label" + sec.part.name) { TodayLabel(sec.part.label.uppercase(), null, partColor(sec.part)) }
                     }
                     sec.entries.forEach { entry ->
                         when (entry) {
-                            is RailEntry.Moment -> item(key = "m${entry.minute}${entry.name}") { MomentRow(entry) }
                             is RailEntry.Item -> item(key = entry.item.key) {
                                 RailRow(
                                     entry.item,
@@ -341,7 +352,7 @@ fun TodayScreen(
                                     onTap = { open(entry.item, onOpenHistory) },
                                     onDial = { act(entry.item) },
                                     onHold = { hold(entry.item) },
-                                    onStep = { i -> entry.item.habit?.let { h -> habitsVm.toggleStep(h, i) } },
+                                    onStep = { i, close -> entry.item.habit?.let { h -> tick(h, i, close) } },
                                     onStart = { entry.item.habit?.let { rowsById[it.id] }?.let(::startTimer) },
                                     onOptions = { optionsFor = entry.item.habit?.id },
                                     swipe = swipeFor(entry.item),
@@ -593,7 +604,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.clipRoundRect(
     drawContext.canvas.restore()
 }
 
-// ── Labels, fold, now line, moments ─────────────────────────────────────
+// ── Labels, fold, now line ─────────────────────────────────────
 
 @Composable
 private fun TodayLabel(text: String, note: String?, dot: Color) {
@@ -707,45 +718,10 @@ private fun NowLine(minute: Int) {
     }
 }
 
-@Composable
-private fun MomentRow(m: RailEntry.Moment) {
-    val is24 = phoneIs24()
-    val ink3 = Roles.ink3
-    val rail = railColor()
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(32.dp)
-            .padding(start = 12.dp, end = 16.dp)
-            .semantics(mergeDescendants = true) { contentDescription = "${m.name} at ${railClock(m.minute, is24)}" },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // The rail's time column is a fixed 40 dp: its clock never grows past normal size.
-        com.chiraglabs.meru.ui.habits.CappedFont {
-        Text(
-            railClock(m.minute, is24, short = true),
-            style = MeruMono.kicker.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
-            maxLines = 1,
-            softWrap = false,
-            color = ink3,
-            textAlign = androidx.compose.ui.text.style.TextAlign.End,
-            modifier = Modifier.width(40.dp),
-        )
-        }
-        Spacer(Modifier.width(8.dp))
-        Canvas(Modifier.width(18.dp).height(32.dp)) {
-            drawLine(rail, Offset(9.dp.toPx(), 0f), Offset(9.dp.toPx(), size.height), 2.dp.toPx())
-            val s = 10.dp.toPx()
-            rotateDraw(45f, Offset(9.dp.toPx(), 16.dp.toPx())) {
-                drawRoundRect(ink3, Offset(9.dp.toPx() - s / 2, 16.dp.toPx() - s / 2), Size(s, s), CornerRadius(2.dp.toPx()))
-            }
-        }
-        Spacer(Modifier.width(8.dp))
-        Text(m.name, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
+/** From here to the end of the day, the card offers tomorrow. */
+private const val DAY_NEARLY_OVER = 90
 
-/** The last card on Today: asks Meru to plan the rest of today while something could still get a time ([rest]), and tomorrow once it's evening. */
+/** The last card on Today: asks Meru to plan the rest of today while something could still get a time ([rest]), and tomorrow once the day is nearly over. */
 @Composable
 private fun PlanCard(habitsVm: HabitsViewModel, rest: String?, ask: (String) -> Unit) {
     val context = LocalContext.current
@@ -753,8 +729,6 @@ private fun PlanCard(habitsVm: HabitsViewModel, rest: String?, ask: (String) -> 
     val habits by remember { repo.allHabits }.collectAsStateWithLifecycle(emptyList())
     val book by remember { repo.planBook }.collectAsStateWithLifecycle(com.chiraglabs.meru.data.PlanBook.EMPTY)
     val plans by habitsVm.plans.collectAsStateWithLifecycle()
-    val evening by remember { com.chiraglabs.meru.notifications.NotifPrefs(context).eveningMinute }
-        .collectAsStateWithLifecycle(com.chiraglabs.meru.notifications.EVENING_PLAN_MINUTE)
     val is24 = DateFormat.is24HourFormat(context)
     val now = devNow() ?: System.currentTimeMillis()
     val today = Schedule.startOfDayMillis(now)
@@ -766,7 +740,7 @@ private fun PlanCard(habitsVm: HabitsViewModel, rest: String?, ask: (String) -> 
         com.chiraglabs.meru.ui.calendar.CalendarModel.habitDays(habits.filter { !it.deleted }, tomorrow, today, nowMinute, book, plans.mapValues { it.value.score })
             .count { it.mark != com.chiraglabs.meru.ui.calendar.Mark.REST }
     }
-    val forToday = rest != null && nowMinute < evening
+    val forToday = rest != null && nowMinute < book.dayEnds(today).bed - DAY_NEARLY_OVER
     val day = com.chiraglabs.meru.ui.calendar.CalendarModel.localDate(if (forToday) today else tomorrow)
     Column(
         Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp).fillMaxWidth().elevation(Elevation.E1, CardShape).clip(CardShape).background(MaterialTheme.colorScheme.surface),
@@ -850,7 +824,7 @@ private fun runningLine(item: TodayItem, timer: TimerStateHolder.TimerState?): S
 
 /** All day and Still open: a card of its own, off the rail. */
 @Composable
-private fun StandaloneCard(item: TodayItem, timer: TimerStateHolder.TimerState?, onTap: () -> Unit, onDial: () -> Unit, onHold: () -> Unit, onStep: (Int) -> Unit, swipe: Swipe? = null) {
+private fun StandaloneCard(item: TodayItem, timer: TimerStateHolder.TimerState?, onTap: () -> Unit, onDial: () -> Unit, onHold: () -> Unit, onStep: (Int, () -> Unit) -> Unit, swipe: Swipe? = null) {
     val bg by animateColorAsState(if (item.done) settledBg() else MaterialTheme.colorScheme.surface, MotionTokens.standard(), label = "card.bg")
     if (swipe?.ghost == true) {
         Box(Modifier.padding(horizontal = 16.dp)) { WasHere(item.title) }
@@ -916,7 +890,7 @@ private fun RailRow(
     onTap: () -> Unit,
     onDial: (() -> Unit)?,
     onHold: () -> Unit = {},
-    onStep: (Int) -> Unit = {},
+    onStep: (Int, () -> Unit) -> Unit = { _, _ -> },
     onStart: () -> Unit = {},
     onOptions: () -> Unit = {},
     swipe: Swipe? = null,
@@ -1223,7 +1197,7 @@ private fun TodayDial(item: TodayItem, timer: TimerStateHolder.TimerState?, onTa
 
 /** A check-off habit with steps gets the steps dropdown pill; everything else the dial. */
 @Composable
-private fun DialOrSteps(item: TodayItem, timer: TimerStateHolder.TimerState?, onDial: () -> Unit, onHold: () -> Unit, onStep: (Int) -> Unit) {
+private fun DialOrSteps(item: TodayItem, timer: TimerStateHolder.TimerState?, onDial: () -> Unit, onHold: () -> Unit, onStep: (Int, () -> Unit) -> Unit) {
     val h = item.habit
     if (item.kind == ItemKind.CHECK && h != null && com.chiraglabs.meru.data.stepsFor(h.stepsJson, com.chiraglabs.meru.data.Schedule.startOfDayMillis(System.currentTimeMillis())).isNotEmpty()) {
         com.chiraglabs.meru.ui.habits.StepsPill(h, onToggleStep = onStep, onToggleAll = onDial)

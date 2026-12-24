@@ -8,7 +8,6 @@ import com.chiraglabs.meru.data.DayState
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.HabitScore
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.PlanOverrideEntity
@@ -94,8 +93,6 @@ data class AllDayRow(
     val look: ItemLook = if (task != null) ItemLook.TASK else ItemLook.PLANNED,
 )
 
-data class DayMoment(val minute: Int, val name: String)
-
 /** A stretch of the Day timeline. Day draws one, to scale; [fold] is kept for the Timeline maths. */
 data class Segment(val from: Int, val to: Int, val fold: Boolean)
 
@@ -114,7 +111,6 @@ data class CalendarDayUi(
     val strip: List<StripDay>,
     val allDay: List<AllDayRow>,
     val blocks: List<DayBlock>,
-    val moments: List<DayMoment>,
     val segments: List<Segment>,
     /** Only for today. */
     val nowMinute: Int?,
@@ -214,9 +210,6 @@ data class CalendarMonthUi(val title: String, val kicker: String, val cells: Lis
 /** Drift check (CalendarMove): the last five planned starts against the window. */
 data class Drift(val starts: List<Int>, val lastLate: Int?, val axisFrom: Int, val axisTo: Int, val window: PlanWindow?, val movedYesterday: Int?)
 
-/** Plan tomorrow: a habit that keeps starting later than planned. */
-data class Suggestion(val minute: Int, val late: Int, val of: Int, val usualStart: Int)
-
 object CalendarModel {
 
     /** One habit on one day. Null when it has nothing to do with that day. */
@@ -233,7 +226,7 @@ object CalendarModel {
         val weekly = habit.frequencyMode == FrequencyMode.WEEKLY.ordinal || habit.frequencyMode == FrequencyMode.MONTHLY.ordinal
         if (day <= today) {
             val d: DayScore = score?.days?.firstOrNull { it.day == day } ?: return null
-            val started = d.startedAt?.let { minuteOf(it, day, zone) }
+            val started = d.startedAt?.let { book.minuteOf(it, day) }
             val mark = when (d.state) {
                 DayState.KEPT, DayState.PART -> Mark.KEPT
                 DayState.MISSED -> Mark.MISSED
@@ -288,7 +281,6 @@ object CalendarModel {
         habits: List<HabitEntity>,
         scores: Map<Long, HabitScore>,
         book: PlanBook,
-        moments: List<MomentEntity>,
         tasks: List<TaskEntity>,
         day: Long,
         today: Long,
@@ -298,11 +290,12 @@ object CalendarModel {
         todayAmounts: Map<Long, Double> = emptyMap(),
         zone: ZoneId = ZoneId.systemDefault(),
         google: CalendarRead = CalendarRead(Access.NONE),
+        /** When Your hours says the day ends. */
+        until: Int? = null,
     ): CalendarDayUi {
         val nowMinute = minuteOf(nowMillis, today, zone)
         val isToday = day == today
         val list = habitDays(habits, day, today, nowMinute, book, scores, zone)
-        val momentName = moments.associate { it.id to it.name }
         val titles = habits.associate { it.id to it.title }
 
         val allDay = ArrayList<AllDayRow>()
@@ -347,7 +340,7 @@ object CalendarModel {
                 from = from,
                 to = to,
                 look = look,
-                meta = blockMeta(h, hd, w, book, momentName, titles, if (isToday) nowMinute else null, isToday && hd.mark == Mark.PLANNED && w.endMinute < nowMinute, is24),
+                meta = blockMeta(h, hd, w, book, titles, if (isToday) nowMinute else null, isToday && hd.mark == Mark.PLANNED && w.endMinute < nowMinute, is24),
                 habit = h,
                 startable = hd.mark == Mark.NOW && h.trackingMode == TrackingMode.MINUTES.ordinal,
                 movable = hd.mark == Mark.PLANNED || hd.mark == Mark.NOW,
@@ -441,30 +434,23 @@ object CalendarModel {
         }
         blocks.sortWith(compareBy({ it.from }, { it.title.lowercase() }))
 
-        // Moments the day's habits are planned around, like Today's rail.
-        val usedMoments = list.mapNotNull { hd ->
-            val v = book.versionFor(hd.habit, day)
-            v.momentId.takeIf { v.planKind == PlanKind.MOMENT.ordinal && hd.mark != Mark.REST }
-        }.toSet()
-        val dayMoments = moments.filter { it.id in usedMoments }.map { DayMoment(it.minuteOfDay, it.name) }.sortedBy { it.minute }
-
         val segments = segments(
             blocks = blocks.map { it.from to it.to } + listOfNotNull(live?.let { it.from to it.to }),
-            moments = dayMoments.map { it.minute },
             now = nowMinute.takeIf { isToday },
-            // 5 am to midnight, earlier if a moment is (Day board).
-            dayStart = minOf(DAY_START, moments.minOfOrNull { (it.minuteOfDay / 60) * 60 } ?: DAY_START),
+            // 5 am to midnight; anything earlier opens it earlier (Day board).
+            dayStart = DAY_START,
             dayEnd = 24 * 60,
         )
 
         val kicker = dayKicker(list, day, today, tasks.count { it.timeOn(date, thisDay, zone) != null }, events.size)
 
         // Free time is said only when nothing is missing, so it's never a guess.
+        val ends = book.dayEnds(day, until)
         val awayAllDay = events.any { it.long && !it.free }
         val free = if (google.access != Access.ON || !google.complete || awayAllDay || day < today) emptyList() else freeGaps(
             busy = blocks.filter { it.event?.free != true }.map { it.from to it.to },
-            from = maxOf(wake(moments), if (isToday) (nowMinute + 14) / 15 * 15 else 0),
-            until = bed(moments),
+            from = maxOf(ends.wake, if (isToday) (nowMinute + 14) / 15 * 15 else 0),
+            until = ends.lastMinute,
         )
 
         return CalendarDayUi(
@@ -474,7 +460,6 @@ object CalendarModel {
             strip = strip(habits, scores, book, day, today, nowMinute, zone),
             allDay = allDay.sortedWith(compareBy({ if (it.habit != null) 0 else if (it.event != null) 1 else 2 }, { it.title.lowercase() })),
             blocks = blocks,
-            moments = dayMoments,
             segments = segments,
             nowMinute = nowMinute.takeIf { isToday },
             live = live,
@@ -482,10 +467,6 @@ object CalendarModel {
             free = free,
         )
     }
-
-    /** The day runs from the first moment to the last: waking up to bedtime, unless someone has set neither. */
-    fun wake(moments: List<MomentEntity>): Int = minOf(moments.minOfOrNull { it.minuteOfDay } ?: (7 * 60), 9 * 60)
-    fun bed(moments: List<MomentEntity>): Int = maxOf(moments.maxOfOrNull { it.minuteOfDay } ?: (22 * 60), 21 * 60)
 
     private fun eventCount(n: Int) = when (n) { 0 -> null; 1 -> "1 event"; else -> "$n events" }
 
@@ -538,9 +519,9 @@ object CalendarModel {
      * height, so any time can be tapped. It runs from [dayStart] (or the hour
      * before anything earlier) to [dayEnd] (or the hour after anything later).
      */
-    fun segments(blocks: List<Pair<Int, Int>>, moments: List<Int>, now: Int?, dayStart: Int, dayEnd: Int): List<Segment> {
-        val starts = blocks.map { it.first } + moments + listOfNotNull(now)
-        val ends = blocks.map { it.second } + moments + listOfNotNull(now)
+    fun segments(blocks: List<Pair<Int, Int>>, now: Int?, dayStart: Int, dayEnd: Int): List<Segment> {
+        val starts = blocks.map { it.first } + listOfNotNull(now)
+        val ends = blocks.map { it.second } + listOfNotNull(now)
         val start = minOf(dayStart, starts.minOrNull()?.let { ((it - 10).coerceAtLeast(0) / 60) * 60 } ?: dayStart).coerceAtLeast(0)
         val end = maxOf(dayEnd, ends.maxOrNull()?.let { ((it + 10 + 59) / 60) * 60 } ?: dayEnd).coerceAtMost(24 * 60)
         return listOf(Segment(start, end, fold = false))
@@ -569,13 +550,12 @@ object CalendarModel {
         }
     }
 
-    /** "6:40–7 am · started 6:42 · on plan" · "9:30–10:20 am · hold to move" · "10 pm · before bed". */
+    /** "6:40–7 am · started 6:42 · on plan" · "9:30–10:20 am · hold to move" · "10 pm · after Read". */
     private fun blockMeta(
         h: HabitEntity,
         hd: HabitDay,
         w: PlanWindow,
         book: PlanBook,
-        momentName: Map<Long, String>,
         titles: Map<Long, String>,
         nowMinute: Int?,
         late: Boolean,
@@ -584,7 +564,7 @@ object CalendarModel {
         val len = blockMinutes(h, book.overrideFor(h.id, hd.day))
         val span = clockRange(w.startMinute, w.startMinute + len, is24)
         return when (hd.mark) {
-            Mark.KEPT -> listOfNotNull(span, hd.startedMinute?.let { "started " + shortClock(it, is24) }, if (hd.onPlan) "on plan" else "off plan").joinToString(" · ")
+            Mark.KEPT -> listOfNotNull(span, hd.startedMinute?.let { "started " + shortClock(it % (24 * 60), is24) }, if (hd.onPlan) "on plan" else "off plan").joinToString(" · ")
             Mark.NOW -> listOfNotNull(
                 lengthWords(h),
                 "on plan until " + shortClock(w.endMinute, is24),
@@ -595,16 +575,15 @@ object CalendarModel {
                 late -> "$span · still open"
                 h.trackingMode == TrackingMode.MINUTES.ordinal -> "$span · hold to move"
                 h.trackingMode == TrackingMode.COUNT.ordinal -> "$span · ${Schedule.formatAmount(PlanScore.dayGoal(h))} ${h.unit.ifBlank { "times" }}"
-                else -> clockWords(w.startMinute, is24) + " · " + (anchorWords(h, book, hd.day, momentName, titles) ?: h.why.ifBlank { "hold to move" })
+                else -> clockWords(w.startMinute, is24) + " · " + (anchorWords(h, book, hd.day, titles) ?: h.why.ifBlank { "hold to move" })
             }
         }
     }
 
-    /** "after coffee" · "before bedtime" · "after Meditate"; null for a clock plan. */
-    fun anchorWords(h: HabitEntity, book: PlanBook, day: Long, momentName: Map<Long, String>, titles: Map<Long, String> = emptyMap()): String? {
+    /** "after Meditate"; null for a clock plan. */
+    fun anchorWords(h: HabitEntity, book: PlanBook, day: Long, titles: Map<Long, String> = emptyMap()): String? {
         val v = book.versionFor(h, day)
         return when (v.planKind) {
-            PlanKind.MOMENT.ordinal -> v.momentId?.let { momentName[it] }?.let { (if ((v.planMinute ?: 0) < 0) "before " else "after ") + it.lowercase() }
             PlanKind.AFTER_HABIT.ordinal -> v.afterHabitId?.let { titles[it] }?.let { "after $it" }
             else -> null
         }
@@ -829,6 +808,8 @@ object CalendarModel {
         val past = score?.days.orEmpty()
             .filter { it.day < day && it.startedAt != null && (it.state == DayState.KEPT || it.state == DayState.PART) }
             .distinctBy { it.day }
+            // After midnight belongs to the night before, and has no place on this day's axis.
+            .filter { book.minuteOf(it.startedAt!!, it.day) < 24 * 60 }
             .takeLast(5)
         val starts = past.map { minuteOf(it.startedAt!!, it.day, zone) }
         val window = book.plannedWindowFor(habit, day)
@@ -843,32 +824,6 @@ object CalendarModel {
         val moved = book.overrideFor(habit.id, yesterday)?.minute
         val lastLate = starts.lastOrNull()?.takeIf { s -> window != null && s > window.endMinute }
         return Drift(starts, lastLate, from, maxOf(to, from + 60), window, moved)
-    }
-
-    // ── Plan tomorrow ────────────────────────────────────────────────────
-
-    /**
-     * A habit that started after its window on most recent days: of the last
-     * six planned days with a start, four or more began late. Suggests the
-     * usual start, rounded to the quarter hour.
-     */
-    fun suggestion(habit: HabitEntity, score: HabitScore?, book: PlanBook, day: Long, zone: ZoneId = ZoneId.systemDefault()): Suggestion? {
-        val window = book.plannedWindowFor(habit, day) ?: return null
-        val recent = score?.days.orEmpty()
-            .filter { it.day < day && it.startedAt != null && it.window != null && (it.state == DayState.KEPT || it.state == DayState.PART) }
-            .distinctBy { it.day }
-            .takeLast(6)
-        if (recent.size < 6) return null
-        val late = recent.filter { minuteOf(it.startedAt!!, it.day, zone) > it.window!!.endMinute }
-        if (late.size < 4) return null
-        val lateStarts = late.map { minuteOf(it.startedAt!!, it.day, zone) }.sorted()
-        val usual = lateStarts[lateStarts.size / 2]
-        // The quarter hour at or before the usual start, so starting then lands inside the new window.
-        val rounded = (usual / 15) * 15
-        if (rounded <= window.endMinute) return null
-        // "after 9:30 pm": the earliest of the late starts, to the quarter hour below.
-        val after = (lateStarts.first() / 15) * 15
-        return Suggestion(minute = rounded.coerceAtMost(24 * 60 - 15), late = late.size, of = recent.size, usualStart = after)
     }
 
     // ── Words and dates ──────────────────────────────────────────────────

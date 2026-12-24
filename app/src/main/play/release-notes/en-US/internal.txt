@@ -1,7 +1,3 @@
-• Google Calendar in Meru: see, add and change your events, with reminders.
-• Ask Meru Live to plan your day or week, or find free time.
-• A call that stays open: tap to talk, and end it when you want. New voice widget, and a mic above New.
-• Look something up and add it in one sentence.
-• Tasks by voice get a short name and a note with the details.
-• Finished tasks no longer get in the way when you talk about open ones.
-• Task names start with a capital.
+• A habit done after midnight counts for the day it belongs to: dinner at 1 am ticks yesterday's dinner. Works by voice, tap, widget and notification.
+• Simpler: "Your day" moments and the evening plan are gone. Your habits keep their times.
+• Ask Meru Live to plan your day or week whenever you want.

@@ -1,6 +1,5 @@
 package com.chiraglabs.meru.live
 
-import com.chiraglabs.meru.live.FakeMeru.Companion.MOMENTS
 import com.chiraglabs.meru.live.FakeMeru.Companion.num
 import com.chiraglabs.meru.live.FakeMeru.Companion.priority
 import com.chiraglabs.meru.live.FakeMeru.Companion.priorityName
@@ -83,7 +82,6 @@ internal fun FakeState.today(): JSONObject = synchronized(lock) {
         .put("habits", habits)
         .put("timer", s.timer?.let { "${it.title} (${it.targetId}), ${elapsed(it)} so far" + (it.plannedMinutes?.let { p -> " of $p min" } ?: "") + (if (it.pausedAt != null) ", paused" else "") } ?: "none")
         .put("open_tasks", tasks)
-        .put("moments", JSONArray(MOMENTS))
 }
 
 /**
@@ -103,7 +101,7 @@ internal fun FakeState.brief(): String = synchronized(lock) {
             it.checklist.filter { c -> !c.done }.takeIf { l -> l.isNotEmpty() }?.let { l -> " (items: ${l.take(6).joinToString(", ") { c -> c.title }})" }.orEmpty()
     }
     "Habits: ${h.ifBlank { "none" }}. Timer: ${state.timer?.let { "${it.title} ${if (it.pausedAt != null) "paused" else "running"}" } ?: "none"}. Due now: ${t.ifBlank { "nothing" }}" +
-        (if (open.size > now.size) "; ${open.size - now.size} more open tasks" else "") + ". Moments: ${MOMENTS.joinToString(", ")}."
+        (if (open.size > now.size) "; ${open.size - now.size} more open tasks" else "") + "."
 }
 
 internal fun FakeState.taskJson(t: Task, d: LocalDate): JSONObject {

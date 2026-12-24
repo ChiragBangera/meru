@@ -69,7 +69,6 @@ class MainActivity : ComponentActivity() {
         i?.removeExtra(EXTRA_CALENDAR_DAY)
         i?.removeExtra(EXTRA_CALENDAR_ITEM)
         talkState = VoiceEntry.asksToTalk(i)
-        askState = if (talkState) VoiceEntry.asked(i) else null
         if (talkState) i?.action = null
         // Debug builds only: post any notification now, for checking the shade without waiting for its time.
         if (BuildConfig.DEBUG && i != null) {
@@ -84,7 +83,6 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 if (i.hasExtra("debug_morning")) com.chiraglabs.meru.notifications.HabitNotifier.morningCheckIn(ctx)
-                if (i.hasExtra("debug_evening")) com.chiraglabs.meru.notifications.HabitNotifier.eveningPlan(ctx)
                 if (i.hasExtra("debug_lookback")) com.chiraglabs.meru.notifications.HabitNotifier.lookBack(ctx)
                 if (i.hasExtra("debug_share_sheet")) {
                     // Android's real share sheet with a test link, to see the app's direct targets.
@@ -158,7 +156,6 @@ class MainActivity : ComponentActivity() {
                 openCalendarItem = openCalendarItemState,
                 talk = talkState,
                 onTalkShown = { talkState = false },
-                ask = askState,
                 intentEpoch = intentEpochState,
                 forceOnboarding = BuildConfig.DEBUG && intent?.hasExtra("debug_onboarding") == true,
                 forceWhatsNew = BuildConfig.DEBUG && intent?.hasExtra("debug_whats_new") == true,

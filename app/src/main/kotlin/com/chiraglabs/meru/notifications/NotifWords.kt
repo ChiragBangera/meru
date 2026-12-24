@@ -11,11 +11,10 @@ import java.util.Locale
 /** A card's two lines. */
 data class CardWords(val title: String, val body: String)
 
-/** Where a habit sits in the day, for "Coffee done?" and "Before shower". */
+/** Where a habit sits in the day, for "Coffee done?" and "After coffee". */
 sealed interface Anchor {
     val name: String
     data class After(override val name: String) : Anchor
-    data class Before(override val name: String) : Anchor
 }
 
 /**
@@ -33,7 +32,6 @@ object NotifWords {
 
     fun nudgeTitle(name: String, anchor: Anchor?): String = when (anchor) {
         is Anchor.After -> "${anchor.name} done? Time ${subject(name)}."
-        is Anchor.Before -> "${anchor.name} soon. Time ${subject(name)}."
         null -> "Time ${subject(name)}."
     }
 
@@ -98,11 +96,12 @@ object NotifWords {
 
     // ── After an action: the card updates in place with Undo ─────────────
 
-    fun kept(name: String, onPlan: Boolean): CardWords =
-        CardWords("$name kept", if (onPlan) "On plan" else "Logged for today")
+    /** [lastNight]: tapped after midnight, and kept on the day before. */
+    fun kept(name: String, onPlan: Boolean, lastNight: Boolean = false): CardWords =
+        CardWords("$name kept", if (lastNight) "Logged for yesterday" else if (onPlan) "On plan" else "Logged for today")
 
-    fun timeLogged(name: String, minutes: Int, onPlan: Boolean): CardWords =
-        CardWords("$name · $minutes min logged", if (onPlan) "On plan · logged by hand" else "Logged by hand")
+    fun timeLogged(name: String, minutes: Int, onPlan: Boolean, lastNight: Boolean = false): CardWords =
+        CardWords("$name · $minutes min logged", if (lastNight) "Logged for yesterday" else if (onPlan) "On plan · logged by hand" else "Logged by hand")
 
     fun stepDone(habit: String, stepTitle: String, habitDone: Boolean): CardWords =
         if (habitDone) CardWords("$habit kept", "Last step done: $stepTitle") else CardWords("$habit · step done", stepTitle)
@@ -117,12 +116,6 @@ object NotifWords {
 
     fun checkInLogged(count: Int): CardWords =
         CardWords(if (count == 1) "Logged for last night" else (if (count == 2) "Both" else "All $count") + " logged for last night", "Marked logged later")
-
-    // ── Evening plan ─────────────────────────────────────────────────────
-
-    /** "Plan Wednesday". [voice]: it opens Meru listening; without it, Calendar. */
-    fun eveningPlan(weekday: String, voice: Boolean): CardWords =
-        CardWords("Plan $weekday", if (voice) "One minute: tell Meru what matters, and it finds the time" else "One minute: check tomorrow’s moments")
 
     /**
      * Sunday look-back (NotifCatalog): the week's on-plan share, then the one
@@ -142,9 +135,8 @@ object NotifWords {
 
     // ── Focus timer ──────────────────────────────────────────────────────
 
-    /** "Before shower", "After coffee"; null for a clock-time or any-time plan. */
+    /** "After coffee"; null for a clock-time or any-time plan. */
     fun planPhrase(anchor: Anchor?): String? = when (anchor) {
-        is Anchor.Before -> "Before ${anchor.name.lowercase()}"
         is Anchor.After -> "After ${anchor.name.lowercase()}"
         null -> null
     }

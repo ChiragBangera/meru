@@ -4,7 +4,6 @@ import com.chiraglabs.meru.calendar.Access
 import com.chiraglabs.meru.calendar.CalEvent
 import com.chiraglabs.meru.calendar.CalendarRead
 import com.chiraglabs.meru.calendar.CalendarSource
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.TaskEntity
 import org.junit.Assert.assertEquals
@@ -24,8 +23,7 @@ class CalendarEventsTest {
     private fun at(time: String) = LocalDateTime.parse(time).atZone(zone).toInstant().toEpochMilli()
     private val today = day("2026-12-22")
     private val now = at("2026-12-22T08:00")
-    private val moments = listOf(MomentEntity(id = 1, name = "Waking up", minuteOfDay = 7 * 60), MomentEntity(id = 2, name = "Bedtime", minuteOfDay = 22 * 60))
-    private val book = PlanBook(moments, emptyList(), emptyList(), emptyList(), emptyList(), zone)
+    private val book = PlanBook(emptyList(), emptyList(), emptyList(), emptyList(), zone)
     private val work = CalendarSource(1, "w", "sam@example.com", "Work", 0, canEdit = true, syncOn = true)
 
     private fun event(id: Long, title: String, from: String, to: String, free: Boolean = false) =
@@ -36,7 +34,7 @@ class CalendarEventsTest {
     )
     private fun google(vararg events: CalEvent) = CalendarRead(Access.ON, events.toList())
     private fun dayUi(read: CalendarRead, on: String = "2026-12-22", tasks: List<TaskEntity> = emptyList()) =
-        CalendarModel.day(emptyList(), emptyMap(), book, moments, tasks, day(on), today, now, false, zone = zone, google = read)
+        CalendarModel.day(emptyList(), emptyMap(), book, tasks, day(on), today, now, false, zone = zone, google = read)
     private fun weekUi(read: CalendarRead) = CalendarModel.week(emptyList(), emptyMap(), book, emptyList(), today, today, now, zone, read)
     private fun monthUi(read: CalendarRead) = CalendarModel.month(emptyList(), emptyMap(), book, emptyList(), today, today, now, zone, read)
 
@@ -129,13 +127,13 @@ class CalendarEventsTest {
 
     @Test fun freeTimeIsWhatIsLeftFromNowUntilBedtime() {
         val read = google(event(1, "Stand-up", "2026-12-22T09:00", "2026-12-22T09:15"), event(2, "Offsite", "2026-12-22T11:00", "2026-12-22T21:30"))
-        assertEquals(listOf(Gap(8 * 60, 9 * 60), Gap(9 * 60 + 15, 11 * 60)), dayUi(read).free)
+        assertEquals(listOf(Gap(8 * 60, 9 * 60), Gap(9 * 60 + 15, 11 * 60), Gap(21 * 60 + 30, 22 * 60 + 30)), dayUi(read).free)
         assertTrue(dayUi(read, "2026-12-21").free.isEmpty())
-        assertEquals(listOf(Gap(7 * 60, 22 * 60)), dayUi(read, "2026-12-23").free)
+        assertEquals(listOf(Gap(6 * 60 + 15, 22 * 60 + 30)), dayUi(read, "2026-12-23").free)
     }
 
     @Test fun anEventMarkedFreeLeavesTheTimeFree() =
-        assertEquals(listOf(Gap(8 * 60, 22 * 60)), dayUi(google(event(1, "FYI", "2026-12-22T11:00", "2026-12-22T21:30", free = true))).free)
+        assertEquals(listOf(Gap(8 * 60, 22 * 60 + 30)), dayUi(google(event(1, "FYI", "2026-12-22T11:00", "2026-12-22T21:30", free = true))).free)
 
     @Test fun aDayAwayMarkedBusyHasNoFreeTime() =
         assertTrue(dayUi(google(allDay(1, "Offsite", "2026-12-22", "2026-12-23", free = false))).free.isEmpty())

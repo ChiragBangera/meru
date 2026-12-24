@@ -51,9 +51,8 @@ class HabitHistoryViewModel(
         repository.effortSessionsForHabit(habitId),
         repository.watched.completions,
         repository.countEventsForHabit(habitId),
-        combine(repository.watched.planBook, repository.watched.moments) { b, m -> b to m },
-    ) { allHabits, sessions, completions, events, bookAndMoments ->
-        val (book, moments) = bookAndMoments
+        repository.watched.planBook,
+    ) { allHabits, sessions, completions, events, book ->
         val habit = allHabits.firstOrNull { it.id == habitId }
         val habitCompletions = completions.filter { it.habitId == habitId }
         val today = Schedule.startOfDayMillis(System.currentTimeMillis())
@@ -76,7 +75,6 @@ class HabitHistoryViewModel(
             HabitGroups.build(
                 habits = listOf(it),
                 book = book,
-                moments = moments,
                 completions = habitCompletions,
                 sessions = sessions,
                 countEvents = events,
@@ -122,33 +120,32 @@ class HabitHistoryViewModel(
 
     suspend fun undoResume(paused: HabitEntity) = repository.undoResume(paused)
 
-    fun toggleStep(index: Int) {
-        val habit = state.value.habit ?: return
-        viewModelScope.launch {
-            repository.toggleStep(habit, index)
-        }
+    /** A tap: on today, or on yesterday when it is after midnight and still yesterday's. [then] hears which. */
+    fun tap(habit: HabitEntity, then: (Repository.LogDay) -> Unit) {
+        viewModelScope.launch { then(repository.tap(habit)) }
+    }
+
+    fun undoTap(habit: HabitEntity, day: Long) {
+        viewModelScope.launch { repository.untap(habit, day) }
+    }
+
+    fun tapStep(habit: HabitEntity, index: Int, then: (Repository.LogDay) -> Unit) {
+        viewModelScope.launch { then(repository.tapStep(habit, index)) }
+    }
+
+    fun undoStep(habit: HabitEntity, index: Int, day: Long) {
+        viewModelScope.launch { repository.toggleStep(habit, index, day) }
+    }
+
+    fun tapAdd(habit: HabitEntity, amount: Double, then: (Repository.LogDay) -> Unit = {}) {
+        viewModelScope.launch { then(repository.tapAdd(habit, amount)) }
+    }
+
+    fun undoAdd(habit: HabitEntity, amount: Double, day: Long) {
+        viewModelScope.launch { repository.tapUndo(habit, day, amount) }
     }
 
     private fun todayMillis() = Schedule.startOfDayMillis(System.currentTimeMillis())
-
-    fun toggleCheckIn() {
-        val habit = state.value.habit ?: return
-        viewModelScope.launch {
-            if (com.chiraglabs.meru.data.hasChecklistFeature(habit.stepsJson) && state.value.steps.isNotEmpty()) {
-                repository.toggleAllSteps(habit)
-            } else {
-                repository.toggleCheckIn(habit, todayMillis())
-            }
-        }
-    }
-
-    /** Adds (or with a negative [value], takes back) effort for today. */
-    fun addToday(value: Double) {
-        val habit = state.value.habit ?: return
-        viewModelScope.launch {
-            if (value >= 0) repository.addEffort(habit, todayMillis(), value) else repository.removeEffort(habit, todayMillis(), -value)
-        }
-    }
 
     /**
      * Log a correction (HabitDetailCount): a negative [delta] takes back,
@@ -188,31 +185,6 @@ class HabitHistoryViewModel(
     fun updateSessionNote(sessionId: Long, note: String) {
         viewModelScope.launch {
             repository.addNoteToSession(sessionId, note)
-        }
-    }
-
-    fun addCountEvent(amount: Double, note: String = "") {
-        viewModelScope.launch {
-            val today = Schedule.startOfDayMillis(System.currentTimeMillis())
-            repository.addCountEvent(
-                habitId = habitId,
-                amount = amount,
-                source = CountEventSource.MANUAL,
-                day = today,
-                note = note,
-            )
-        }
-    }
-
-    fun logCorrection(delta: Double, note: String = "") {
-        viewModelScope.launch {
-            val today = Schedule.startOfDayMillis(System.currentTimeMillis())
-            repository.logCountCorrection(
-                habitId = habitId,
-                delta = delta,
-                day = today,
-                note = note,
-            )
         }
     }
 }

@@ -7,8 +7,7 @@ import com.chiraglabs.meru.ui.habits.ANYTIME_NUDGE_MINUTE
 import com.chiraglabs.meru.data.DayRows
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
-import com.chiraglabs.meru.data.MOMENT_NUDGE_MINUTES
-import com.chiraglabs.meru.data.MomentEntity
+import com.chiraglabs.meru.data.AFTER_NUDGE_MINUTES
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.Schedule
@@ -41,7 +40,7 @@ import java.util.Locale
 /**
  * Reads the same day Today draws and turns it into Meru's inputs: the habits
  * Today would show, tasks due today, the overdue ones, last night's open
- * check-ins, moments, settings and the running timer.
+ * check-ins, settings and the running timer.
  */
 object MeruSource {
 
@@ -82,14 +81,13 @@ object MeruSource {
         val completions = repo.completions.first()
         val countEvents = repo.countEvents.first()
         val sessions = repo.effortSessions.first()
-        val moments = repo.moments.first()
         val book = repo.planBook.first()
         val tasks = repo.tasks.first()
         val targets = DailyGoalStore(context).observeTargetsForDay(today).first()
 
         val rows = DayRows.build(today, habits, completions, countEvents, targets)
         val plans = HabitGroups.atMinute(
-            HabitGroups.build(allHabits.filter { !it.deleted }, book, moments, completions, sessions, countEvents, today, now, zone),
+            HabitGroups.build(allHabits.filter { !it.deleted }, book, completions, sessions, countEvents, today, now, zone),
             nowMinute,
         )
 
@@ -113,7 +111,7 @@ object MeruSource {
             val nudgeAt = when {
                 start == null -> ANYTIME_NUDGE_MINUTE
                 h.planKind == PlanKind.CLOCK.ordinal -> start
-                else -> (start + MOMENT_NUDGE_MINUTES).coerceAtMost(24 * 60 - 1)
+                else -> (start + AFTER_NUDGE_MINUTES).coerceAtMost(24 * 60 - 1)
             }
             items += MeruItem(
                 key = key,
@@ -123,7 +121,7 @@ object MeruSource {
                 nudgeAt = nudgeAt,
                 windowStart = start,
                 windowEnd = start?.let { it + h.windowMinutes },
-                anchor = info.anchor?.let { (if (info.anchorBefore) "before " else "after ") + it }.orEmpty(),
+                anchor = info.anchor?.let { "after $it" }.orEmpty(),
                 done = !h.isAccumulating && row.doneToday,
                 amount = if (h.isAccumulating) info.todayAmount else row.todayEffort,
                 target = row.effectiveTarget,
@@ -187,9 +185,7 @@ object MeruSource {
                 CheckIn(checkInKey(h.id), h.title, w?.startMinute, w?.endMinute)
             }
 
-        val sorted = moments.sortedBy { it.minuteOfDay }
-        val wake = sorted.firstOrNull()?.minuteOfDay ?: (7 * 60)
-        val bed = sorted.lastOrNull()?.minuteOfDay ?: (22 * 60 + 30)
+        val (wake, bed) = book.dayEnds(today, (context.applicationContext as MeruApp).planHours.state.value.hours?.until)
         val notif = NotifPrefs(context)
         val prefs = MeruPrefs(context)
 
@@ -215,16 +211,14 @@ object MeruSource {
             wakeMinute = wake,
             bedMinute = bed,
             quietOn = notif.quiet.first(),
-            eveningMinute = notif.eveningMinute.first(),
             morningOn = prefs.morningOn.first(),
-            eveningOn = prefs.eveningOn.first(),
             lookBackOn = prefs.lookBackOn.first(),
             isSunday = sunday,
             runningKey = timer?.habitId?.let(::habitKey),
             timesUp = finished?.let { TimesUp(habitKey(it.habitId), it.habitTitle, Math.round(it.seconds / 60.0).toInt().coerceAtLeast(1), it.endedAt, it.sessionId) },
             lookBack = if (sunday && nowMinute >= MeruEngine.LOOK_BACK_MINUTE - 60) lookBack(context, now, today, is24) else null,
             nightWords = nightWords(habits, tasks, book, if (nowMinute < wake) today else tomorrow, zone),
-            tomorrowWords = tomorrowWords(habits, book, moments, tomorrow, is24, zone),
+            tomorrowWords = tomorrowWords(habits, book, tomorrow, is24, zone),
             freeSlotMinute = freeSlot(items, tasks, today, tomorrow, nowMinute, bed, zone),
             strength = plans.entries.associate { (id, p) -> habitKey(id) to p.strength },
             run = plans.entries.associate { (id, p) -> habitKey(id) to onPlanRun(p.score.days, today) },
@@ -339,16 +333,14 @@ object MeruSource {
         return "$name · $n planned"
     }
 
-    /** All kept: "Wednesday starts with Meditate after coffee, 6:30". */
-    private fun tomorrowWords(habits: List<HabitEntity>, book: PlanBook, moments: List<MomentEntity>, tomorrow: Long, is24: Boolean, zone: ZoneId): String {
+    /** All kept: "Wednesday starts with Meditate, 6:30". */
+    private fun tomorrowWords(habits: List<HabitEntity>, book: PlanBook, tomorrow: Long, is24: Boolean, zone: ZoneId): String {
         val name = Instant.ofEpochMilli(tomorrow).atZone(zone).dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
         val first = habits.filter { Schedule.isScheduledOn(it, tomorrow) && !book.isRestDay(it.id, tomorrow) }
             .mapNotNull { h -> book.windowFor(h, tomorrow)?.let { h to it.startMinute } }
             .minByOrNull { it.second } ?: return ""
         val (h, start) = first
-        val moment = moments.firstOrNull { it.id == h.momentId }?.takeIf { h.planKind == PlanKind.MOMENT.ordinal }
-        val anchor = moment?.let { " " + (if ((h.planMinute ?: 0) < 0) "before " else "after ") + it.name.lowercase() }.orEmpty()
-        return "$name starts with ${h.title}$anchor, ${meruClock(start, is24)}"
+        return "$name starts with ${h.title}, ${meruClock(start, is24)}"
     }
 
     /** The next free half hour today: a :00 or :30 at least 30 min out, clear of habit windows and timed tasks. */
@@ -376,7 +368,6 @@ object MeruSource {
             book = repo.planBook.first(),
             completions = repo.completions.first(),
             sessions = repo.effortSessions.first(),
-            moments = repo.moments.first(),
             today = today,
             nowMillis = now,
             span = com.chiraglabs.meru.ui.effort.EffortSpan.WEEK,

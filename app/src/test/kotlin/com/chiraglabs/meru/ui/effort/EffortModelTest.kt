@@ -6,7 +6,6 @@ import com.chiraglabs.meru.data.CountEventEntity
 import com.chiraglabs.meru.data.EffortSessionEntity
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.TrackingMode
@@ -28,15 +27,13 @@ class EffortModelTest {
     private fun day(n: Long): Long = start.plusDays(n).atStartOfDay(zone).toInstant().toEpochMilli()
     private fun at(n: Long, minute: Int): Long = day(n) + minute * 60_000L
 
-    private val coffee = MomentEntity(id = 2, name = "Coffee", minuteOfDay = 6 * 60 + 30)
-    private val lunch = MomentEntity(id = 4, name = "Lunch", minuteOfDay = 13 * 60)
 
     private fun habit(
         id: Long,
         title: String = "h$id",
         tracking: TrackingMode = TrackingMode.DONE,
         target: Double = 1.0,
-        momentId: Long? = coffee.id,
+        planMinute: Int = 6 * 60 + 30,
         frequency: FrequencyMode = FrequencyMode.DAILY,
         timesPerWeek: Int = 3,
         accumulating: Boolean = false,
@@ -44,7 +41,7 @@ class EffortModelTest {
         deleted: Boolean = false,
     ) = HabitEntity(
         id = id, title = title, createdAt = day(0), trackingMode = tracking.ordinal, target = target,
-        planKind = PlanKind.MOMENT.ordinal, momentId = momentId, frequencyMode = frequency.ordinal,
+        planKind = PlanKind.CLOCK.ordinal, planMinute = planMinute, frequencyMode = frequency.ordinal,
         timesPerWeek = timesPerWeek, unit = unit, deleted = deleted, sortOrder = id.toInt(),
         countBehavior = if (accumulating) CountBehavior.ACCUMULATING.ordinal else CountBehavior.TARGETED.ordinal,
     )
@@ -73,8 +70,8 @@ class EffortModelTest {
         kept: Set<Long> = emptySet(),
         events: List<CountEventEntity> = emptyList(),
     ): EffortUi {
-        val book = PlanBook(listOf(coffee, lunch), habits.map { planVersionOf(it, day(0)) }, emptyList(), emptyList(), habits, zone)
-        return EffortModel.build(habits, book, logs.c, logs.s, listOf(coffee, lunch), day(today), now, span, focusThis, focusLast, focusNext, is24 = false, driftKept = kept, countEvents = events)
+        val book = PlanBook(habits.map { planVersionOf(it, day(0)) }, emptyList(), emptyList(), habits, zone)
+        return EffortModel.build(habits, book, logs.c, logs.s, day(today), now, span, focusThis, focusLast, focusNext, is24 = false, driftKept = kept, countEvents = events)
     }
 
     @Test
@@ -211,7 +208,7 @@ class EffortModelTest {
 
     @Test
     fun `drift finds starts that slid late and suggests moving the plan`() {
-        val read = habit(1, "Read", TrackingMode.COUNT, target = 20.0, momentId = lunch.id, unit = "pages")
+        val read = habit(1, "Read", TrackingMode.COUNT, target = 20.0, planMinute = 13 * 60, unit = "pages")
         val l = Logs()
         listOf(6L, 7L, 9L, 11L).forEachIndexed { i, n -> l.done(read, n, 21 * 60 + 40 + i * 15, 20.0) }
         l.done(read, 10, 13 * 60 + 5, 20.0)
@@ -221,12 +218,12 @@ class EffortModelTest {
         assertEquals("Planned 1 pm; you started between 9:40 and 10:25 pm.", d.detail)
         assertEquals(21 * 60 + 30, d.moveMinute)
         assertEquals("Move Read to 9:30 pm", d.moveLabel)
-        assertEquals("Keep after lunch", d.keepLabel)
+        assertEquals("Keep at 1 pm", d.keepLabel)
     }
 
     @Test
     fun `a kept suggestion stays quiet for the week`() {
-        val read = habit(1, "Read", momentId = lunch.id)
+        val read = habit(1, "Read", planMinute = 13 * 60)
         val l = Logs()
         listOf(6L, 7L, 9L).forEach { l.done(read, it, 22 * 60) }
         assertNotNull(build(listOf(read), l, today = 10).drift)

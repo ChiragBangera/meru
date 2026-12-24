@@ -112,7 +112,9 @@ fun LogAmountSheet(
     var pickEarlier by remember { mutableStateOf(false) }
     var note by rememberSaveable { mutableStateOf("") }
 
-    val day = if (whenAt == LogWhen.YESTERDAY) yesterday else today
+    // Now, after midnight, may still be last night.
+    val now by androidx.compose.runtime.produceState(today, habit) { value = repo.logDay(habit).day }
+    val day = when (whenAt) { LogWhen.NOW -> now; LogWhen.EARLIER -> today; LogWhen.YESTERDAY -> yesterday }
     val current = if (accumulating) {
         events.filter { it.habitId == habitId && it.day == day }.sumOf { it.amount }.coerceAtLeast(0.0)
     } else {
@@ -132,7 +134,7 @@ fun LogAmountSheet(
         }
         val v = amount.toDouble()
         val sign = if (add) "+" else "−"
-        val message = "$sign${Schedule.formatAmount(v)} ${LogAmountText.unitWord(unit, amount)}".trimEnd() +
+        val message = "$sign${Schedule.formatAmount(v)} ${LogAmountText.unitWord(unit, amount)}".trimEnd() + (if (whenAt == LogWhen.NOW && day != today) " for yesterday" else "") +
             if (accumulating) " · ${habit.title}" else " · ${Schedule.formatAmount(after)} of ${Schedule.formatAmount(goal)}"
         scope.launch {
             when {
@@ -173,7 +175,7 @@ fun LogAmountSheet(
                         modifier = Modifier.semantics { heading() },
                     )
                     Text(
-                        LogAmountText.subtitle(current, goal.takeIf { !accumulating }, after, whenAt == LogWhen.YESTERDAY),
+                        LogAmountText.subtitle(current, goal.takeIf { !accumulating }, after, day != today),
                         style = MeruMono.kicker.copy(fontSize = 12.sp, letterSpacing = 0.sp),
                         color = ink2,
                     )
@@ -229,7 +231,7 @@ fun LogAmountSheet(
                 }
             }
             Text(
-                LogAmountText.hint(add, accumulating, doses, current, goal, nowMinute, unit, is24, yesterday = whenAt == LogWhen.YESTERDAY),
+                LogAmountText.hint(add, accumulating, doses, current, goal, nowMinute, unit, is24, yesterday = day != today),
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 17.sp),
                 color = ink2,
                 textAlign = TextAlign.Center,
@@ -250,7 +252,7 @@ fun LogAmountSheet(
                 }
             }
             Text(
-                LogAmountText.whenNote(add, whenAt, amount, after, doses, nowMinute, earlierMinute, yesterdayWords, is24),
+                LogAmountText.whenNote(add, whenAt, amount, after, doses, nowMinute, earlierMinute, yesterdayWords, is24, lastNight = whenAt == LogWhen.NOW && day != today),
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                 color = ink2,
                 textAlign = TextAlign.Center,

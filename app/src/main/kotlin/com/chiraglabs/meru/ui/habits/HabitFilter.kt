@@ -13,15 +13,15 @@ data class HabitFilter(
     val kind: TypeChip = TypeChip.ALL,
     val show: Set<HabitShow> = DEFAULT_SHOW,
     val tagIds: Set<Long> = emptySet(),
-    val order: HabitSortMode = HabitSortMode.MOMENT,
+    val order: HabitSortMode = HabitSortMode.DAY,
 ) {
     val isDefault: Boolean
-        get() = kind == TypeChip.ALL && show == DEFAULT_SHOW && tagIds.isEmpty() && order == HabitSortMode.MOMENT
+        get() = kind == TypeChip.ALL && show == DEFAULT_SHOW && tagIds.isEmpty() && order == HabitSortMode.DAY
 
     /** How many things differ from the default, for the filter button's label. */
     val changes: Int
         get() = (if (kind != TypeChip.ALL) 1 else 0) + (if (show != DEFAULT_SHOW) 1 else 0) +
-            tagIds.size + (if (order != HabitSortMode.MOMENT) 1 else 0)
+            tagIds.size + (if (order != HabitSortMode.DAY) 1 else 0)
 
     companion object {
         val DEFAULT_SHOW = setOf(HabitShow.ACTIVE, HabitShow.PAUSED)
@@ -37,7 +37,7 @@ data class FilterItem(
     val tagIds: Set<Long>,
     val strength: Int?,
     val streak: Int,
-    /** Position in the by-moment list, so "First up" follows the list. */
+    /** Position in the list by time of day, so "First up" follows the list. */
     val rank: Int,
 )
 
@@ -63,7 +63,7 @@ object HabitFilters {
         HabitSortMode.ATTENTION -> items.sortedWith(compareBy({ it.strength ?: Int.MAX_VALUE }, { it.rank }))
         HabitSortMode.STREAK -> items.sortedWith(compareByDescending<FilterItem> { it.streak }.thenBy { it.rank })
         HabitSortMode.NAME -> items.sortedBy { it.name.lowercase() }
-        HabitSortMode.MOMENT -> items.sortedBy { it.rank }
+        HabitSortMode.DAY -> items.sortedBy { it.rank }
     }
 
     /** "Read 48 · Digital sunset 58 · Stretch 64 …", or "Nothing yet". */

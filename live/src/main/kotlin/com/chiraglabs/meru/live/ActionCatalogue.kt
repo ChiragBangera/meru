@@ -34,7 +34,7 @@ internal object ActionCatalogue {
         // When it was done: only if said, and which day only if it wasn't today. Also said once, in the instructions.
         val date = str()
         val at = str()
-        val whenDesc = str("HH:MM, after <moment or habit>, before <moment>, or anytime")
+        val whenDesc = str("HH:MM, after <habit>, or anytime")
         val remindAt = str("Untimed event: time that day, or none")
         val remindBefore = num("Minutes before; 0 = at the time, -1 = none")
         val alike = num("As in add_task")

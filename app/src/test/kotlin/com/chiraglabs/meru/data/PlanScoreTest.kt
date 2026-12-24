@@ -16,23 +16,21 @@ class PlanScoreTest {
     private fun day(n: Long): Long = start.plusDays(n).atStartOfDay(zone).toInstant().toEpochMilli()
     private fun at(n: Long, minute: Int): Long = day(n) + minute * 60_000L
 
-    private val coffee = MomentEntity(id = 2, name = "Coffee", minuteOfDay = 6 * 60 + 30)
 
     private fun habit(
         id: Long = 1,
         tracking: TrackingMode = TrackingMode.DONE,
         target: Double = 1.0,
         minimum: Double = 0.0,
-        kind: PlanKind = PlanKind.MOMENT,
-        momentId: Long? = coffee.id,
-        planMinute: Int? = null,
+        kind: PlanKind = PlanKind.CLOCK,
+        planMinute: Int? = 6 * 60 + 30,
         afterHabitId: Long? = null,
         frequency: FrequencyMode = FrequencyMode.DAILY,
         timesPerWeek: Int = 3,
         pausedAt: Long? = null,
     ) = HabitEntity(
         id = id, title = "h$id", createdAt = day(0), trackingMode = tracking.ordinal, target = target,
-        minimumAmount = minimum, planKind = kind.ordinal, momentId = momentId, planMinute = planMinute,
+        minimumAmount = minimum, planKind = kind.ordinal, planMinute = planMinute,
         afterHabitId = afterHabitId, frequencyMode = frequency.ordinal, timesPerWeek = timesPerWeek, pausedAt = pausedAt,
     )
 
@@ -41,7 +39,7 @@ class PlanScoreTest {
         versions: List<HabitPlanVersionEntity> = habits.map { planVersionOf(it, day(0)) },
         overrides: List<PlanOverrideEntity> = emptyList(),
         rest: List<RestDayEntity> = emptyList(),
-    ) = PlanBook(listOf(coffee), versions, overrides, rest, habits, zone)
+    ) = PlanBook(versions, overrides, rest, habits, zone)
 
     private fun done(h: HabitEntity, n: Long, minute: Int, value: Double = 1.0) =
         CompletionEntity(habitId = h.id, day = day(n), value = value, createdAt = at(n, minute)) to
@@ -51,7 +49,7 @@ class PlanScoreTest {
         PlanScore.score(h, b, logs.map { it.first }, logs.map { it.second }, day(today))
 
     @Test
-    fun `a start inside the moment's window is on plan, later is kept but off plan`() {
+    fun `a start inside the habit's window is on plan, later is kept but off plan`() {
         val h = habit()
         val s = score(h, book(listOf(h)), listOf(done(h, 0, 6 * 60 + 45), done(h, 1, 9 * 60)), today = 1)
         assertEquals(DayState.KEPT, s.days[0].state)
@@ -128,7 +126,7 @@ class PlanScoreTest {
 
     @Test
     fun `a changed plan scores past days against the old version`() {
-        val h = habit(kind = PlanKind.CLOCK, momentId = null, planMinute = 21 * 60)
+        val h = habit(kind = PlanKind.CLOCK, planMinute = 21 * 60)
         val versions = listOf(
             planVersionOf(h.copy(planKind = PlanKind.CLOCK.ordinal, planMinute = 7 * 60), day(0)),
             planVersionOf(h, day(2)),
@@ -140,7 +138,7 @@ class PlanScoreTest {
 
     @Test
     fun `just today moves only that day`() {
-        val h = habit(kind = PlanKind.CLOCK, momentId = null, planMinute = 7 * 60)
+        val h = habit(kind = PlanKind.CLOCK, planMinute = 7 * 60)
         val b = book(listOf(h), overrides = listOf(PlanOverrideEntity(habitId = 1, day = day(1), minute = 12 * 60, durationMinutes = 20)))
         assertEquals(12 * 60, b.windowFor(h, day(1))!!.startMinute)
         assertEquals(7 * 60, b.windowFor(h, day(2))!!.startMinute)
@@ -149,14 +147,14 @@ class PlanScoreTest {
     @Test
     fun `after a habit follows its start plus its length`() {
         val meditate = habit(id = 1, tracking = TrackingMode.MINUTES, target = 20.0)
-        val journal = habit(id = 2, kind = PlanKind.AFTER_HABIT, momentId = null, afterHabitId = 1)
+        val journal = habit(id = 2, kind = PlanKind.AFTER_HABIT, afterHabitId = 1)
         val b = book(listOf(meditate, journal))
         assertEquals(6 * 60 + 50, b.windowFor(journal, day(0))!!.startMinute)
     }
 
     @Test
     fun `any time is on plan when the goal is met`() {
-        val h = habit(kind = PlanKind.ANYTIME, momentId = null, tracking = TrackingMode.COUNT, target = 8.0)
+        val h = habit(kind = PlanKind.ANYTIME, tracking = TrackingMode.COUNT, target = 8.0)
         val s = score(h, book(listOf(h)), listOf(done(h, 0, 1300, 8.0)), today = 1)
         assertNull(s.days[0].window)
         assertTrue(s.days[0].onPlan)
@@ -183,5 +181,16 @@ class PlanScoreTest {
         val little = score(h, book(listOf(h)), month + done(h, 10, 6 * 60 + 35, value = 1.0), today = 10).strength
         assertTrue(most > before)
         assertEquals(before, little, 1e-9)
+    }
+
+    @Test
+    fun `the day runs from the usual start to the usual end, wider for what is planned outside it`() {
+        fun ends(vararg at: Int, until: Int? = null) = dayEnds(at.map { PlanWindow(it, 40) }, until).let { it.wake to it.bed }
+        assertEquals(DAY_STARTS_MINUTE to DAY_ENDS_MINUTE, ends())
+        assertEquals("an early run", 5 * 60 to DAY_ENDS_MINUTE, ends(5 * 60, 13 * 60))
+        assertEquals("a late one", DAY_STARTS_MINUTE to 23 * 60 + 40, ends(23 * 60))
+        assertEquals("past midnight it is the end of the night before", DAY_STARTS_MINUTE to DAY_ENDS_MINUTE, ends(30))
+        assertEquals("Your hours decide", DAY_STARTS_MINUTE to 60, ends(23 * 60, until = 60))
+        assertEquals(24 * 60, DayEnds(375, 60).lastMinute)
     }
 }

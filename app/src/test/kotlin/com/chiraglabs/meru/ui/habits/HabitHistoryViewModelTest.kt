@@ -159,13 +159,13 @@ class HabitHistoryViewModelTest {
         assertEquals(0.0, initialState.lifetimeCount, 0.01)
 
         // Add 15 reps
-        vm.addCountEvent(15.0, note = "Morning set")
+        vm.tapAdd(habit, 15.0)
 
         val updatedState = vm.state.first { it.lifetimeCount == 15.0 }
         assertEquals(15.0, updatedState.lifetimeCount, 0.01)
 
         // Add another 15 reps to reach 30
-        vm.addCountEvent(15.0, note = "Evening set")
+        vm.tapAdd(habit, 15.0)
         val finalState = vm.state.first { it.lifetimeCount == 30.0 }
         assertEquals(30.0, finalState.lifetimeCount, 0.01)
     }

@@ -10,7 +10,6 @@ import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,10 +40,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.chiraglabs.meru.data.clockRange
 import com.chiraglabs.meru.data.clockWords
@@ -220,35 +216,11 @@ fun DayView(
             ui.starts.forEach { s ->
                 StartDotMark(habitAccent(s.habit).main, Modifier.offset(x = 57.dp, y = (timeline.y(s.minute) - 5).dp).zIndex(4f))
             }
-            // Blocks keep their own times; a moment's label finds room around them.
             val strips = remember(ui.blocks) { lanes(ui.blocks) }
             val tops = remember(timeline, ui.blocks) { blockTops(timeline, ui.blocks, strips) }
-            fun clear(y: Float): Boolean = ui.blocks.none { bl ->
-                val t = tops[bl.key] ?: return@none false
-                y + 16f > t && y < t + blockHeight(timeline, bl.from, bl.to)
-            }
-            ui.moments.forEach { m ->
-                val y = timeline.y(m.minute)
-                MomentDiamond(Modifier.offset(x = 57.dp, y = (y - 5).dp).zIndex(4f))
-                // On its line when that's free, else just above the block there, else just below it.
-                val cover = ui.blocks.firstOrNull { b ->
-                    val t = tops[b.key] ?: return@firstOrNull false
-                    y + 8f > t && y - 8f < t + blockHeight(timeline, b.from, b.to)
-                }
-                val labelY = when {
-                    cover == null -> y - 8f
-                    clear((tops[cover.key] ?: y) - 17f) -> (tops[cover.key] ?: y) - 17f
-                    else -> (tops[cover.key] ?: 0f) + blockHeight(timeline, cover.from, cover.to) + 2f
-                }
-                Row(Modifier.offset(x = 78.dp, y = labelY.dp).zIndex(2f), verticalAlignment = Alignment.CenterVertically) {
-                    Text(m.name, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.ExtraBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(6.dp))
-                    Text(clockWords(m.minute, is24), style = MonoMeta, color = ink3)
-                }
-            }
             if (moved == null && addingHere == null) ui.free.forEach { gap ->
                 val label = gap.label(ui.blocks) ?: return@forEach
-                FreeTime(timeline, gap, label, is24, clear = { y -> ui.moments.none { kotlin.math.abs(timeline.y(it.minute) - y) < 16f } }) { onAddAt(gap.start) }
+                FreeTime(timeline, gap, label, is24) { onAddAt(gap.start) }
             }
             ui.blocks.forEach { b ->
                 val lane = strips[b.key] ?: Lane(0, 1)

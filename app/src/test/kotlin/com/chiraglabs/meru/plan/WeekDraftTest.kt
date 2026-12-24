@@ -7,7 +7,6 @@ import com.chiraglabs.meru.calendar.CalendarSource
 import com.chiraglabs.meru.data.CompletionEntity
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.PlanOverrideEntity
@@ -33,7 +32,6 @@ class WeekDraftTest {
     private val saturday = tuesday.plusDays(4)
     private val sunday = tuesday.plusDays(5)
     private fun millis(d: LocalDate, minute: Int = 0) = d.atStartOfDay(zone).toInstant().toEpochMilli() + minute * 60_000L
-    private val moments = listOf(MomentEntity(id = 1, name = "Waking up", minuteOfDay = 390), MomentEntity(id = 7, name = "Bedtime", minuteOfDay = 1350))
     private val hours = Hours(DayOfWeek.entries.take(5).toSet(), start = 570, end = 1110, after = 30, until = 1410, before = 30)
     private val source = CalendarSource(1, "a|Personal", "a", "Personal", 0, canEdit = true, syncOn = true)
 
@@ -54,10 +52,10 @@ class WeekDraftTest {
         habits: List<HabitEntity> = emptyList(), tasks: List<TaskEntity> = emptyList(), events: List<CalEvent> = emptyList(), done: List<CompletionEntity> = emptyList(),
         overrides: List<PlanOverrideEntity> = emptyList(), from: LocalDate = tuesday, to: LocalDate = sunday, busy: List<Busy> = emptyList(),
     ): List<Facts> {
-        val book = PlanBook(moments, habits.map { planVersionOf(it, it.createdAt) }, overrides, emptyList(), habits, zone)
+        val book = PlanBook(habits.map { planVersionOf(it, it.createdAt) }, overrides, emptyList(), habits, zone)
         val scores = habits.associate { it.id to PlanScore.score(it, book, done, emptyList(), millis(tuesday)) }
         return generateSequence(from) { it.plusDays(1) }.takeWhile { it <= to }.map {
-            PlanThings.of(it, tuesday.atTime(18, 30), habits, scores, book, moments, tasks, CalendarRead(Access.ON, events), Planning(hours), null, zone, busy)
+            PlanThings.of(it, tuesday.atTime(18, 30), habits, scores, book, tasks, CalendarRead(Access.ON, events), Planning(hours), null, zone, busy)
         }.toList()
     }
 

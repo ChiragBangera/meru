@@ -139,7 +139,7 @@ class MeruApp : Application(), Configuration.Provider {
                 database.invalidationTracker
                     .createFlow(
                         "habits", "habit_completions", "tasks", "count_events", "plan_overrides",
-                        "rest_days", "moments", "habit_plan_versions", emitInitialState = true,
+                        "rest_days", "habit_plan_versions", emitInitialState = true,
                     ).map { },
                 com.chiraglabs.meru.timer.TimerStateHolder.state.map { it?.habitId }.distinctUntilChanged().drop(1).map { },
             ).debounce(500).collect {

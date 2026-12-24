@@ -59,7 +59,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.chiraglabs.meru.MainActivity
 import com.chiraglabs.meru.MeruApp
 import com.chiraglabs.meru.data.HabitEntity
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.ui.components.PrimaryButton
 import com.chiraglabs.meru.ui.components.MeruSegmented
 import com.chiraglabs.meru.ui.components.MeruSheet
@@ -126,7 +125,6 @@ private fun CaptureScreen(shared: Shared, shortcut: String?, onFinish: () -> Uni
     val is24 = DateFormat.is24HourFormat(ctx)
 
     val habits by repo.habits.collectAsStateWithLifecycle(initialValue = null)
-    val moments by repo.moments.collectAsStateWithLifecycle(initialValue = emptyList<MomentEntity>())
     var recent by remember { mutableStateOf<List<Long>>(emptyList()) }
     LaunchedEffect(Unit) { recent = repo.recentlySavedForHabitIds() }
     val practices = remember(habits, recent) { SharePractices.ordered(habits.orEmpty(), recent) }
@@ -158,7 +156,7 @@ private fun CaptureScreen(shared: Shared, shortcut: String?, onFinish: () -> Uni
                 onMode = { mode = it },
                 whenChoice = whenChoice,
                 onWhen = { whenChoice = it },
-                whenLine = ShareWhens.line(whenChoice, moments, LocalDateTime.now(), is24),
+                whenLine = ShareWhens.line(whenChoice, LocalDateTime.now(), is24),
                 practices = if (showAll) practices else practices.take(SharePractices.SHOWN),
                 hasMore = !showAll && practices.size > SharePractices.SHOWN,
                 onMore = { showAll = true },
@@ -170,7 +168,7 @@ private fun CaptureScreen(shared: Shared, shortcut: String?, onFinish: () -> Uni
                     if (name.isEmpty()) return@Editing
                     scope.launch {
                         added = if (mode == Mode.TASK) {
-                            val due = ShareWhens.due(whenChoice, moments, LocalDateTime.now())
+                            val due = ShareWhens.due(whenChoice, LocalDateTime.now())
                             val task = TaskDraft(title = name, notes = link.orEmpty(), day = due.day, minute = due.minute).toTask(null)
                             val id = repo.saveTask(task)
                             ShareShortcuts.reportUsed(ctx, null)

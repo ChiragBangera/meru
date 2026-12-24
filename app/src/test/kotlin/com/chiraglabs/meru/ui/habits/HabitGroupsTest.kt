@@ -4,7 +4,6 @@ import com.chiraglabs.meru.data.CompletionEntity
 import com.chiraglabs.meru.data.EffortSessionEntity
 import com.chiraglabs.meru.data.FrequencyMode
 import com.chiraglabs.meru.data.HabitEntity
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.PlanKind
 import com.chiraglabs.meru.data.TrackingMode
@@ -19,26 +18,25 @@ class HabitGroupsTest {
     private val zone = ZoneOffset.UTC
     private val monday = LocalDate.of(2026, 10, 12)
     private fun day(n: Long) = monday.plusDays(n).atStartOfDay(zone).toInstant().toEpochMilli()
-    private val coffee = MomentEntity(id = 2, name = "Coffee", minuteOfDay = 6 * 60 + 30)
 
     private fun habit(id: Long, kind: PlanKind, minute: Int? = null, after: Long? = null, freq: FrequencyMode = FrequencyMode.DAILY, tracking: TrackingMode = TrackingMode.DONE) =
         HabitEntity(
             id = id, title = "h$id", createdAt = day(-10), planKind = kind.ordinal,
-            momentId = if (kind == PlanKind.MOMENT) coffee.id else null, planMinute = minute, afterHabitId = after,
+            planMinute = minute ?: (6 * 60 + 30).takeIf { kind == PlanKind.CLOCK }, afterHabitId = after,
             frequencyMode = freq.ordinal, trackingMode = tracking.ordinal, target = if (tracking == TrackingMode.MINUTES) 20.0 else 1.0,
         )
 
     private fun build(habits: List<HabitEntity>, completions: List<CompletionEntity> = emptyList(), sessions: List<EffortSessionEntity> = emptyList(), nowMinute: Int = 12 * 60) =
         HabitGroups.build(
             habits,
-            PlanBook(listOf(coffee), habits.map { planVersionOf(it, day(-10)) }, emptyList(), emptyList(), habits, zone),
-            listOf(coffee), completions, sessions, emptyList(), day(0), day(0) + nowMinute * 60_000L, zone,
+            PlanBook(habits.map { planVersionOf(it, day(-10)) }, emptyList(), emptyList(), habits, zone),
+            completions, sessions, emptyList(), day(0), day(0) + nowMinute * 60_000L, zone,
         )
 
     @Test
     fun `habits fall into the week's groups by when they start`() {
         val hs = listOf(
-            habit(1, PlanKind.MOMENT),
+            habit(1, PlanKind.CLOCK),
             habit(2, PlanKind.CLOCK, 10 * 60),
             habit(3, PlanKind.CLOCK, 15 * 60),
             habit(4, PlanKind.CLOCK, 22 * 60),
@@ -56,7 +54,7 @@ class HabitGroupsTest {
 
     @Test
     fun `a chain reads top to bottom`() {
-        val meditate = habit(1, PlanKind.MOMENT, tracking = TrackingMode.MINUTES)
+        val meditate = habit(1, PlanKind.CLOCK, tracking = TrackingMode.MINUTES)
         val journal = habit(2, PlanKind.AFTER_HABIT, after = 1)
         val stretch = habit(3, PlanKind.CLOCK, 6 * 60 + 40)
         val info = build(listOf(meditate, journal, stretch))
@@ -67,14 +65,14 @@ class HabitGroupsTest {
 
     @Test
     fun `an open window with nothing logged is now`() {
-        val h = habit(1, PlanKind.MOMENT)
+        val h = habit(1, PlanKind.CLOCK)
         assertEquals(DialKind.NOW, build(listOf(h), nowMinute = 6 * 60 + 45).getValue(1).dial)
         assertEquals(DialKind.RING, build(listOf(h), nowMinute = 8 * 60).getValue(1).dial)
     }
 
     @Test
     fun `this week counts the last 7 days`() {
-        val h = habit(1, PlanKind.MOMENT, tracking = TrackingMode.MINUTES)
+        val h = habit(1, PlanKind.CLOCK, tracking = TrackingMode.MINUTES)
         val logs = listOf(
             CompletionEntity(habitId = 1, day = day(-7), value = 30.0),
             CompletionEntity(habitId = 1, day = day(-6), value = 20.0),

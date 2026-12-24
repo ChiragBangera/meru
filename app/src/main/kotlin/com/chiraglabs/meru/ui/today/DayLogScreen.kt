@@ -38,6 +38,8 @@ import java.time.format.DateTimeFormatter
 internal data class LogRow(
     val key: String, val at: Long, val title: String, val detail: String,
     val checked: Boolean = false, val editable: Boolean = false, val timeKnown: Boolean = true,
+    /** The day its check-off is kept on, when it has one. */
+    val day: Long? = null,
 )
 
 /** A meal and the check it created are one row. An unticked meal remains in the log. */
@@ -58,14 +60,14 @@ internal fun logRows(
             DayLogKind.DRINK -> "Drink"
         }
         val status = if (h != null) "${h.habitTitle} checked off" else "Logged only"
-        add(LogRow("d${e.id}", e.at, name, listOf(e.what, status).filter { it.isNotBlank() }.joinToString(" · "), h != null, true))
+        add(LogRow("d${e.id}", e.at, name, listOf(e.what, status).filter { it.isNotBlank() }.joinToString(" · "), h != null, true, day = h?.day))
     }
     notes.forEach { add(LogRow("n${it.id}", it.createdAt, "Note", it.text)) }
     tasks.forEach { add(LogRow("t${it.id}", it.completedAt, it.titleSnapshot, "Task completed", checked = true)) }
     sessions.filterNot { it.id in linked }.forEach { s ->
         val check = s.source == EffortSource.CHECKIN.ordinal
         if (!check && s.minutes == 0.0) return@forEach // Counts have their own records.
-        val trusted = !s.loggedLater && Schedule.startOfDayMillis(s.startedAt) == s.day
+        val trusted = !s.loggedLater && Schedule.timeKnown(s.startedAt, s.day)
         val step = s.note.startsWith("Step: ")
         val detail = when {
             step -> s.note
@@ -73,7 +75,7 @@ internal fun logRows(
             else -> "${Schedule.formatAmount(s.minutes)} min"
         }
         add(LogRow("s${s.id}", if (trusted) s.startedAt else s.day, s.habitTitle, detail,
-            check, check && !step && trusted, trusted))
+            check, check && !step && trusted, trusted, s.day))
     }
     counts.filter { it.amount != 0.0 }.forEach { c ->
         val h = titles[c.habitId] ?: return@forEach
@@ -82,6 +84,17 @@ internal fun logRows(
         add(LogRow("c${c.id}", if (timed) c.createdAt else c.day, h.title, "$value ${h.unitLabel ?: h.unit}".trim(), timeKnown = timed))
     }
 }.sortedByDescending { it.at }
+
+/** [minutes] of the clock for something at [at], on its own date, or on the day it is kept for ([day]) and the night after it. */
+internal fun retimed(at: Long, day: Long?, minutes: Int, now: Long, zone: ZoneId): Long {
+    val was = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+    val kept = day?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+    fun on(date: LocalDate) = date.atTime(minutes / 60, minutes % 60).atZone(zone).toInstant().toEpochMilli()
+    if (kept == null) return on(was)
+    if (minutes >= com.chiraglabs.meru.data.DAY_STARTS_MINUTE) return on(kept)
+    // A small hour is that day's own morning or the night after it: the one nearer to the time it had.
+    return listOf(on(kept), on(kept.plusDays(1))).filter { it <= now }.minByOrNull { kotlin.math.abs(it - at) } ?: on(was)
+}
 
 @Composable
 internal fun DayLogScreen(repo: Repository, onReports: () -> Unit, onBack: () -> Unit) {
@@ -158,7 +171,7 @@ internal fun DayLogScreen(repo: Repository, onReports: () -> Unit, onBack: () ->
     rows?.firstOrNull { it.key == editing && it.editable }?.let { row ->
         val local = Instant.ofEpochMilli(row.at).atZone(zone)
         TimeOfDayDialog("${row.title} time", local.hour * 60 + local.minute, onConfirm = { minutes ->
-            val at = local.toLocalDate().atTime(minutes / 60, minutes % 60).atZone(zone).toInstant().toEpochMilli()
+            val at = retimed(row.at, row.day, minutes, System.currentTimeMillis(), zone)
             val id = row.key.drop(1).toLong()
             scope.launch {
                 try {

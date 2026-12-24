@@ -62,7 +62,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -157,10 +156,10 @@ fun CountChip(label: String, count: Int, selected: Boolean, onClick: () -> Unit)
     }
 }
 
-/** A group label's mark: diamond on a moment, circle otherwise, square for Paused. */
-enum class GroupMark { DIAMOND, CIRCLE, SQUARE }
+/** A group label's mark: a circle, or a square for Paused. */
+enum class GroupMark { CIRCLE, SQUARE }
 
-/** "MORNING · after coffee, 6:30 am". */
+/** "MORNING · from 6:30 am". */
 @Composable
 fun GroupLabel(label: String, note: String?, mark: GroupMark, top: androidx.compose.ui.unit.Dp = 20.dp) {
     Row(
@@ -171,7 +170,6 @@ fun GroupLabel(label: String, note: String?, mark: GroupMark, top: androidx.comp
         Box(
             Modifier
                 .size(9.dp)
-                .rotate(if (mark == GroupMark.DIAMOND) 45f else 0f)
                 .clip(if (mark == GroupMark.CIRCLE) CircleShape else RoundedCornerShape(2.dp))
                 .background(Roles.ink3),
         )
@@ -189,7 +187,7 @@ fun GroupLabel(label: String, note: String?, mark: GroupMark, top: androidx.comp
 }
 
 /** The note beside a group's label. */
-fun groupNote(group: HabitGroup, rows: List<Pair<HabitEntity, HabitPlanInfo>>, is24: Boolean, momentMinute: (Long) -> Int?): String? {
+fun groupNote(group: HabitGroup, rows: List<Pair<HabitEntity, HabitPlanInfo>>, is24: Boolean): String? {
     val infos = rows.map { it.second }
     return when (group) {
         HabitGroup.RUNNING -> "running total, no daily target"
@@ -198,19 +196,12 @@ fun groupNote(group: HabitGroup, rows: List<Pair<HabitEntity, HabitPlanInfo>>, i
             if (h.frequencyMode == FrequencyMode.WEEKLY.ordinal) "any ${maxOf(h.timesPerWeek, 1)} days" else "any ${maxOf(h.timesPerMonth, 1)} days a month"
         } ?: "a few times a week"
         else -> {
-            // The first habit's moment names the group: "after coffee, 06:30", "before bedtime, 22:30".
-            val first = infos.firstOrNull() ?: return null
-            val minute = first.momentId?.let(momentMinute)
-            if (first.momentId != null && first.anchor != null && minute != null) {
-                (if (first.anchorBefore) "before " else "after ") + first.anchor + ", " + clockWords(minute, is24)
-            } else {
-                infos.mapNotNull { it.start }.minOrNull()?.let { "from ${clockWords(it, is24)}" }
-            }
+            infos.mapNotNull { it.start }.minOrNull()?.let { "from ${clockWords(it, is24)}" }
         }
     }
 }
 
-/** "Daily · 20 min · after coffee". */
+/** "Daily · 20 min · 6:30 am". */
 fun rowLine(h: HabitEntity, info: HabitPlanInfo?, linkedTag: String?, is24: Boolean): String {
     val days = when (h.frequencyMode) {
         FrequencyMode.WEEKDAYS.ordinal -> when (h.weekdays) {
@@ -238,8 +229,7 @@ fun rowLine(h: HabitEntity, info: HabitPlanInfo?, linkedTag: String?, is24: Bool
         else -> if (steps.isNotEmpty()) "${steps.size} steps" else null
     }
     val whenWords = when {
-        info?.anchor != null && info.afterHabitId != null -> "after ${info.anchor}"
-        info?.anchor != null -> (if (info.anchorBefore) "before " else "after ") + info.anchor
+        info?.anchor != null -> "after ${info.anchor}"
         info?.start != null -> clockWords(info.start, is24)
         else -> null
     }
@@ -280,7 +270,7 @@ fun LibraryRow(
     onEdit: () -> Unit,
     onDial: () -> Unit,
     onDialLong: () -> Unit,
-    onStep: (index: Int) -> Unit = {},
+    onStep: (index: Int, close: () -> Unit) -> Unit = { _, _ -> },
 ) {
     val h = row.habit
     val accent = habitAccent(h)

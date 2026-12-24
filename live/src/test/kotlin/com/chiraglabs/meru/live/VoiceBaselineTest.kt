@@ -50,11 +50,11 @@ class VoiceBaselineTest {
         val REFERENCE = listOf(
             "ff608d577ba33ce1a2199fe389ba0d7f84782b9574c22bb597c07f14d464e1a0",
             "b2abbda45693a94400496ab3045dffa7cb64743b2c8b62c61d1d1c38457da421",
-            "1cfa580588b35a2317a55f52e2e6edfe357ff7ef4ca2955a1e0381f6c96ee830",
-            "8ea99c6af2b2da84646fdeaa59b7eaf2e336681cb8eb3ebaadfadab7172921b1",
-            "a72d1c884d1aef7945b9b24155d83f7e301e18e767e73a3a06ed3c99bf120a80",
-            "585cad5e9a7ec5952e99d0869fcf3d1b504c99dfb289e3664a6d980340d2ed89",
-            "51e20f56f5bb717c8c0d5c1a5fee41bf988c29567dcc2d4322eb8c5203ed0ca3",
+            "cad676130888eb7cd92c3a86285456f77875193c79d660e3ac439bb85ec16db9",
+            "022d702c84ac016218678a4b9a4d2ad0eab71cc6af6cdf0cfb4726d1e090b8fa",
+            "dec181a5baf219b5ead7dd51126c342e2dbbeaf868289812783657608e3d964e",
+            "dfeb9947da4761e7935ab2853601a514b614100fe2c80f5c6647cb273fa8dd2f",
+            "09c5d669ee5504724bb93afeea1ce1839d19040d85afb5873321ddbf929ea79f",
         )
     }
 }

@@ -44,7 +44,7 @@ internal fun reportEvents(
     return logs + sessions.mapNotNull { session ->
         val topic = topics[session.habitId] ?: return@mapNotNull null
         if (session.id in linked || session.source != EffortSource.CHECKIN.ordinal || session.loggedLater ||
-            session.note.startsWith("Step: ") || Schedule.startOfDayMillis(session.startedAt) != session.day) return@mapNotNull null
+            session.note.startsWith("Step: ") || !Schedule.timeKnown(session.startedAt, session.day)) return@mapNotNull null
         DayLogEntity(id = -session.id, kind = topic.kind.ordinal, at = session.startedAt, sessionId = session.id,
             createdAt = session.startedAt, label = if (topic.kind == DayLogKind.MEAL) topic.key else "")
     }

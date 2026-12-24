@@ -3,7 +3,6 @@ package com.chiraglabs.meru.notifications
 import android.app.AlarmManager
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import com.chiraglabs.meru.data.DEFAULT_MOMENTS
 import com.chiraglabs.meru.data.HabitEntity
 import com.chiraglabs.meru.data.PlanBook
 import com.chiraglabs.meru.data.PlanItem
@@ -42,7 +41,7 @@ class PlannedReminderTest {
     )
 
     private fun rings(h: HabitEntity, remind: Boolean, minute: Int = 1185): List<Int> {
-        val book = PlanBook(DEFAULT_MOMENTS, emptyList(), listOf(PlanOverrideEntity(habitId = 7, day = today, minute = minute, durationMinutes = 45, remind = remind)), emptyList(), listOf(h))
+        val book = PlanBook(emptyList(), listOf(PlanOverrideEntity(habitId = 7, day = today, minute = minute, durationMinutes = 45, remind = remind)), emptyList(), listOf(h))
         val times = ReminderPolicy.dayTimes(listOf(h), book, today)
         return ReminderPolicy.alarmsForToday(listOf(h), emptyList(), today, at(600), times).map { ((it.fireAt - today) / 60_000L).toInt() }.sorted()
     }
@@ -68,7 +67,7 @@ class PlannedReminderTest {
 
     @Test fun `a missed one isn't rung late a second time`() {
         val h = habit(reminder = 540, usual = 540)
-        val book = PlanBook(DEFAULT_MOMENTS, emptyList(), listOf(PlanOverrideEntity(habitId = 7, day = today, minute = 1185, durationMinutes = 45, remind = true)), emptyList(), listOf(h))
+        val book = PlanBook(emptyList(), listOf(PlanOverrideEntity(habitId = 7, day = today, minute = 1185, durationMinutes = 45, remind = true)), emptyList(), listOf(h))
         val times = ReminderPolicy.dayTimes(listOf(h), book, today)
         assertEquals(emptyList<Any>(), ReminderPolicy.overdueHabitCatchUps(listOf(h), emptyList(), today, at(600), times))
     }

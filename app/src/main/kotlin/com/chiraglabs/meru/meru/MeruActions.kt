@@ -13,7 +13,6 @@ import com.chiraglabs.meru.data.Schedule
 import com.chiraglabs.meru.data.TaskEntity
 import com.chiraglabs.meru.data.TrackingMode
 import com.chiraglabs.meru.data.clockWords
-import com.chiraglabs.meru.data.stepsFor
 import com.chiraglabs.meru.notifications.QuickHaptics
 import com.chiraglabs.meru.timer.SessionTimerService
 import com.chiraglabs.meru.timer.TimerStateHolder
@@ -53,7 +52,6 @@ object MeruActions {
         org.json.JSONObject().apply {
             put("planKind", h.planKind)
             put("planMinute", h.planMinute ?: org.json.JSONObject.NULL)
-            put("momentId", h.momentId ?: org.json.JSONObject.NULL)
             put("afterHabitId", h.afterHabitId ?: org.json.JSONObject.NULL)
             put("reminderMinutes", h.reminderMinutes ?: org.json.JSONObject.NULL)
             if (ov != null) put("override", org.json.JSONObject().apply {
@@ -69,7 +67,6 @@ object MeruActions {
         val h = now.copy(
             planKind = o.optInt("planKind", now.planKind),
             planMinute = intOrNull("planMinute"),
-            momentId = longOrNull("momentId"),
             afterHabitId = longOrNull("afterHabitId"),
             reminderMinutes = intOrNull("reminderMinutes"),
         )
@@ -141,39 +138,22 @@ object MeruActions {
             }
             MeruAction.DONE -> {
                 val h = habit() ?: return
-                repo.completeCheckIn(h, today)
+                val on = repo.logDay(h, now)
+                repo.completeCheckIn(h, on.day, now)
+                if (on.lastNight) toast(context, on.said(if (on.already) "Already kept ${h.title}" else "Kept ${h.title}"))
             }
             MeruAction.STEP_DONE, MeruAction.ALL_STEPS -> {
                 val h = habit() ?: return
-                val steps = stepsFor(h.stepsJson, today)
-                val all = com.chiraglabs.meru.data.decodeSteps(h.stepsJson, forDay = today)
-                val open = all.indices.filter { idx -> !all[idx].done && all[idx].appliesOn(today) }
-                val ticking = if (act == MeruAction.ALL_STEPS) open else open.take(1)
-                if (ticking.isEmpty() || steps.isEmpty()) return
-                for (idx in ticking) repo.completeStep(h, idx, today)
-                val u = undo(UndoKind.STEPS, key!!).putExtra(X_DAY, today).putExtra(X_INDEXES, ticking.toIntArray())
-                val after = repo.allHabits.first().firstOrNull { it.id == h.id } ?: h
-                val left = com.chiraglabs.meru.data.decodeSteps(after.stepsJson, forDay = today).count { !it.done && it.appliesOn(today) }
+                val on = repo.logDay(h, now)
+                val all = com.chiraglabs.meru.data.decodeSteps(h.stepsJson, forDay = on.day)
+                val open = all.indices.filter { idx -> !all[idx].done && all[idx].appliesOn(on.day) }
+                if (!on.already) for (idx in if (act == MeruAction.ALL_STEPS) open else open.take(1)) repo.completeStep(h, idx, on.day)
+                if (on.lastNight) toast(context, on.said(if (on.already) "Already kept ${h.title}" else if (act == MeruAction.ALL_STEPS) "Kept ${h.title}" else "Step ticked"))
             }
             MeruAction.PLUS -> {
                 val h = habit() ?: return
-                val n = amount.coerceAtLeast(1).toDouble()
-                if (h.isAccumulating) {
-                    repo.addCountEvent(habitId = h.id, amount = n, source = CountEventSource.NOTIFICATION, day = today)
-                } else {
-                    repo.addEffort(h, today, n, source = CountEventSource.NOTIFICATION)
-                }
-                val u = undo(if (h.isAccumulating) UndoKind.TOTAL else UndoKind.PLUS, key!!).putExtra(X_DAY, today).putExtra(X_AMOUNT, amount)
-                val loaded = MeruSource.load(context)
-                val item = loaded.inputs.items.firstOrNull { it.key == key }
-                if (item?.done == true) {
-                } else {
-                    val words = item?.let {
-                        // A running total has no goal: "+1 problem · 3 today".
-                        val stand = if (it.kind == MeruKind.TOTAL) "${num(it.amount)} today" else "${num(it.amount)} of ${num(it.target)}"
-                        "${MeruEngine.plusLabel(it, amount)} · $stand"
-                    } ?: "+$amount"
-                }
+                val on = repo.tapAdd(h, amount.coerceAtLeast(1).toDouble(), CountEventSource.NOTIFICATION, now)
+                if (on.lastNight) toast(context, on.said("+${amount.coerceAtLeast(1)} · ${h.title}"))
             }
             MeruAction.CHECKIN_YES -> {
                 val h = habit() ?: return
@@ -218,7 +198,7 @@ object MeruActions {
                 val h = habit() ?: return
                 val all = com.chiraglabs.meru.data.decodeSteps(h.stepsJson, forDay = today)
                 if (amount !in all.indices) return
-                repo.toggleStep(h, amount, today)
+                repo.tapStep(h, amount, now).let { if (it.lastNight) toast(context, it.said("Step ticked")) }
             }
             MeruAction.MINUS -> {
                 val h = habit() ?: return
@@ -236,6 +216,11 @@ object MeruActions {
             MeruAction.CHECKIN_GO_THROUGH, MeruAction.OPEN_TASKS, MeruAction.SHAPE_TOMORROW, MeruAction.LOOK_BACK, MeruAction.OPEN_ITEM -> Unit
         }
         if (haptic) QuickHaptics.tick(context)
+    }
+
+    /** The widget shows today, so what goes on yesterday is said. */
+    private suspend fun toast(context: Context, words: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+        android.widget.Toast.makeText(context.applicationContext, words, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun undo(kind: UndoKind, key: String) = Intent().putExtra(X_UNDO, kind.name).putExtra(X_KEY, key)

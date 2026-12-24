@@ -127,7 +127,6 @@ fun SettingsScreen(
     var showOnTimePicker by remember { mutableStateOf(false) }
     var showOffTimePicker by remember { mutableStateOf(false) }
     var soundsOpen by rememberSaveable { mutableStateOf(false) }
-    var showYourDaySheet by remember { mutableStateOf(false) }
     var showHours by rememberSaveable { mutableStateOf(false) }
     val planHours = (context.applicationContext as com.chiraglabs.meru.MeruApp).planHours
     val planning by planHours.state.collectAsStateWithLifecycle()
@@ -151,12 +150,10 @@ fun SettingsScreen(
     DisposableEffect(Unit) { onDispose { TimerChimePlayer.stopPreview() } }
 
     val notifPrefs = remember { com.chiraglabs.meru.notifications.NotifPrefs(context) }
-    val eveningMinute by notifPrefs.eveningMinute.collectAsStateWithLifecycle(initialValue = com.chiraglabs.meru.notifications.EVENING_PLAN_MINUTE)
     val kindsOn by notifPrefs.all.collectAsStateWithLifecycle(initialValue = emptyMap())
     val quietOn by notifPrefs.quiet.collectAsStateWithLifecycle(initialValue = true)
     val masterOn by notifPrefs.master.collectAsStateWithLifecycle(initialValue = true)
     val backup by remember { BackupPrefs(context).state }.collectAsStateWithLifecycle(initialValue = BackupState())
-    var pickEvening by remember { mutableStateOf(false) }
     var pickLanding by remember { mutableStateOf(false) }
     var pickTarget by remember { mutableStateOf(false) }
     var pickReminder by remember { mutableStateOf(false) }
@@ -229,24 +226,11 @@ fun SettingsScreen(
         SectionLabel("Your day")
         AppPanel {
             AppRow(
-                title = "Your day's moments",
-                subtitle = momentsSummary(state.moments, is24Hour),
-                divider = false,
-                chevron = true,
-                onClick = { showYourDaySheet = true },
-            )
-            AppRow(
                 title = "Your hours",
                 subtitle = com.chiraglabs.meru.plan.PlanWords.hours(planning.hours, is24Hour),
+                divider = false,
                 chevron = true,
                 onClick = { showHours = true },
-            )
-            AppRow(
-                title = "Evening plan",
-                subtitle = "A minute to plan tomorrow",
-                value = clockWords(eveningMinute, is24Hour),
-                valueMono = true,
-                onClick = { pickEvening = true },
             )
             AppRow(
                 title = "Open the app on",
@@ -473,20 +457,6 @@ fun SettingsScreen(
             onDismiss = { pickLanding = false },
         )
     }
-    if (pickEvening) {
-        com.chiraglabs.meru.ui.components.TimeOfDayDialog(
-            title = "Evening plan",
-            initialMinutes = eveningMinute,
-            onConfirm = { m ->
-                pickEvening = false
-                scope.launch {
-                    notifPrefs.setEveningMinute(m)
-                    com.chiraglabs.meru.notifications.NotificationScheduler(context).rescheduleAll()
-                }
-            },
-            onDismiss = { pickEvening = false },
-        )
-    }
     if (showOnTimePicker) {
         com.chiraglabs.meru.ui.components.TimeOfDayDialog(
             title = "Dark from",
@@ -549,19 +519,10 @@ fun SettingsScreen(
             dismissButton = { MeruDialogDismissButton(onClick = { showTrimDialog = false }) },
         )
     }
-    if (showYourDaySheet) {
-        YourDaySheet(
-            moments = state.moments,
-            momentUse = state.momentUse,
-            onSave = vm::saveMoment,
-            onDelete = vm::deleteMoment,
-            onDismiss = { showYourDaySheet = false },
-        )
-    }
     if (showHours) {
         val today = LocalDate.now()
         com.chiraglabs.meru.ui.calendar.HoursSheet(
-            planning, state.moments, today, is24Hour,
+            planning, today, is24Hour,
             onSave = { hours, works, remind ->
                 planHours.save(hours)
                 works?.let { planHours.work(today, it) }

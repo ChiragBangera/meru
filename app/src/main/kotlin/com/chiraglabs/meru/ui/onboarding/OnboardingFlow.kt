@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -83,24 +84,20 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chiraglabs.meru.MeruApp
 import com.chiraglabs.meru.data.HabitEntity
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.TrackingMode
 import com.chiraglabs.meru.data.clockWords
 import com.chiraglabs.meru.notifications.NotifKind
-import com.chiraglabs.meru.notifications.NotifPrefs
 import com.chiraglabs.meru.ui.components.MeruSwitch
 import com.chiraglabs.meru.ui.components.TimeOfDayDialog
 import com.chiraglabs.meru.ui.components.habitImageVector
 import com.chiraglabs.meru.ui.components.rememberIs24Hour
 import com.chiraglabs.meru.ui.habits.HabitEditorSheet
-import com.chiraglabs.meru.ui.settings.UsuallyWell
 import com.chiraglabs.meru.ui.theme.Elevation
 import com.chiraglabs.meru.ui.theme.HabitAccentPalette
 import com.chiraglabs.meru.ui.theme.MotionTokens
@@ -129,7 +126,7 @@ fun OnboardingFlow(onDone: () -> Unit) {
     val app = LocalContext.current.applicationContext as MeruApp
     val context = LocalContext.current
     val vm: OnboardingViewModel = viewModel(
-        factory = OnboardingViewModelFactory(app.repository, app.settings, NotifPrefs(context)),
+        factory = OnboardingViewModelFactory(app.repository, app.settings),
     )
     val draft by vm.draft.collectAsStateWithLifecycle()
     // A fresh install's first screen is fully drawn as soon as it shows.
@@ -537,13 +534,10 @@ private fun PracticeCard(name: String, line: String, icon: String, colorKey: Str
 
 @Composable
 private fun TimeScreen(vm: OnboardingViewModel, draft: OnboardDraft, onBack: () -> Unit, onNext: () -> Unit) {
-    val moments by vm.moments.collectAsStateWithLifecycle()
     val is24 = rememberIs24Hour()
     val cur = draft.current ?: draft.picks.firstOrNull() ?: return
     val starter = Starters.byId(cur) ?: return
     val plan = draft.plans[cur] ?: return
-    val moment = moments.firstOrNull { it.id == plan.momentId } ?: moments.firstOrNull() ?: return
-    val minute = vm.minuteOf(moment)
     val idx = draft.picks.indexOf(cur)
     val next = draft.picks.getOrNull(idx + 1)?.let { Starters.byId(it) }
     var picking by remember { mutableStateOf(false) }
@@ -593,54 +587,25 @@ private fun TimeScreen(vm: OnboardingViewModel, draft: OnboardDraft, onBack: () 
         }
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp)) {
             Text("When will you do it?", style = h1(), color = ink, modifier = Modifier.semantics { heading() })
-            Text(OnboardWords.tieLine(starter.name), style = body(13.5, 20), color = ink2, modifier = Modifier.padding(top = 6.dp))
+            Text(OnboardWords.timeLine(starter.name), style = body(13.5, 20), color = ink2, modifier = Modifier.padding(top = 6.dp))
         }
-        Text(
-            "RIGHT AFTER",
-            style = body(12.0, 16, FontWeight.ExtraBold).copy(letterSpacing = 0.6.sp),
-            color = ink,
-            modifier = Modifier.padding(start = 20.dp, top = 16.dp).semantics { heading() },
-        )
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            moments.chunked(3).forEach { row ->
-                // A chip that wraps at a large font keeps its row the same height.
-                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { m ->
-                        val on = m.id == moment.id
-                        val shape = RoundedCornerShape(18.dp)
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .heightIn(min = 36.dp)
-                                .then(if (on) Modifier else Modifier.elevation(Elevation.E1, shape))
-                                .clip(shape)
-                                .background(if (on) ink else card)
-                                .clickable(role = Role.RadioButton) { vm.setMoment(cur, m.id) }
-                                .semantics { selected = on }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                OnboardWords.moment(m).chip,
-                                style = body(13.5, 18, FontWeight.ExtraBold),
-                                color = if (on) MaterialTheme.colorScheme.background else ink,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                }
+        Row(
+            Modifier.padding(start = 20.dp, end = 16.dp, top = 16.dp).fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("WHAT TIME", style = body(12.0, 16, FontWeight.ExtraBold).copy(letterSpacing = 0.6.sp), color = ink)
+                Text("Tap the time to set it exactly.", style = body(12.0, 16), color = ink2, modifier = Modifier.padding(top = 2.dp))
             }
+            AmountStepper(
+                text = clockWords(plan.minute, is24),
+                onLess = { vm.setMinute(cur, plan.minute - 15) },
+                onMore = { vm.setMinute(cur, plan.minute + 15) },
+                less = "15 minutes earlier",
+                more = "15 minutes later",
+                onText = { picking = true },
+            )
         }
-        Spacer(Modifier.height(8.dp))
-        UsuallyWell(
-            name = OnboardWords.moment(moment).well,
-            minute = minute,
-            is24 = is24,
-            onMinute = { vm.shiftMoment(moment.id, it) },
-            onPick = { picking = true },
-        )
         OnboardWords.amountLabel(starter)?.let { label ->
             Row(
                 Modifier.padding(start = 20.dp, end = 16.dp, top = 14.dp).fillMaxWidth(),
@@ -665,34 +630,36 @@ private fun TimeScreen(vm: OnboardingViewModel, draft: OnboardDraft, onBack: () 
         ) {
             Text("YOUR PLAN", style = body(11.5, 15, FontWeight.ExtraBold).copy(letterSpacing = 0.6.sp), color = saffronText)
             Text(
-                OnboardWords.sentence(starter, moment, plan.amount),
+                OnboardWords.sentence(starter, plan, is24),
                 style = body(19.0, 26, FontWeight.ExtraBold).copy(letterSpacing = (-0.2).sp),
                 color = ink,
                 modifier = Modifier.padding(top = 6.dp),
             )
-            Text(OnboardWords.calendarLine(moment, minute, is24), style = body(12.0, 17), color = ink2, modifier = Modifier.padding(top = 6.dp))
+            Text(OnboardWords.calendarLine(plan, is24), style = body(12.0, 17), color = ink2, modifier = Modifier.padding(top = 6.dp))
         }
     }
     if (picking) {
         TimeOfDayDialog(
-            title = moment.name,
-            initialMinutes = minute,
-            onConfirm = { vm.shiftMoment(moment.id, it); picking = false },
+            title = starter.name,
+            initialMinutes = plan.minute,
+            onConfirm = { vm.setMinute(cur, it); picking = false },
             onDismiss = { picking = false },
         )
     }
 }
 
 @Composable
-private fun AmountStepper(text: String, onLess: () -> Unit, onMore: () -> Unit) {
+private fun AmountStepper(text: String, onLess: () -> Unit, onMore: () -> Unit, less: String = "Less", more: String = "More", onText: (() -> Unit)? = null) {
     val shape = RoundedCornerShape(22.dp)
     Row(
         Modifier.heightIn(min = 44.dp).elevation(Elevation.E1, shape).clip(shape).background(card),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StepperKey("−", "Less", onLess)
-        Text(text, style = MeruMono.kicker.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold), color = ink, textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 72.dp))
-        StepperKey("+", "More", onMore)
+        StepperKey("−", less, onLess)
+        Text(text, style = MeruMono.kicker.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold), color = ink, textAlign = TextAlign.Center, modifier = Modifier
+            .then(if (onText != null) Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClickLabel = "Pick an exact time", onClick = onText).wrapContentHeight() else Modifier)
+            .widthIn(min = 72.dp))
+        StepperKey("+", more, onMore)
     }
 }
 
@@ -708,15 +675,11 @@ private fun StepperKey(glyph: String, label: String, onClick: () -> Unit) {
 
 @Composable
 private fun RemindScreen(vm: OnboardingViewModel, draft: OnboardDraft, onBack: () -> Unit, onNext: () -> Unit) {
-    val moments by vm.moments.collectAsStateWithLifecycle()
-    val evening by vm.eveningMinute.collectAsStateWithLifecycle()
     val is24 = rememberIs24Hour()
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onNext() }
     val planned = draft.picks.mapNotNull { id ->
         val s = Starters.byId(id) ?: return@mapNotNull null
-        val p = draft.plans[id] ?: return@mapNotNull null
-        val m = moments.firstOrNull { it.id == p.momentId } ?: return@mapNotNull null
-        Triple(s, p, m)
+        s to (draft.plans[id] ?: return@mapNotNull null)
     }
     StepPage(
         // The reminders page is a side step after "Not now" on Meet Meru: the bar stays on step 2.
@@ -737,11 +700,11 @@ private fun RemindScreen(vm: OnboardingViewModel, draft: OnboardDraft, onBack: (
         },
     ) {
         Kicker("REMINDERS", modifier = Modifier.padding(start = 20.dp, top = 10.dp))
-        planned.firstOrNull()?.let { (s, p, m) -> LockPreview(s, p, m, vm.minuteOf(m), is24) }
+        planned.firstOrNull()?.let { (s, p) -> LockPreview(s, p, is24) }
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp)) {
-            Text("A nudge at the right moment", style = h1(), color = ink, modifier = Modifier.semantics { heading() })
+            Text("A nudge at the right time", style = h1(), color = ink, modifier = Modifier.semantics { heading() })
             Text(
-                "One reminder, timed to your moment. If you've already done it, Meru stays quiet.",
+                "One reminder, when it’s time. If you've already done it, Meru stays quiet.",
                 style = body(13.5, 20),
                 color = ink2,
                 modifier = Modifier.padding(top = 6.dp),
@@ -751,16 +714,9 @@ private fun RemindScreen(vm: OnboardingViewModel, draft: OnboardDraft, onBack: (
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp).fillMaxWidth().elevation(Elevation.E1, shape).clip(shape).background(card)) {
             SwitchRow(
                 title = "Practice reminders",
-                line = if (planned.isEmpty()) "At each habit’s moment" else OnboardWords.reminderLine(planned.map { (s, _, m) -> s.name to OnboardWords.slot(m, vm.minuteOf(m)) }, is24),
+                line = if (planned.isEmpty()) "At each habit’s time" else OnboardWords.reminderLine(planned.map { (s, p) -> s.name to p.minute }, is24),
                 on = draft.practiceReminders,
                 onChange = vm::setPracticeReminders,
-            )
-            Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-            SwitchRow(
-                title = "Evening plan",
-                line = clockWords(evening, is24) + " · one minute to plan tomorrow",
-                on = draft.eveningPlan,
-                onChange = vm::setEveningPlan,
             )
         }
     }
@@ -785,9 +741,9 @@ private fun SwitchRow(title: String, line: String, on: Boolean, onChange: (Boole
 
 /** The lock screen with the first pick's nudge, in the shade's own words. Decoration for TalkBack. */
 @Composable
-private fun LockPreview(starter: Starter, plan: PickPlan, moment: MomentEntity, minute: Int, is24: Boolean) {
-    val slot = OnboardWords.slot(moment, minute)
-    val words = OnboardWords.lockCard(starter, moment, minute, plan.amount, is24)
+private fun LockPreview(starter: Starter, plan: PickPlan, is24: Boolean) {
+    val slot = plan.minute
+    val words = OnboardWords.lockCard(starter, plan, is24)
     val today = LocalDate.now()
     val clock = if (is24) "%02d:%02d".format(Locale.US, slot / 60, slot % 60)
     else "%d:%02d".format(Locale.US, (slot / 60 % 12).let { if (it == 0) 12 else it }, slot % 60)
@@ -837,14 +793,10 @@ private fun LockPreview(starter: Starter, plan: PickPlan, moment: MomentEntity, 
 
 @Composable
 private fun FirstDayScreen(vm: OnboardingViewModel, draft: OnboardDraft, own: List<HabitEntity>, onBack: () -> Unit, onEdit: () -> Unit, onStart: () -> Unit) {
-    val moments by vm.moments.collectAsStateWithLifecycle()
-    val evening by vm.eveningMinute.collectAsStateWithLifecycle()
     val today = LocalDate.now()
-    val tomorrow = today.plusDays(1).dayOfWeek.getDisplayName(DayStyle.FULL, Locale.getDefault())
     var starting by remember { mutableStateOf(false) }
     val picks = draft.picks.mapNotNull { id -> Starters.byId(id)?.let { s -> draft.plans[id]?.let { s to it } } }
-    val ownRows = own.mapNotNull { h -> ownRow(h, moments) }
-    val rows = FirstDay.rows(picks, moments, vm::minuteOf, ownRows, evening.takeIf { draft.eveningPlan }, tomorrow)
+    val rows = FirstDay.rows(picks, own.mapNotNull(::ownRow))
     StepPage(
         stepIndex = 3,
         onBack = onBack,
@@ -913,15 +865,14 @@ private fun FirstDayScreen(vm: OnboardingViewModel, draft: OnboardDraft, own: Li
 }
 
 /** A habit made with Make your own, placed on the first day by its nudge or set time. */
-private fun ownRow(h: HabitEntity, moments: List<MomentEntity>): Pair<MomentEntity?, DayRow.Practice>? {
+private fun ownRow(h: HabitEntity): DayRow? {
     val minute = h.reminderMinutes ?: h.planMinute?.takeIf { h.planKind == com.chiraglabs.meru.data.PlanKind.CLOCK.ordinal } ?: return null
     val line = when (h.trackingMode) {
         TrackingMode.MINUTES.ordinal -> "${h.target.toInt()} min"
         TrackingMode.COUNT.ordinal -> "${h.target.toInt()} ${h.unit}".trim()
         else -> "Once"
-    } + (moments.firstOrNull { it.id == h.momentId }?.let { " · " + OnboardWords.moment(it).phrase.replaceFirstChar { c -> c.lowercaseChar() } } ?: "")
-    val moment = moments.firstOrNull { it.id == h.momentId && h.planKind == com.chiraglabs.meru.data.PlanKind.MOMENT.ordinal }
-    return moment to DayRow.Practice(minute, null, h.id, h.title, line, h.icon, h.colorKey, TrackingMode.entries[h.trackingMode])
+    }
+    return DayRow(minute, null, h.id, h.title, line, h.icon, h.colorKey, TrackingMode.entries[h.trackingMode])
 }
 
 @Composable
@@ -938,25 +889,18 @@ private fun ExplainCard(title: String, text: String, modifier: Modifier, mark: @
 
 @Composable
 private fun DayRowView(row: DayRow, first: Boolean, last: Boolean) {
-    val isMoment = row is DayRow.Moment
-    val h: Dp = if (isMoment) 32.dp else 56.dp
     val rail = line
     val ink3 = Roles.ink3
-    val saffron = MaterialTheme.colorScheme.tertiary
-    val accent = (row as? DayRow.Practice)?.let { HabitAccentPalette.resolve(it.colorKey, it.habitId ?: 0L, isDarkScheme) }
+    val accent = HabitAccentPalette.resolve(row.colorKey, row.habitId ?: 0L, isDarkScheme)
     val cardColor = card
     Row(
-        Modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min = h).semantics(mergeDescendants = true) {},
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min = 56.dp).semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             OnboardWords.railTime(row.minute, rememberIs24Hour()),
-            style = MeruMono.kicker.copy(fontSize = if (isMoment) 11.sp else 12.sp),
-            color = when (row) {
-                is DayRow.Moment -> ink2
-                is DayRow.EveningPlan -> saffronText
-                else -> ink
-            },
+            style = MeruMono.kicker.copy(fontSize = 12.sp),
+            color = ink,
             textAlign = TextAlign.End,
             modifier = Modifier.width(52.dp),
         )
@@ -968,45 +912,20 @@ private fun DayRowView(row: DayRow, first: Boolean, last: Boolean) {
             val top = if (first) mid else 0f
             val bottom = if (last) mid else size.height
             drawLine(rail, Offset(x, top), Offset(x, bottom), 2.dp.toPx())
-            when (row) {
-                is DayRow.Moment -> withTransform({ rotate(45f, Offset(x, mid)) }) {
-                    val s = 10.dp.toPx()
-                    drawRoundRect(ink3, Offset(x - s / 2, mid - s / 2), Size(s, s), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
-                }
-                else -> {
-                    val r = 6.dp.toPx()
-                    drawCircle(cardColor, r, Offset(x, mid))
-                    drawCircle(if (row is DayRow.EveningPlan) saffron else accent?.main ?: ink3, r - 1.dp.toPx(), Offset(x, mid), style = Stroke(2.dp.toPx()))
-                }
-            }
+            val r = 6.dp.toPx()
+            drawCircle(cardColor, r, Offset(x, mid))
+            drawCircle(accent.main, r - 1.dp.toPx(), Offset(x, mid), style = Stroke(2.dp.toPx()))
         }
         Spacer(Modifier.width(8.dp))
-        when (row) {
-            is DayRow.Moment -> Text(row.name, style = body(12.5, 16, FontWeight.Bold), color = ink2, modifier = Modifier.weight(1f))
-            is DayRow.Practice -> {
-                Box(Modifier.size(34.dp).clip(CircleShape).background(accent!!.container), contentAlignment = Alignment.Center) {
-                    Icon(habitImageVector(row.icon), null, tint = accent.main, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(row.name, style = body(14.5, 19, FontWeight.ExtraBold), color = ink)
-                    Text(row.line, style = body(12.0, 16), color = ink2)
-                }
-                StaticDial(row.tracking)
-            }
-            is DayRow.EveningPlan -> {
-                val wash = MaterialTheme.colorScheme.tertiaryContainer
-                val st = saffronText
-                Box(Modifier.size(34.dp).clip(CircleShape).background(wash), contentAlignment = Alignment.Center) {
-                    Canvas(Modifier.size(18.dp)) { boardIcon(MOON, st, 2f) }
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Plan ${row.weekday}", style = body(14.5, 19, FontWeight.ExtraBold), color = ink)
-                    Text("One minute to plan tomorrow", style = body(12.0, 16), color = ink2)
-                }
-            }
+        Box(Modifier.size(34.dp).clip(CircleShape).background(accent.container), contentAlignment = Alignment.Center) {
+            Icon(habitImageVector(row.icon), null, tint = accent.main, modifier = Modifier.size(18.dp))
         }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(row.name, style = body(14.5, 19, FontWeight.ExtraBold), color = ink)
+            Text(row.line, style = body(12.0, 16), color = ink2)
+        }
+        StaticDial(row.tracking)
     }
 }
 

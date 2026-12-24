@@ -19,32 +19,26 @@ class DayRowsTest {
     private val today = day(0)
     private fun at(minute: Int) = today + minute * 60_000L
 
-    private val waking = MomentEntity(id = 1, name = "Waking up", minuteOfDay = 6 * 60 + 15)
-    private val coffee = MomentEntity(id = 2, name = "Coffee", minuteOfDay = 6 * 60 + 30)
-    private val lunch = MomentEntity(id = 4, name = "Lunch", minuteOfDay = 13 * 60)
-    private val bedtime = MomentEntity(id = 7, name = "Bedtime", minuteOfDay = 22 * 60 + 30)
-    private val moments = listOf(waking, coffee, lunch, bedtime)
 
     private fun habit(
         id: Long,
         title: String,
         kind: PlanKind,
         minute: Int? = null,
-        moment: MomentEntity? = null,
         tracking: TrackingMode = TrackingMode.DONE,
         target: Double = 1.0,
         steps: List<HabitStep> = emptyList(),
     ) = HabitEntity(
-        id = id, title = title, createdAt = day(-10), planKind = kind.ordinal, momentId = moment?.id, planMinute = minute,
+        id = id, title = title, createdAt = day(-10), planKind = kind.ordinal, planMinute = minute,
         trackingMode = tracking.ordinal, target = target, frequencyMode = FrequencyMode.DAILY.ordinal,
         stepsJson = encodeSteps(steps),
     )
 
-    private val meditate = habit(1, "Meditate", PlanKind.MOMENT, 0, coffee, TrackingMode.MINUTES, 20.0)
+    private val meditate = habit(1, "Meditate", PlanKind.CLOCK, 6 * 60 + 30, TrackingMode.MINUTES, 20.0)
     private val stretch = habit(2, "Stretch", PlanKind.CLOCK, 7 * 60 + 30, tracking = TrackingMode.MINUTES, target = 10.0)
-    private val read = habit(3, "Read", PlanKind.MOMENT, 20, lunch, TrackingMode.COUNT, 20.0)
+    private val read = habit(3, "Read", PlanKind.CLOCK, 13 * 60 + 20, TrackingMode.COUNT, 20.0)
     private val water = habit(4, "Water", PlanKind.ANYTIME, tracking = TrackingMode.COUNT, target = 8.0)
-    private val sunset = habit(5, "Digital sunset", PlanKind.MOMENT, -30, bedtime)
+    private val sunset = habit(5, "Digital sunset", PlanKind.CLOCK, 22 * 60 + 0)
     private val journal = habit(
         6, "Journal", PlanKind.AFTER_HABIT,
         steps = listOf(HabitStep("Today’s top priority", done = true, lastDoneDay = today), HabitStep("Three lines"), HabitStep("Gratitude")),
@@ -98,12 +92,12 @@ class DayRowsTest {
         val now = at(13 * 60 + 30)
         val plans = HabitGroups.atMinute(
             HabitGroups.build(
-                habits, PlanBook(moments, habits.map { planVersionOf(it, day(-10)) }, emptyList(), emptyList(), habits, zone),
-                moments, completions, emptyList(), emptyList(), today, now, zone,
+                habits, PlanBook(habits.map { planVersionOf(it, day(-10)) }, emptyList(), emptyList(), habits, zone),
+                completions, emptyList(), emptyList(), today, now, zone,
             ),
             13 * 60 + 30,
         )
-        val ui = TodayModel.build(rows, plans, moments, emptyList(), today, now, is24 = true, zone = zone)
+        val ui = TodayModel.build(rows, plans, emptyList(), today, now, is24 = true, zone = zone)
         assertEquals(rows.count { it.doneToday }, ui.dayBar.kept)
         assertEquals("2/6", "${ui.dayBar.kept}/${ui.dayBar.planned}")
     }

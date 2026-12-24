@@ -36,7 +36,7 @@ fun StartOptions(
     val scope = rememberCoroutineScope()
     val snackbar = com.chiraglabs.meru.ui.components.LocalSnackbarHost.current
     var logging by rememberSaveable { mutableStateOf(false) }
-    val planWords = remember(info) { info?.anchor?.let { (if (info.anchorBefore) "before " else "after ") + it } }
+    val planWords = remember(info) { info?.anchor?.let { "after $it" } }
     if (logging) {
         LogTimeSheet(
             title = habit.title,

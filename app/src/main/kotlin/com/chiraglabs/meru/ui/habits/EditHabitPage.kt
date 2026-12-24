@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chiraglabs.meru.data.EffortSessionEntity
 import com.chiraglabs.meru.data.HabitEntity
-import com.chiraglabs.meru.data.MomentEntity
 import com.chiraglabs.meru.data.Pause
 import com.chiraglabs.meru.data.TagEntity
 import com.chiraglabs.meru.data.TrackingMode
@@ -117,7 +116,6 @@ internal fun EditMainPage(
     accentMain: Color,
     accentTint: Color,
     accentName: String,
-    moments: List<MomentEntity>,
     others: List<HabitEntity>,
     allTags: List<TagEntity>,
     is24: Boolean,
@@ -133,7 +131,7 @@ internal fun EditMainPage(
     if (onResume != null && initial.pausedAt != null) {
         PausedLine(initial, onResume)
     }
-    EditHero(initial, draft, history, accentMain, accentTint, moments, others)
+    EditHero(initial, draft, history, accentMain, accentTint, others)
 
     SectionLabel("The habit")
     AppPanel {
@@ -161,11 +159,11 @@ internal fun EditMainPage(
     }
 
     SectionLabel("Schedule")
-    val start = remember(draft, moments, others) { windowStart(draft.toHabit(initial, moments, others), moments, others) }
+    val start = remember(draft, others) { windowStart(draft.toHabit(initial, others), others) }
     AppPanel {
         EditRow("Days", draft.daysText(), null, divider = false, onClick = onSchedule)
-        EditRow("Time", draft.whenText(moments, others, is24), if (start != null) draft.planText(start, is24) else null, onClick = onSchedule)
-        EditRow("Reminder", editReminderValue(draft, initial, moments, others, is24), editReminderSub(draft), onClick = onSchedule)
+        EditRow("Time", draft.whenText(others, is24), if (start != null) draft.planText(start, is24) else null, onClick = onSchedule)
+        EditRow("Reminder", editReminderValue(draft, initial, others, is24), editReminderSub(draft), onClick = onSchedule)
         
     }
 
@@ -215,10 +213,10 @@ private fun trackingWord(t: TrackingMode, runningTotal: Boolean) = when (t) {
     TrackingMode.DONE -> "Check off"
 }
 
-private fun editReminderValue(d: HabitDraft, initial: HabitEntity, moments: List<MomentEntity>, others: List<HabitEntity>, is24: Boolean): String = when (d.reminder) {
+private fun editReminderValue(d: HabitDraft, initial: HabitEntity, others: List<HabitEntity>, is24: Boolean): String = when (d.reminder) {
     ReminderStyle.NONE -> "None"
     ReminderStyle.PACED -> if (d.isCount && !d.runningTotal) "Paced through the day" else "None"
-    ReminderStyle.AT -> "At " + com.chiraglabs.meru.data.clockWords(d.nudgeMinute(d.toHabit(initial, moments, others), moments, others), is24)
+    ReminderStyle.AT -> "At " + com.chiraglabs.meru.data.clockWords(d.nudgeMinute(d.toHabit(initial, others), others), is24)
 }
 
 private fun editReminderSub(d: HabitDraft): String? = when (d.reminder) {
@@ -234,7 +232,6 @@ private fun EditHero(
     history: HabitHistory,
     main: Color,
     tint: Color,
-    moments: List<MomentEntity>,
     others: List<HabitEntity>,
 ) {
     val shape = RoundedCornerShape(20.dp)
@@ -244,7 +241,7 @@ private fun EditHero(
         draft.isCount -> "${draft.target} ${draft.unit.ifBlank { "times" }} a day"
         else -> draft.daysText().lowercase()
     }
-    val whenWords = draft.whenText(moments, others, false).replaceFirstChar { it.lowercaseChar() }
+    val whenWords = draft.whenText(others, false).replaceFirstChar { it.lowercaseChar() }
     Row(
         Modifier
             .padding(horizontal = 16.dp)

@@ -41,25 +41,10 @@ class VoiceEntryTest {
         assertFalse(VoiceEntry.asksToTalk(VoiceEntry.intent(context, LiveWidget.TALK).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)))
     }
 
-    @Test fun theEveningReminderAsksToPlanTheDayItNamed() {
+    @Test fun theCardOnTodayAsksForTheDayItNames() {
         val tuesday = java.time.LocalDate.of(2026, 12, 22)
-        val open = VoiceEntry.plan(context, tuesday.plusDays(1))
-        assertTrue(VoiceEntry.asksToTalk(open))
-        assertEquals("Plan tomorrow.", VoiceEntry.asked(open, tuesday))
-        // Tapped after midnight, tomorrow is today.
-        assertEquals("Plan the rest of today.", VoiceEntry.asked(open, tuesday.plusDays(1)))
-        assertEquals("Plan the rest of today.", VoiceEntry.asked(open, tuesday.plusDays(3)))
-        assertFalse("it would overwrite the widget's", open.filterEquals(VoiceEntry.intent(context, LiveWidget.TALK)))
-        assertEquals(null, VoiceEntry.asked(VoiceEntry.intent(context, LiveWidget.TALK), tuesday))
-    }
-
-    @Test fun theEveningReminderOpensCalendarWithoutVoice() {
-        val wednesday = java.time.LocalDate.of(2026, 12, 23)
-        val calendar = com.chiraglabs.meru.notifications.HabitNotifier.eveningOpens(context, wednesday, voice = false)
-        assertFalse(VoiceEntry.asksToTalk(calendar))
-        assertEquals("calendar", calendar.getStringExtra(MainActivity.EXTRA_OPEN_TAB))
-        assertEquals(wednesday.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(), calendar.getLongExtra(MainActivity.EXTRA_CALENDAR_DAY, 0))
-        assertTrue(VoiceEntry.asksToTalk(com.chiraglabs.meru.notifications.HabitNotifier.eveningOpens(context, wednesday, voice = true)))
+        assertEquals("Plan the rest of today.", VoiceEntry.planWords(tuesday, tuesday))
+        assertEquals("Plan tomorrow.", VoiceEntry.planWords(tuesday.plusDays(1), tuesday))
     }
 
     @Test fun theOldVoiceScreenIsGoneFromMeru() {

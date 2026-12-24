@@ -20,7 +20,7 @@ class Repository(
     private val countEventDao: CountEventDao,
     private val completionDao: TaskCompletionDao? = null,
     private val runInTransaction: TransactionBlock = { block -> block() },
-    /** Plans, moments and weekly focus. Null in legacy test fakes. */
+    /** Plans and weekly focus. Null in legacy test fakes. */
     private val planDao: PlanDao? = null,
     /** The Board's named stages. Null in legacy test fakes (the four defaults). */
     private val stageDao: StageDao? = null,
@@ -70,23 +70,18 @@ class Repository(
     val taskCompletions: Flow<List<TaskCompletionEntity>>
         get() = completionDao?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList())
 
-    /** Your day: the moments habits can be planned after, in day order. */
-    val moments: Flow<List<MomentEntity>>
-        get() = planDao?.observeMoments() ?: kotlinx.coroutines.flow.flowOf(DEFAULT_MOMENTS)
-
-    /** Everything on-plan scoring needs, rebuilt whenever a plan, moment or rest day changes. */
+    /** Everything on-plan scoring needs, rebuilt whenever a plan or rest day changes. */
     val planBook: Flow<PlanBook>
         get() {
             val dao = planDao ?: return allHabits.map { habits ->
-                PlanBook(DEFAULT_MOMENTS, emptyList(), emptyList(), emptyList(), habits)
+                PlanBook(emptyList(), emptyList(), emptyList(), habits)
             }
             return kotlinx.coroutines.flow.combine(
-                dao.observeMoments(),
                 dao.observePlanVersions(),
                 dao.observePlanOverrides(),
                 dao.observeRestDays(),
                 allHabits,
-            ) { moments, versions, overrides, rest, habits -> PlanBook(moments, versions, overrides, rest, habits) }
+            ) { versions, overrides, rest, habits -> PlanBook(versions, overrides, rest, habits) }
         }
 
     /**
@@ -115,51 +110,14 @@ class Repository(
         val taskTagCrossRefs: Flow<List<TaskTagCrossRef>> = this@Repository.taskTagCrossRefs.shared()
         val countEvents: Flow<List<CountEventEntity>> = this@Repository.countEvents.shared()
         val taskCompletions: Flow<List<TaskCompletionEntity>> = this@Repository.taskCompletions.shared()
-        val moments: Flow<List<MomentEntity>> = this@Repository.moments.shared()
         val stages: Flow<List<StageEntity>> = this@Repository.stages.shared()
         val planBook: Flow<PlanBook> = (
             planDao?.let { dao ->
-                combine(moments, dao.observePlanVersions(), dao.observePlanOverrides(), dao.observeRestDays(), allHabits) { m, v, o, r, h ->
-                    PlanBook(m, v, o, r, h)
+                combine(dao.observePlanVersions(), dao.observePlanOverrides(), dao.observeRestDays(), allHabits) { v, o, r, h ->
+                    PlanBook(v, o, r, h)
                 }
-            } ?: allHabits.map { h -> PlanBook(DEFAULT_MOMENTS, emptyList(), emptyList(), emptyList(), h) }
+            } ?: allHabits.map { h -> PlanBook(emptyList(), emptyList(), emptyList(), h) }
         ).shared()
-    }
-
-    /** Adds or edits a moment. New moments go to the end of the day's order. */
-    suspend fun saveMoment(moment: MomentEntity) = runInTransaction {
-        val dao = planDao ?: return@runInTransaction
-        dao.putMoment(moment)
-        // A habit's single nudge follows its moment: 10 minutes after the window opens.
-        if (moment.id != 0L) {
-            habitDao.observeAllIncludingDeleted().first()
-                .filter { it.planKind == PlanKind.MOMENT.ordinal && it.momentId == moment.id && it.reminderMinutes != null }
-                .forEach { h ->
-                    val nudge = (moment.minuteOfDay + (h.planMinute ?: 0) + MOMENT_NUDGE_MINUTES).coerceIn(0, 24 * 60 - 1)
-                    if (nudge != h.reminderMinutes) habitDao.upsert(h.copy(reminderMinutes = nudge))
-                }
-        }
-    }
-
-    /**
-     * Removes a moment. Habits planned after it keep their time: they become
-     * clock plans at the moment's minute, from tomorrow, so past days still
-     * score against the moment they had.
-     */
-    suspend fun deleteMoment(moment: MomentEntity) = runInTransaction {
-        val dao = planDao ?: return@runInTransaction
-        habitDao.observeAllIncludingDeleted().first()
-            .filter { it.planKind == PlanKind.MOMENT.ordinal && it.momentId == moment.id }
-            .forEach { h ->
-                writeHabit(
-                    h.copy(
-                        planKind = PlanKind.CLOCK.ordinal,
-                        momentId = null,
-                        planMinute = (moment.minuteOfDay + (h.planMinute ?: 0)).coerceIn(0, 24 * 60 - 1),
-                    ),
-                )
-            }
-        dao.deleteMoment(moment.id)
     }
 
     /**
@@ -258,7 +216,6 @@ class Repository(
             writeHabit(
                 habit.copy(
                     planKind = PlanKind.CLOCK.ordinal,
-                    momentId = null,
                     afterHabitId = null,
                     planMinute = clamped,
                     reminderMinutes = habit.reminderMinutes?.let { clamped },
@@ -282,25 +239,6 @@ class Repository(
         val dao = planDao ?: return@runInTransaction
         dao.deletePlanOverride(habit.id, today, extra = false)
         before?.let { dao.putPlanOverride(it) }
-    }
-
-    /**
-     * Plan tomorrow: sets [day]'s one-day moves in one go. A habit mapped to
-     * null goes back to its plan's own time.
-     */
-    suspend fun setDayPlan(day: Long, minutes: Map<Long, Int?>) = runInTransaction {
-        val dao = planDao ?: return@runInTransaction
-        val book = planBook.first()
-        val habits = habitDao.observeAllIncludingDeleted().first().associateBy { it.id }
-        for ((id, minute) in minutes) {
-            val habit = habits[id] ?: continue
-            if (minute == null || book.plannedWindowFor(habit, day)?.startMinute == minute) {
-                dao.deletePlanOverride(id, day, extra = false)
-            } else {
-                val was = dao.getPlanOverride(id, day, extra = false)
-                dao.putPlanOverride(was?.copy(id = 0L, minute = minute) ?: PlanOverrideEntity(habitId = id, day = day, minute = minute, durationMinutes = book.lengthMinutes(habit)))
-            }
-        }
     }
 
     /**
@@ -1305,17 +1243,98 @@ class Repository(
     }
 
     /**
+     * The day something done now goes on. [lastNight]: it is past midnight and still yesterday's ([PlanBook.isLastNights]).
+     * [already]: it was finished there earlier the same night. [amount]: what that day holds so far.
+     */
+    data class LogDay(val day: Long, val lastNight: Boolean = false, val already: Boolean = false, val amount: Double = 0.0) {
+        /** "Kept Dinner for yesterday": [done] with the day, when it isn't the one on screen. */
+        fun said(done: String) = if (lastNight) "$done for yesterday" else done
+    }
+
+    /** Where [habit], done at [now], belongs when nobody named a day. Every way of marking one asks here. */
+    suspend fun logDay(habit: HabitEntity, now: Long = System.currentTimeMillis()): LogDay {
+        suspend fun amountOn(day: Long) = if (habit.isAccumulating) countEventDao.sumOn(habit.id, day)
+            else habitDao.completionForDay(habit.id, day)?.value ?: 0.0
+        val today = Schedule.startOfDayMillis(now)
+        val here = LogDay(today, amount = amountOn(today))
+        // What today holds stays today's, so a second tap takes it off again.
+        if (here.amount > 0.0 || !planBook.first().isLastNights(habit, now)) return here
+        val yesterday = Schedule.dayBefore(today)
+        val amount = amountOn(yesterday)
+        val full = !habit.isAccumulating && amount >= maxOf(habit.target, 1.0)
+        // Finished before midnight: this is a new one. Finished or written down after it: the same one, said or tapped again.
+        if (full && !effortSessionDao.anySince(habit.id, yesterday, today) &&
+            habitDao.completionForDay(habit.id, yesterday)!!.createdAt !in today until Schedule.dayAfter(today)) return here
+        return LogDay(yesterday, lastNight = true, already = full, amount = amount)
+    }
+
+    /** [logDay] for one step: a step yesterday didn't ask for is today's. */
+    suspend fun stepDay(habit: HabitEntity, index: Int, now: Long = System.currentTimeMillis()): LogDay {
+        val on = logDay(habit, now)
+        val step = decodeSteps(habit.stepsJson).getOrNull(index)
+        return if (on.lastNight && step?.appliesOn(on.day) == false) LogDay(Schedule.startOfDayMillis(now)) else on
+    }
+
+    /** The day a timer started at [startedAt] counts for. */
+    suspend fun timerDay(habitId: Long, startedAt: Long): Long =
+        habitDao.getById(habitId)?.let { logDay(it, startedAt).day } ?: Schedule.startOfDayMillis(startedAt)
+
+    /** A tap on a check-off or a whole routine: on and off for today, only on for last night, which the screen doesn't show. */
+    suspend fun tap(habit: HabitEntity, now: Long = System.currentTimeMillis()): LogDay {
+        val on = logDay(habit, now)
+        when {
+            on.already -> Unit
+            hasSteps(habit, on.day) -> toggleAllSteps(habit, on.day)
+            else -> toggleCheckIn(habit, on.day, now)
+        }
+        return on
+    }
+
+    /** Undo of [tap] on [day]. */
+    suspend fun untap(habit: HabitEntity, day: Long) {
+        if (hasSteps(habit, day)) toggleAllSteps(habit, day) else toggleCheckIn(habit, day)
+    }
+
+    private fun hasSteps(habit: HabitEntity, day: Long) = decodeSteps(habit.stepsJson).any { it.appliesOn(day) }
+
+    /** A tap on one step, by the same rule. */
+    suspend fun tapStep(habit: HabitEntity, index: Int, now: Long = System.currentTimeMillis()): LogDay {
+        val on = stepDay(habit, index, now)
+        if (on.already) return on
+        if (!on.lastNight) toggleStep(habit, index, on.day)
+        else {
+            val fresh = habitDao.getById(habit.id) ?: habit
+            if (decodeSteps(fresh.stepsJson, forDay = on.day).getOrNull(index)?.done == true) return on.copy(already = true)
+            completeStep(habit, index, on.day)
+        }
+        return on
+    }
+
+    /** A tap that adds [amount], by the same rule. */
+    suspend fun tapAdd(habit: HabitEntity, amount: Double, source: CountEventSource = CountEventSource.MANUAL, now: Long = System.currentTimeMillis()): LogDay {
+        val on = logDay(habit, now)
+        if (habit.isAccumulating) addCountEvent(habit.id, amount, source, day = on.day, at = now)
+        else addEffort(habit, on.day, amount, at = now, source = source)
+        return on
+    }
+
+    /** Takes [amount] off [day] again. */
+    suspend fun tapUndo(habit: HabitEntity, day: Long, amount: Double) {
+        if (habit.isAccumulating) logCountCorrection(habit.id, -amount, day = day) else removeEffort(habit, day, amount)
+    }
+
+    /**
      * Check in: toggles today's completion for a habit (full target value).
      * A partially-progressed day (counter/timer logs below target) is topped
      * up to full rather than erased — accumulated effort is never destroyed;
      * only a fully-complete day toggles back off.
      */
-    suspend fun toggleCheckIn(habit: HabitEntity, day: Long): Boolean {
+    suspend fun toggleCheckIn(habit: HabitEntity, day: Long, at: Long? = null): Boolean {
         var result = false
         runInTransaction {
             val full = maxOf(habit.target, 1.0)
             val existing = habitDao.completionForDay(habit.id, day) ?: run {
-                completeCheckIn(habit, day)
+                completeCheckIn(habit, day, at)
                 result = true
                 return@runInTransaction
             }
@@ -1337,12 +1356,15 @@ class Repository(
      * a toggle could undo a finished day.
      */
     /** Entries written for a day that is already over carry the "logged later" mark. */
-    private fun isLoggedLater(day: Long): Boolean =
-        day < Schedule.startOfDayMillis(System.currentTimeMillis())
+    private fun isLoggedLater(day: Long, at: Long?): Boolean = day < Schedule.startOfDayMillis(System.currentTimeMillis()) &&
+        // Done after midnight and kept on the day before is not late: that is when it happened. Without a time, nobody knows.
+        !(at != null && at >= Schedule.dayAfter(day) && Schedule.timeKnown(at, day))
 
-    suspend fun completeCheckIn(habit: HabitEntity, day: Long, at: Long? = null, note: String = "") = runInTransaction {
+    suspend fun completeCheckIn(habit: HabitEntity, day: Long, at: Long? = null, note: String = "", timeSaid: Boolean = at != null) = runInTransaction {
         if (habitDao.completionForDay(habit.id, day) != null) return@runInTransaction
-        val later = isLoggedLater(day)
+        // The time it was done: when the user said ("I had lunch at 3"), else now.
+        val now = at ?: System.currentTimeMillis()
+        val later = isLoggedLater(day, now.takeIf { timeSaid })
         habitDao.insertCompletion(
             CompletionEntity(
                 habitId = habit.id,
@@ -1351,8 +1373,6 @@ class Repository(
                 loggedLater = later,
             ),
         )
-        // The time it was done: when the user said ("I had lunch at 3"), else now.
-        val now = at ?: System.currentTimeMillis()
         effortSessionDao.insert(
             EffortSessionEntity(
                 habitId = habit.id,
@@ -1380,11 +1400,15 @@ class Repository(
         day: Long,
         value: Double,
         note: String = "",
-        at: Long = System.currentTimeMillis(),
+        at: Long? = null,
         source: CountEventSource = CountEventSource.MANUAL,
-    ) = runInTransaction {
+        /** False when [at] is only the time of writing it down. */
+        timeSaid: Boolean = at != null,
+    ) = addEffortAt(habit, day, value, note, at ?: System.currentTimeMillis(), source, timeSaid)
+
+    private suspend fun addEffortAt(habit: HabitEntity, day: Long, value: Double, note: String, at: Long, source: CountEventSource, timeSaid: Boolean) = runInTransaction {
         val existing = habitDao.completionForDay(habit.id, day)
-        val later = isLoggedLater(day)
+        val later = isLoggedLater(day, at.takeIf { timeSaid })
         habitDao.upsertCompletion(
             (existing ?: CompletionEntity(habitId = habit.id, day = day, loggedLater = later)).copy(
                 value = (existing?.value ?: 0.0) + value,
@@ -1862,7 +1886,8 @@ class Repository(
                     CompletionEntity(habitId = fresh.id, day = day, value = partialVal),
                 )
             } else {
-                habitDao.upsertCompletion(existing.copy(value = partialVal))
+                // Marked whole some other way, it stays whole.
+                habitDao.upsertCompletion(existing.copy(value = maxOf(existing.value, partialVal)))
             }
         }
     }
@@ -1991,7 +2016,6 @@ class Repository(
             taskTags = allTaskTags,
             countEvents = allCountEvents,
             taskCompletions = taskCompletions.first(),
-            moments = planDao?.getMoments(),
             planVersions = planDao?.getPlanVersions(),
             planOverrides = planDao?.getPlanOverrides().orEmpty(),
             restDays = planDao?.getRestDays().orEmpty(),
@@ -2011,7 +2035,7 @@ class Repository(
     suspend fun retimeCheck(sessionId: Long, at: Long, now: Long = System.currentTimeMillis()) = runInTransaction {
         val session = requireNotNull(effortSessionDao.getById(sessionId)) { "That check-off is no longer there." }
         require(session.source == EffortSource.CHECKIN.ordinal && !session.note.startsWith("Step: ")) { "Choose a simple check-off." }
-        require(at <= now && Schedule.startOfDayMillis(at) == session.day) { "Choose a time on the same day, no later than now." }
+        require(at <= now && Schedule.timeKnown(at, session.day)) { "Choose a time on the same day, no later than now." }
         effortSessionDao.retimeCheck(sessionId, at)
         dayLogDao?.retimeLinked(sessionId, at)
     }
@@ -2019,8 +2043,8 @@ class Repository(
     suspend fun retimeDayLog(id: Long, at: Long, now: Long = System.currentTimeMillis()) = runInTransaction {
         val dao = requireNotNull(dayLogDao)
         val entry = requireNotNull(dao.getById(id)) { "That entry is no longer there." }
-        require(at <= now && Schedule.startOfDayMillis(at) == Schedule.startOfDayMillis(entry.at)) { "Choose a time on the same day, no later than now." }
         val check = entry.sessionId?.let { effortSessionDao.getById(it) }
+        require(at <= now && (check != null || Schedule.startOfDayMillis(at) == Schedule.startOfDayMillis(entry.at))) { "Choose a time on the same day, no later than now." }
         if (check != null) retimeCheck(check.id, at, now)
         else dao.update(entry.copy(at = at, timeGiven = true, sessionId = null))
     }
@@ -2123,7 +2147,6 @@ class Repository(
             writeHabit(
                 habit.copy(
                     planKind = PlanKind.CLOCK.ordinal,
-                    momentId = null,
                     afterHabitId = null,
                     planMinute = clamped,
                     reminderMinutes = habit.reminderMinutes?.let { clamped },
@@ -2180,15 +2203,13 @@ class Repository(
             tagDao.insertTaskTagCrossRefs(payload.taskTags)
 
             // Plans: a file from before format 8 gets what the v18 migration
-            // gives an old install — default moments and one plan per habit
+            // gives an old install: one plan per habit
             // from the day it was created. Weekly focus was never in old
             // files, so it stays as it is on the device.
             planDao?.let { dao ->
                 dao.clearPlanOverrides()
                 dao.clearRestDays()
                 dao.clearPlanVersions()
-                dao.clearMoments()
-                dao.insertMoments(payload.moments ?: DEFAULT_MOMENTS)
                 dao.insertPlanVersions(
                     payload.planVersions
                         ?: payload.habits.map { planVersionOf(it, Schedule.startOfDayMillis(it.createdAt)) },

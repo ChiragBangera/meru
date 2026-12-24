@@ -154,7 +154,7 @@ fun focusFacts(
     val today = Schedule.startOfDayMillis(System.currentTimeMillis())
     val start = info?.start
     val end = start?.let { it + habit.windowMinutes }
-    val anchor = info?.anchor?.let { (if (info.anchorBefore) "before " else "after ") + it }
+    val anchor = info?.anchor?.let { "after $it" }
     val line = habit.why.ifBlank {
         listOfNotNull(anchor, end?.let { "on plan until " + clockWords(it, is24) }).joinToString(" · ").replaceFirstChar { it.uppercase() }
     }
