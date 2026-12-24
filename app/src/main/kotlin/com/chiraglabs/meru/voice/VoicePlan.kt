@@ -126,12 +126,13 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         "Open suggestion, not set yet, waiting for their yes, a change or a no: ${words.brief(it.draft, today)}"
     }.orEmpty()
 
-    suspend fun run(a: JSONObject, heard: List<String>): Outcome {
+    suspend fun run(sent: JSONObject, heard: List<String>): Outcome {
         val now = desk.now()
         if (open?.let { old(it.at, now) } == true) open = null
         if (done?.let { old(it.at, now) } == true) done = null
         if (asked?.let { old(it.at, now) } == true) asked = null
         val text = heard.lastOrNull().orEmpty().trim()
+        val a = backed(sent, text)
         earlier = heard.dropLast(1).joinToString(". ").lowercase()
         replies = ToldPlan.count(a)
         val said = SaidWords(text, today)
@@ -171,13 +172,28 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         }
     }
 
+    /** [sent] without what Live made up. "Plan my evening" moves nothing by itself, and "keep Friday free" asks for nothing lighter. */
+    private suspend fun backed(sent: JSONObject, text: String): JSONObject {
+        val low = text.lowercase().replace('’', '\'')
+        val a = JSONObject(sent.toString())
+        if (a.optString("do").trim().equals("suggest", true) && items(a).isNotEmpty() && PLANS.containsMatchIn(low) && !POINTS.containsMatchIn(low)) {
+            val seen = look(listOf(today)).first
+            // What Meru doesn't know is told to Live, and not left out in silence.
+            val said = items(a).filter { i -> i.optBoolean("out") || (which(i.optString("item"), seen) as? Pair<*, *>)?.let { names(it.second as String, text) } != false }
+            if (said.isEmpty()) a.remove("items") else a.put("items", JSONArray(said))
+        }
+        val o = open?.takeIf { !it.fix } ?: return a
+        if (spares(o, low)) { RANGE.forEach(a::remove); if (!LESS.containsMatchIn(low)) a.remove("lighter"); if (!AGAIN.containsMatchIn(low)) a.remove("other") }
+        return a
+    }
+
     /**
      * "Yes, but not the shelf", "just the guitar then": Gemini calls these a yes, and doesn't get over the refusal.
      * Sentences that are only about things Meru knows by name are read here. Null for all others.
      */
     private suspend fun plainly(o: Open, a: JSONObject, text: String, said: SaidWords): JSONObject? {
         val low = text.lowercase().replace('’', '\'').trim().trimEnd('.', '!', ' ')
-        if (items(a).isNotEmpty() || (WISHES + RANGE + "busy").any(a::has) || PLANS.containsMatchIn(low) || said.whole.let { it.old.times + it.new.times }.isNotEmpty()) return null
+        if (PLANS.containsMatchIn(low) || said.whole.let { it.old.times + it.new.times }.isNotEmpty()) return null
         val body = low.replaceFirst(LEAD_IN, "")
         val not = (NOT_IT.matchEntire(body) ?: IT_OUT.matchEntire(body))?.groupValues?.get(1)
         val rest = not ?: JUST_IT.matchEntire(body)?.groupValues?.get(1) ?: return null
@@ -192,7 +208,11 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
             val best = fit.filterKeys { it in inIt }.ifEmpty { fit }.let { l -> l.filterValues { v -> v.size == l.values.maxOf { it.size } } }
             best.keys.singleOrNull() ?: return null
         }.toSet()
+        // Live passed it on, perhaps with a day.
+        val sent = items(a).mapNotNull { (which(it.optString("item"), seen) as? Pair<*, *>)?.first }
+        if (not != null && sent.any { it in keys } || not == null && a.has("only")) return null
         fun ids(l: Collection<String>) = l.map { it.replace(":", "") }
+        (WISHES + RANGE + "items" + "busy").let { l -> l.forEach(a::remove) }
         if (not == null) return JSONObject(a.toString()).put("do", "suggest").put("only", JSONArray(ids(keys)))
         val out = keys.filter { it in inIt }
         if (out.isNotEmpty()) return JSONObject(a.toString()).put("do", "change").put("items", JSONArray(ids(out).map { JSONObject().put("item", it).put("out", true) }))
@@ -246,6 +266,7 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val low = said.text.lowercase()
         val sent = a.optJSONArray("days").let { l -> (0 until (l?.length() ?: 0)).map { SentDay.of(l!!.optString(it)) ?: return Range.No("days must be YYYY-MM-DD") } }.toSortedSet()
         val not = skipped(low)
+        if (WEEK.containsMatchIn(low) && !NEXT_WEEK.containsMatchIn(low) && (asked(said).let { it.old.days + it.new.days } - not).isEmpty()) return stretch(a, said, not).let { r -> if (r is Range.Days) (r.all - not).let { if (it.isNotEmpty()) Range.Days(it) else Range.No("they don't want that day planned. Ask which day") } else r }
         val spoken = (asked(said).let { it.old.days + it.new.days } - not).let { all -> all.filter { d -> d.minusWeeks(1) !in all || d in sent }.toSortedSet() }
         // "Monday and Saturday" are two days, also when Live sends one of them or all from the one to the other.
         val listed = spoken.size > 1 && LISTED.containsMatchIn(low) && !STRETCH.containsMatchIn(low)
@@ -1203,6 +1224,9 @@ class VoicePlan(private val desk: PlanDesk, private val calendar: () -> PlanCale
         val NO_START = setOf("no", "nope", "nah", "cancel", "forget", "scrap", "drop", "never", "nevermind", "skip", "stop", "don", "dont")
         val NO_WORDS = setOf("scrap", "nope", "nah", "nothing", "none", "i", "it", "of", "to", "do", "don", "t", "really", "just", "please", "a", "is", "s", "let", "ll", "actually", "sorry", "today", "me", "after", "rather", "wouldn")
         /** What a yes or a no can come in as. */
+        /** "Plan them for tonight": things said before. */
+        val POINTS = Regex("""\b(it|that|this(?! (?:morning|afternoon|evening|week))|them|these|those|both|too|also|include)\b""")
+        val LESS = Regex("""\b(light(er)?|less|fewer|tired|exhausted|too (much|many|full|busy)|easy|easier|relaxed|calm(er)?|short(er)?|slow(er)?|a lot)\b""")
         /** What comes before "just the guitar" and "not the shelf". */
         val LEAD_IN = Regex("""^(?:(?:yes|yeah|yep|no|okay|ok|sure|fine|well|actually|then|and|but|maybe|please|right|good|great|perfect|that's|let's|do)\b[\s,.;!]*)+""")
         val AGREES = Regex("""^(yes|yeah|yep|okay|ok|sure|fine|right|good|great|perfect)\b""")

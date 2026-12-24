@@ -1019,4 +1019,39 @@ class PlanWishesTest {
         assertTrue("$next", next.plan().size == 5 && next.plan().values.all { it.size == 2 })
         assertEquals("said now", 2, say("Only two things in all", "suggest") { put("most", 2) }.all().size)
     }
+
+    @Test fun `what Live adds to plan my evening saves nothing`() = runBlocking<Unit> {
+        three(); val cook = repo.saveTask(TaskEntity(title = "Cook dinner", dueAt = at() + 19 * 3_600_000L, allDay = false, durationMinutes = 45)); val before = row(cook)
+        for (words in listOf("Plan my evening", "Can you plan my evening please?")) for (more in listOf<JSONObject.() -> Unit>({ put("after", "18:00") }, { put("time", "20:00") }, { put("after", "18:00"); put("minutes", 45) })) {
+            no(); val r = say(words, "suggest") { items(item("t$cook", more), item("h$guitar") { put("after", "19:00") }) }
+            assertTrue("$words $r", r.optBoolean("needs_answer") && !r.optBoolean("changed"))
+            assertEquals(before.copy(updatedAt = 0), row(cook).copy(updatedAt = 0)); assertEquals(0, set())
+        }
+        no(); val r = say("Plan my evening, with pack at nine", "suggest") { items(item("t$pack") { put("time", "21:00") }, item("h$guitar") { put("after", "19:00") }) }
+        assertTrue("$r", r.all().any { it.startsWith("21:00") && it.contains("Pack") })
+    }
+
+    @Test fun `take the guitar out is about the guitar, whatever is sent`() = runBlocking<Unit> {
+        three()
+        for (words in listOf("Actually, take the guitar out.", "Take the guitar out", "Not the guitar", "Leave out the guitar")) for (what in listOf("change", "suggest", "set", "drop")) {
+            no(); say("Plan my evening", "suggest")
+            val r = say(words, what) { items(item("t$pack") { put("after", "20:00") }, item("t$shelf") { put("after", "18:00") }) }
+            assertTrue("$words $what $r", r.optBoolean("needs_answer") && r.all().size == 2 && r.all().none { it.contains("Guitar") })
+            assertEquals(0, set())
+        }
+    }
+
+    @Test fun `my week is up to Sunday, whatever days are sent`() = runBlocking<Unit> {
+        guitar = habit("Guitar practice"); habit("Yoga"); habit("Reading")
+        val sent = JSONArray((23..29).map { "2026-12-$it" })
+        for (words in listOf("Plan my week, two things a day", "Plan the rest of my week")) {
+            no(); assertEquals(words, (22..27).map { "2026-12-$it" }.toSet(), say(words, "suggest") { put("days", sent) }.plan().keys)
+        }
+        no(); say("Plan my week, two things a day", "suggest") { put("most", 2) }
+        val r = say("Keep Friday free", "suggest") { put("most", 2); put("lighter", true); put("days", sent) }
+        assertTrue("$r", r.plan().size == 5 && r.plan().values.all { it.size == 2 })
+        // Said as well, it counts.
+        assertTrue(say("Keep Saturday free too, and make it lighter", "suggest") { put("lighter", true) }.all().size < 8)
+        no(); assertEquals(setOf("2026-12-24", "2026-12-26"), say("Plan Thursday and Saturday this week", "suggest") { put("days", JSONArray(listOf("2026-12-24", "2026-12-26"))) }.plan().keys)
+    }
 }
