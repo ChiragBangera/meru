@@ -113,7 +113,7 @@ internal class PlanAnswers(private val is24: () -> Boolean) {
         val first = w.placed.take(NAMED)
         val more = w.placed.size - first.size
         return first.groupBy({ it.first }, { it.second }).entries.joinToString(" ") { (d, l) -> "${day(d, today).replaceFirstChar(Char::uppercase)}: ${l.joinToString(", ") { "${w.thing(it.key)?.title} at ${clock(it.from)}" }}." } +
-            (if (more > 0) " $more more on their screen." else "") + if (w.unfit.isEmpty()) "" else " No room for ${short(w.unfit.map { it.thing.title }, 3)}."
+            (if (more > 0) " $more more on your screen." else "") + if (w.unfit.isEmpty()) "" else " No room for ${short(w.unfit.map { it.thing.title }, 3)}."
     }
 
     /** "7 pm has passed for Paint the shelf, so these are new times." */
