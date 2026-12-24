@@ -167,7 +167,8 @@ internal class TurnResults(
 
     /** [said]: aloud, before this call and in the same breath. */
     fun startBatch(said: String = ""): Boolean {
-        told(said)
+        // Half a sentence is no answer yet: its other half still has to be heard.
+        if (said.trimEnd().lastOrNull()?.let { it in ".!?" } == true) told(said)
         toolInModelTurn = true
         return synchronized(lock) { ++pendingTools == 1 }
     }
@@ -385,13 +386,13 @@ internal class TurnResults(
     /** Tools whose result answers a question from the user, so it must be heard. */
     private val QUERY_TOOLS = setOf("report", "get_today", "get_stats", "web_search", "read_page")
 
-    private companion object {
-        val WEB = setOf("web_search", "read_page")
-        val UNDO = Regex("""\b(undo|revert|take (it|that|this) back)\b""")
+    companion object {
+        internal val WEB = setOf("web_search", "read_page")
+        private val UNDO = Regex("""\b(undo|revert|take (it|that|this) back)\b""")
         /** What they ask a plan for that is an answer, not a change. */
-        val PLAN_ANSWERS = setOf("free", "suggest")
+        private val PLAN_ANSWERS = setOf("free", "suggest")
         /** Scripts other than Latin letters: CJK, Japanese, Korean, Indian, Cyrillic, Arabic, Thai. */
-        val OTHER_SCRIPT = Regex("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}\\p{IsDevanagari}\\p{IsBengali}\\p{IsTamil}\\p{IsTelugu}\\p{IsKannada}\\p{IsCyrillic}\\p{IsArabic}\\p{IsThai}]")
+        private val OTHER_SCRIPT = Regex("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}\\p{IsDevanagari}\\p{IsBengali}\\p{IsTamil}\\p{IsTelugu}\\p{IsKannada}\\p{IsCyrillic}\\p{IsArabic}\\p{IsThai}]")
     }
 }
 

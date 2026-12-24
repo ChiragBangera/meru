@@ -163,4 +163,32 @@ class WebTurnTest {
         extra = { put("search_down", "allowance") }; session.sendText("And in spring?"); assertTrue(find().optString("tell").contains("allowance"))
         session.sendText("And in the north?"); assertFalse(find().has("tell"))
     }
+
+    // ── From the phone, 24 Dec 2026 ──────────────────────────────────────
+
+    /** The save came in the middle of the sentence, and the rest of it was taken for the same answer again. */
+    @Test fun aSentenceThatASaveCutsInTwoIsFinished() {
+        session.sendText("When is the next city marathon? Add it to my tasks"); find()
+        script.emit(ProviderEvent.Content(output = "The next city marathon is on"))
+        call("add_task", "title" to "City marathon", ends = false)
+        reply("26 September. I've added it to your tasks.")
+        assertEquals("The next city marathon is on 26 September. I've added it to your tasks.", spoken.replace("|", " "))
+    }
+
+    /** With the whole answer given, only that it is saved needs no words. */
+    @Test fun afterAWholeAnswerThatItIsSavedStaysUnsaid() {
+        session.sendText("When is the next city marathon? Add it to my tasks"); find()
+        script.emit(ProviderEvent.Content(output = "The next city marathon is on 26 September."))
+        call("add_task", "title" to "City marathon", ends = false); reply("I've added it to your tasks.")
+        assertEquals("The next city marathon is on 26 September.", spoken)
+    }
+
+    @Test fun aLookupAskedForTogetherWithASaveIsDoneFirst() {
+        session.sendText("Look up the city marathon and add a task to sign up for the marathon")
+        val done = CountDownLatch(1); var order = emptyList<String>()
+        script.emit(ProviderEvent.Actions(listOf(ActionCall("a", "add_task", JSONObject().put("title", "Sign up for the marathon")), ActionCall("b", "web_search", JSONObject().put("query", "city marathon")))) { r -> order = r.map { it.call.id }; done.countDown() })
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+        assertEquals("answers go back as they were asked", listOf("a", "b"), order)
+        assertTrue(meru.snapshot().tasks.last().notes, meru.snapshot().tasks.last().notes.contains("https://a.example/x"))
+    }
 }

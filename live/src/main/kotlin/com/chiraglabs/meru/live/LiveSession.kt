@@ -285,7 +285,8 @@ class LiveSession internal constructor(
         val batch = results.Batch(alone)
         val on = line
         var saved = false
-        for (call in event.calls) {
+        // What was found belongs in what is saved, whichever was asked for first.
+        for (call in event.calls.sortedBy { it.name !in TurnResults.WEB }) {
             val (name, args) = Brain.resolve(call.name, call.args)
             val result = runCatching { runTool(name, args) }
                 .getOrElse { JSONObject().put("error", it.message ?: "failed") }
@@ -296,6 +297,7 @@ class LiveSession internal constructor(
             if (isWrite(name, result)) saved = true
             responses += ActionReply(call, timed(Brain.forModel(result)))
         }
+        responses.sortBy { event.calls.indexOf(it.call) }
         if (batch.finish(event, responses) && !stopped) events.silentSaved()
         // The connection that asked is gone, and the one there is now doesn't know.
         if (on != line && saved) provider.correct("[Note from the app, not spoken by the user: what they asked for before the connection broke is saved. Look it up with find if you need it. Say nothing about it.]", false)
