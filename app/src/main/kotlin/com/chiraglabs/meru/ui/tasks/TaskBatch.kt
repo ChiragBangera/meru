@@ -1,6 +1,5 @@
 package com.chiraglabs.meru.ui.tasks
 
-import com.chiraglabs.meru.ui.components.LiveButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -83,7 +82,6 @@ internal fun SelectHeader(count: Int, allPicked: Boolean, onExit: () -> Unit, on
                 maxLines = 1,
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
-            LiveButton()
             val shape = RoundedCornerShape(14.dp)
             Box(
                 Modifier

@@ -83,6 +83,7 @@ import com.chiraglabs.meru.data.clockWords
 import com.chiraglabs.meru.timer.SessionTimerService
 import com.chiraglabs.meru.timer.TimerStateHolder
 import com.chiraglabs.meru.timer.formatClock
+import com.chiraglabs.meru.ui.components.BottomButtons
 import com.chiraglabs.meru.ui.components.HabitIcon
 import com.chiraglabs.meru.ui.components.HeaderTool
 import com.chiraglabs.meru.ui.components.MeruFab
@@ -289,7 +290,7 @@ fun TodayScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 96.dp),
+                contentPadding = PaddingValues(bottom = BottomButtons.Clear),
             ) {
                 item(key = "bar") { DayBarCard(ui.dayBar) }
                 if (clash != null && seen != null) item(key = "clash") {
@@ -358,9 +359,9 @@ fun TodayScreen(
         MeruFab(
             onClick = { newTask = true },
             contentDescription = "Add a task or habit",
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 16.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = BottomButtons.Side, bottom = BottomButtons.NewBottom),
         )
-        MeruSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp + 56.dp + 12.dp))
+        MeruSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = BottomButtons.Clear))
     }
 
     optionsFor?.let { id -> rowsById[id] }?.let { row ->

@@ -40,6 +40,7 @@ import com.chiraglabs.meru.data.plannedFor
 import com.chiraglabs.meru.live.MeruPlace
 import com.chiraglabs.meru.plan.PlanClash
 import com.chiraglabs.meru.plan.What
+import com.chiraglabs.meru.ui.components.BottomButtons
 import com.chiraglabs.meru.ui.components.MeruFab
 import com.chiraglabs.meru.ui.components.MeruSegmented
 import com.chiraglabs.meru.ui.components.MeruSnackbarHost
@@ -109,6 +110,8 @@ fun CalendarScreen(
     /** What was tapped on the widget: a row's key, or CalendarWidget.ADD or ACCESS. */
     openItem: String? = null,
     onOpenDayShown: () -> Unit = {},
+    /** A block is being moved: the hint takes the place of the bottom buttons. */
+    onDragging: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as MeruApp
@@ -171,6 +174,8 @@ fun CalendarScreen(
     val planSeen = rememberDaySeen(CalendarModel.localDate(selected).takeIf { view == CalView.DAY && selected >= today }, habitsVm)
     // While a block is dragged the FAB steps aside for "Let go at …".
     var dragging by remember { mutableStateOf(false) }
+    LaunchedEffect(dragging) { onDragging(dragging) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onDragging(false) } }
 
     val scores = remember(plans) { plans.mapValues { it.value.score } }
     val todayAmounts = remember(rows) { rows.rows.associate { it.habit.id to it.todayEffort } }
@@ -545,10 +550,10 @@ fun CalendarScreen(
             MeruFab(
                 onClick = { adding = AddAt(selected, defaultMinute(selected)) },
                 contentDescription = "Add at a time",
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 16.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = BottomButtons.Side, bottom = BottomButtons.NewBottom),
             )
         }
-        MeruSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp + 56.dp + 12.dp).fillMaxWidth())
+        MeruSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = BottomButtons.Clear).fillMaxWidth())
     }
 
     adding?.let { at ->

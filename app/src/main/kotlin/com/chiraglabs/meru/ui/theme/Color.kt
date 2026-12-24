@@ -39,6 +39,8 @@ object InkSaffron {
     val SaffronWash = Color(0xFFFCEBD3)
     val SaffronWashDark = Color(0xFF3A2A16)
     val Overdue = Color(0xFFD3291F)
+    /** Hanging up, the one other use of this red. */
+    val CallEnd = Overdue
     val Danger = Color(0xFFB42F22)
     val DangerDark = Color(0xFFF08A7C)
     val Kept = Color(0xFF15632F)
