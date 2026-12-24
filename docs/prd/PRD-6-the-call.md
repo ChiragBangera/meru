@@ -1,6 +1,6 @@
 # PRD 6: the call
 
-**Approved by the owner on 24 Dec 2026.** Written 23 Dec 2026. Phase A is being built.
+**Approved by the owner on 24 Dec 2026.** Written 23 Dec 2026. Phase A is merged. Phase B is built.
 
 On 23 Dec 2026 the owner asked for four things: a voice widget that reacts at once and shows that it is listening, no automatic hang-up, a mic at the bottom of the app that suits both hands, and a check of how well Meru Live plans and uses what it finds on the web. The owner asked for a plan first.
 
@@ -243,6 +243,15 @@ Each phase has its own branch and pull request. Tests are written first. Each co
 **Decided by the owner on 23 Dec 2026:** the mic goes above the New button. Listening and Hearing you are one look. Done, Meru is speaking and Your turn stay as drawn.
 
 Made without asking: no sound after a save, only the buzz and the picture. No new setting for any of this.
+
+Made while building phase B:
+
+- Android may close Meru during a pause, since nothing holds it open. The conversation is then over, and a tap starts a new call.
+- Words from a television may show for a moment in the app's card before they are taken back, because Gemini judges them only after hearing them.
+- An unfinished sentence waits two minutes for its other half.
+- A pause has two short buzzes in the light style, the end of a call keeps its own double buzz.
+- The red button stays while a list scrolls. Only the mic at rest hides.
+- An open suggestion is kept for 12 hours instead of 10 minutes. Whether a yes is meant for it is still decided by what was asked last.
 
 ## Not included
 

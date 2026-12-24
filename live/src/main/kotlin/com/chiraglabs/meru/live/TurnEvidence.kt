@@ -62,13 +62,13 @@ internal class TurnEvidence(
     /** The last slot always belongs to the current turn, even when its words are missing.
      * Removing a blank here would present a previous request as current consent. */
     fun heard(): List<String> = synchronized(pastUser) {
-        val current = youText.toString().trim()
+        val current = own().trim()
         if (utterance == 0 && current.isEmpty()) emptyList() else pastUser.map { it.words } + current
     }
 
     /** The sentences a change to an event may be based on: this one, and the ones before it that Live's own questions followed. */
     fun counts(): List<String> = synchronized(pastUser) {
-        val current = youText.toString().trim()
+        val current = own().trim()
         if (utterance == 0 && current.isEmpty()) emptyList() else pastUser.takeLastWhile { it.asked }.map { it.words } + current
     }
 
@@ -78,14 +78,21 @@ internal class TurnEvidence(
     }
 
     private fun rememberUser() = synchronized(pastUser) {
-        youText.toString().trim().takeIf { it.isNotEmpty() }?.let {
+        own().trim().takeIf { it.isNotEmpty() }?.let {
             told(it)
             pastUser.addLast(Said(utterance, it, asked)); while (pastUser.size > 3) pastUser.removeFirst()
         }
         asked = false
     }
 
-    val current: String get() = youText.toString()
+    /** "Hmm, let me think", and then "yes" to Live's question: the answer is a sentence of its own. */
+    private fun own(): String {
+        val all = youText.toString()
+        if (turnFrom !in 1 until all.length || pastUser.lastOrNull()?.asked != true) return all
+        return all.substring(turnFrom).takeIf { ANSWER.containsMatchIn(it.trim()) } ?: all
+    }
+
+    val current: String get() = synchronized(pastUser) { own() }
     fun result(result: JSONObject) = told(result.toString())
     fun told(text: String) = synchronized(evidence) {
         evidence.append('\n').append(text)
@@ -95,7 +102,11 @@ internal class TurnEvidence(
     }
     fun forNumbers() = synchronized(evidence) { evidence.toString() } + "\n" + youText + "\n" + now
     fun undone() { savedWords = ""; repeated = false }
-    fun activity() { spokeSince = true }
+    /** Google noticed your voice. [begins]: you started to speak, so what was judged before was something else. */
+    fun activity(begins: Boolean) {
+        if (begins) early = null
+        spokeSince = true
+    }
     fun finished() { spokeSince = false }
     fun nextInput() { youNewTurn = true }
 
@@ -110,6 +121,8 @@ internal class TurnEvidence(
         early = null
         youNewTurn = false
         if (why == Quiet.NOT_FOR_ME) {
+            // An empty sentence of its own: nothing is judged by the one before.
+            newSentence()
             arrived++
             ignoring = true
             settle(at)
@@ -189,7 +202,7 @@ internal class TurnEvidence(
         return null
     }
 
-    fun acted() { doubtful = false; settle(SystemClock.elapsedRealtime()) }
+    fun acted() { doubtful = false; joinUntil = 0L; settle(SystemClock.elapsedRealtime()) }
 
     fun begin(wroteSinceUser: Boolean, undid: Boolean, resetTurnChecks: () -> Unit) {
         if (doubtful) forget(0L)
@@ -250,6 +263,7 @@ internal class TurnEvidence(
     }
 
     private companion object {
+        val ANSWER = Regex("""^(yes|yeah|yep|yup|sure|ok|okay|no|nope|nah|never ?mind|cancel|leave it|forget it|do (it|that)|go ahead|please do)\b""", RegexOption.IGNORE_CASE)
         /** How long after an action the rest of its sentence may still arrive. */
         const val LATE_WORDS_MS = 3000L
         /** How long an action waits for the words it came from. */

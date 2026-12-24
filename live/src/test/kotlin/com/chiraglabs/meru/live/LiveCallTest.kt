@@ -68,12 +68,14 @@ class LiveCallTest {
                 begun.countDown()
                 write.await(5, TimeUnit.SECONDS)
                 synchronized(written) { written += args.optString("title") }
+                if ("impossible" in args.optString("title")) return JSONObject().put("error", "that can't be done")
                 return JSONObject().put("ok", true).put("id", "t${written.size}").put("say", "Added ${args.optString("title")}.")
             }
         }
         LiveHost.findMeru = { meru to "" }
         call = LiveCall(context, { _, _ -> keys.await(5, TimeUnit.SECONDS); "test" }, gemini.url, { time })
         Live.instance = call
+        Voice.one = null
         service = Robolectric.buildService(LiveService::class.java).create()
     }
 
@@ -83,6 +85,7 @@ class LiveCallTest {
         repeat(20) { pass(20) }
         service.destroy()
         Live.instance = null
+        Voice.one = null
         LiveHost.findMeru = before
         ShadowAudioRecord.clearSource()
         gemini.close()
@@ -396,5 +399,105 @@ class LiveCallTest {
         assertTrue(gemini.awaitClient("it is now").contains("2026-12-25 00:01"))
         repeat(10) { pass(1_000) }
         assertFalse("once", gemini.sent("it is now"))
+    }
+
+    // --- found in review ---
+
+    @Test fun aGoodbyeWaitsToSayWhatWentWrong() {
+        write.countDown()
+        tap(LiveService.CALL); connected()
+        gemini.hears("Add a task to do the impossible, bye")
+        gemini.sendToolCalls("add_task" to JSONObject().put("title", "Do the impossible"), "end_call" to JSONObject())
+        until("tried") { synchronized(written) { written.isNotEmpty() } }
+        repeat(8) { pass(500) }
+        assertTrue("not before it says so", call.active)
+        gemini.sendReply("I couldn't add that.")
+        until("ended") { !call.active }
+    }
+
+    @Test fun aGoodbyeThatLeadsToAQuestionStaysOpen() {
+        write.countDown()
+        tap(LiveService.CALL); connected()
+        gemini.hears("Add a task to do the impossible, bye")
+        gemini.sendToolCalls("add_task" to JSONObject().put("title", "Do the impossible"), "end_call" to JSONObject())
+        until("tried") { synchronized(written) { written.isNotEmpty() } }
+        gemini.sendReply("I couldn't add that. Shall I note it instead?")
+        repeat(30) { pass(500) }
+        assertTrue(call.active)
+    }
+
+    @Test fun aGoodbyeNobodyAnswersStillEnds() {
+        write.countDown()
+        tap(LiveService.CALL); connected()
+        gemini.hears("Add a task to do the impossible, bye")
+        gemini.sendToolCalls("add_task" to JSONObject().put("title", "Do the impossible"), "end_call" to JSONObject())
+        until("tried") { synchronized(written) { written.isNotEmpty() } }
+        repeat(30) { pass(500) }
+        assertFalse(call.active)
+    }
+
+    @Test fun speakingAgainAfterAGoodbyeIsNotCutOff() {
+        tap(LiveService.CALL); connected()
+        gemini.hears("Bye Meru")
+        loud = 9_000
+        gemini.sendToolCall("end_call", JSONObject())
+        repeat(10) { pass(300) }
+        assertTrue("still talking, words on their way", call.active)
+        loud = 0
+        repeat(20) { pass(500) }
+        assertFalse("nothing came of it", call.active)
+    }
+
+    @Test fun aGoodbyeThatGeminiPassesOverEndsTheCall() {
+        tap(LiveService.CALL); connected()
+        gemini.hears("Bye Meru"); gemini.turnEnds()
+        until("ended") { !call.active }
+    }
+
+    @Test fun aBreakRightAfterGoingOnIsTriedAgain() {
+        tap(LiveService.CALL); connected()
+        gemini.handle("h1")
+        call.pause(); tap(LiveService.CALL)
+        until("listening again") { call.active && call.phase == Phase.Listening }
+        repeat(8) { pass(1_000) }
+        gemini.reachable(false); gemini.drop()
+        until("reconnecting") { call.again }
+        repeat(4) { pass(1_000) }
+        assertTrue(call.active)
+        assertFalse(call.paused)
+        gemini.reachable(true)
+    }
+
+    @Test fun whenAndroidStopsATypedCallItSaysPaused() {
+        tap(LiveService.CALL); connected()
+        service.get().onTimeout(id)
+        service.destroy()
+        assertTrue(call.paused)
+        assertEquals("Tap to go on", shown())
+        service = Robolectric.buildService(LiveService::class.java).create()
+    }
+
+    @Test fun goingOnWithATypedCallKeepsTheMicrophoneOff() {
+        tap(LiveService.CALL); connected()
+        val voice = Voice.of(context)
+        voice.type()
+        repeat(20) { pass(5_000) }
+        assertTrue(voice.paused)
+        val last = frames.get()
+        voice.start()
+        until("on again") { call.phase == Phase.Listening }
+        assertTrue(voice.typing)
+        assertTrue("silent", frames.get() - last <= 1)
+    }
+
+    @Test fun aDoubleTapOnTheRedButtonDoesNotCallAgain() {
+        val voice = Voice.of(context)
+        tap(LiveService.CALL); connected(); pass(700)
+        voice.hangUp(); pass(100); voice.start()
+        assertFalse(voice.on)
+        voice.holdStart()
+        assertFalse(voice.on)
+        pass(700); voice.start()
+        assertTrue(voice.on)
     }
 }

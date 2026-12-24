@@ -90,6 +90,7 @@ class VoiceTest {
         assertEquals(Voice.State.Connecting, Voice.stateOf(Phase.Connecting, active = true, done = false))
         assertEquals(Voice.State.Listening, Voice.stateOf(Phase.Listening, active = true, done = false))
         assertEquals("a save shows while it listens on", Voice.State.Saved, Voice.stateOf(Phase.Listening, active = true, done = true))
+        assertEquals("said while holding, saved after letting go", Voice.State.Saved, Voice.stateOf(Phase.Muted, active = true, done = true))
         assertEquals("the question matters more than the tick", Voice.State.Asking, Voice.stateOf(Phase.Asking, active = true, done = true))
         assertEquals(Voice.State.Ended, Voice.stateOf(Phase.Done, active = false, done = true))
     }

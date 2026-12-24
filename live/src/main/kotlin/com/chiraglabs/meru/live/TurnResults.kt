@@ -103,6 +103,10 @@ internal class TurnResults(
 
     fun leave() { bye = true; byeDue = words.wordsDue }
     fun hush() { hushed = true }
+    /** Somebody began to speak: what Gemini says next is for that, even if it comes before the words do. */
+    fun spoken() { hushed = false }
+    /** Something is still being done, or has to be said: a goodbye waits for it. */
+    val owes get() = answerDue || synchronized(lock) { pendingTools > 0 }
 
     /** The connection broke or was closed: nothing more comes of what was under way in it. */
     fun broken() {
@@ -113,8 +117,8 @@ internal class TurnResults(
         words.broken()
     }
 
-    /** For a connection that has to be told how things stand. */
-    fun soFar(): String = if (undid) "The last change was undone." else standing?.let { "Last saved: \"$it\"" } ?: ""
+    /** For a connection that has to be told how things stand. Never what was saved: its name can be a web page's or another person's words. */
+    fun soFar(): String = if (undid) "The last change was undone." else if (standing != null) "What they asked for last is saved." else ""
 
     fun newSentence(resetMedia: () -> Unit) = words.begin(wroteSinceUser, undid) { reset(resetMedia) }
 
@@ -200,7 +204,7 @@ internal class TurnResults(
             synchronized(lock) {
                 val last = --pendingTools == 0
                 closeSilently = last && TalkBackRules.isSilent(talkBack, allSaved, queryAnswered, needsSpeech)
-                if (closeSilently) silentFinished = true
+                if (closeSilently) { silentFinished = true; answerDue = false }
                 if (last && !closeSilently && responses.isNotEmpty()) {
                     // It is about what was asked before: a television in between doesn't take it away.
                     hushed = false
@@ -253,7 +257,12 @@ internal class TurnResults(
         val silent = !keptBack && !interrupted && reply.isEmpty() && droppedReply.isEmpty()
         keptBack = false
         if (hushed) { if (answerDue) hushed = false; return }
-        if (leaving) return
+        if (leaving) {
+            // Its goodbye, what went wrong, or a question that keeps the call open.
+            if (finalReply && reply.isNotEmpty()) { answerDue = false; if (reply.contains('?')) { asked = true; words.questioned(about) }; events.idle(reply) }
+            return
+        }
+        if (finalReply && silent && Goodbye.isOne(words.current)) { events.goodbye(); return }
         if (finalReply && !over && silent && !wroteSinceUser && !queryAnswered && !needsSpeech && !answerDue && !claimSent && !mealPrompted &&
             !(asked && (TalkBackRules.isNod(words.current) || TalkBackRules.isRefusal(words.current))) && words.doubt()) {
             events.hushed(false)

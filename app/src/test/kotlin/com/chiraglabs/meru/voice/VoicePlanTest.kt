@@ -574,6 +574,12 @@ class VoicePlanTest {
         assertEquals("", voice.openPlan())
     }
 
+    @Test fun `a busy time that can't be read isn't taken for the whole day`() = runBlocking<Unit> {
+        evening()
+        val r = plan(args("suggest") { put("busy", JSONArray().put(JSONObject().put("to", "soon"))) }, "I'm busy for a while, plan my evening")
+        assertTrue("$r", r.has("error"))
+    }
+
     @Test fun `no ends it`() = runBlocking<Unit> {
         evening()
         plan(args("suggest"), "Plan my evening")

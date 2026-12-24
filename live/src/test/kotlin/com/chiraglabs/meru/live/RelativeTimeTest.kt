@@ -64,4 +64,22 @@ class RelativeTimeTest {
         assertFalse(RelativeTime.settle(a, now))
         assertEquals("08:30", a.getString("due_time"))
     }
+
+    @Test fun busyForTheNextTwoHours() {
+        fun busy(b: JSONObject) = JSONObject().put("busy", JSONArray().put(b)).also { RelativeTime.settle(it, now) }.getJSONArray("busy").getJSONObject(0)
+        val a = busy(JSONObject().put("to", "+120"))
+        assertEquals("16:05", a.getString("to"))
+        assertEquals("2026-12-24", a.getString("day"))
+        val b = busy(JSONObject().put("from", "+60").put("to", "+90"))
+        assertEquals("15:05 15:35", b.getString("from") + " " + b.getString("to"))
+        now = LocalDateTime.of(2026, 12, 24, 23, 0)
+        val c = busy(JSONObject().put("to", "+120"))
+        assertEquals("the rest of today", "24:00 2026-12-24", c.getString("to") + " " + c.getString("day"))
+    }
+
+    @Test fun afterAndBeforeAnHourFromNow() {
+        val a = JSONObject().put("items", JSONArray().put(JSONObject().put("item", "t1").put("after", "+60")))
+        RelativeTime.settle(a, now)
+        assertEquals("15:05", a.getJSONArray("items").getJSONObject(0).getString("after"))
+    }
 }

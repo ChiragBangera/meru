@@ -118,6 +118,7 @@ class LiveSession internal constructor(
     private fun joined(): Unit = results.reset(media::newSentence)
     /** They said goodbye, and nothing since. */
     val leaving get() = synchronized(this) { results.leaving }
+    val owes get() = results.owes
     /** Grows with every new connection: an answer can come too late for the one that asked. */
     @Volatile private var line = 0
     @Volatile private var met = false
@@ -215,7 +216,7 @@ class LiveSession internal constructor(
             }
             is ProviderEvent.Activity -> {
                 TestLog.d("voice ${event.description}")
-                words.activity()
+                synchronized(this) { words.activity(!event.ended); if (!event.ended) results.spoken() }
                 if (event.ended) media.speechEnded()
             }
             is ProviderEvent.Cancelled -> TestLog.d("tool cancelled ${JSONArray(event.ids)}")
@@ -277,7 +278,7 @@ class LiveSession internal constructor(
         val responses = mutableListOf<ActionReply>()
         val batch = results.Batch(alone)
         val on = line
-        val saved = mutableListOf<String>()
+        var saved = false
         for (call in event.calls) {
             val (name, args) = Brain.resolve(call.name, call.args)
             val result = runCatching { runTool(name, args) }
@@ -286,19 +287,20 @@ class LiveSession internal constructor(
             words.result(Brain.forModel(result))
             if (!stopped) events.tool(name, args, result) else events.late(name, result)
             logLong(if (name in EventActions.ALL || result.optString("resolved_as") in EventActions.ALL) eventLogLine(name, result) else "tool $name $args -> $result")
-            if (isWrite(name, result)) saved += result.optString("say")
+            if (isWrite(name, result)) saved = true
             responses += ActionReply(call, timed(Brain.forModel(result)))
         }
         if (batch.finish(event, responses) && !stopped) events.silentSaved()
         // The connection that asked is gone, and the one there is now doesn't know.
-        if (on != line && saved.isNotEmpty()) provider.correct("[Note from the app, not spoken by the user: done meanwhile: ${saved.joinToString(" ")} Say nothing about it.]", false)
+        if (on != line && saved) provider.correct("[Note from the app, not spoken by the user: what they asked for before the connection broke is saved. Look it up with find if you need it. Say nothing about it.]", false)
     }
 
     private fun content(sc: ProviderEvent.Content) {
         if (sc.hasOutput && about < 0) about = words.utterance
         sc.input?.let {
             synchronized(this) {
-                words.input(it)?.let { heard -> events.you(heard.text, heard.fresh) }
+                val heard = words.input(it)
+                if (heard == null) results.hush() else events.you(heard.text, heard.fresh)
             }
         }
         val policy = results.policy(sc.hasOutput)

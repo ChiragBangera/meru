@@ -221,7 +221,7 @@ internal class LiveCall(
         val now = run
         if (!typing && !openAudio { if (run == now) pause(NO_MIC) }) return pause(NO_MIC)
         job = scope.launch {
-            launch { delay(CONNECT); if (run == now && !ready) pause(NO_ANSWER) }
+            launch { delay(CONNECT); if (run == now && !ready && !again) pause(NO_ANSWER) }
             session.resume()
             follow()
         }
@@ -260,15 +260,26 @@ internal class LiveCall(
 
     /** Twenty times a second, for as long as the call is live. */
     private suspend fun follow() {
+        var lastBusy = 0L
         while (currentCoroutineContext().isActive && active) {
             delay(50)
             playing = audio?.speaking == true
             val now = SystemClock.elapsedRealtime()
             val busy = playing || toolBusy || undoing || saving
             val lastVoice = if (transmit) audio?.lastVoiceAt ?: 0L else 0L
+            if (busy) lastBusy = now
             goodbyeAt?.let { at ->
-                // Meru may still say goodbye itself.
-                if (!busy && now - at >= FAREWELL) { if (saysGoodbye()) return end() else goodbyeAt = null }
+                val since = now - maxOf(at, lastBusy)
+                // What went wrong is still to be said, or the next step to be done. Not for ever: it may never come.
+                val owes = socket?.owes == true && since < FAREWELL_MOST
+                // They went on speaking, and the words haven't come yet.
+                val speaking = lastVoice > at && now - lastVoice < options.waitMs + 2_500
+                when {
+                    // Meru asked something: that wants an answer.
+                    chat.phase == Phase.Asking -> goodbyeAt = null
+                    // Meru may still say goodbye itself.
+                    !busy && !owes && !speaking && since >= FAREWELL -> if (saysGoodbye()) return end() else goodbyeAt = null
+                }
             }
             micOffSince = if (transmit) null else micOffSince ?: now
             if (quiet.expired(now, lastVoice, busy, micOffSince)) return pause()
@@ -694,5 +705,7 @@ internal const val NO_ANSWER = "Couldn’t connect. Check your network and try a
 private const val NO_MIC = "Microphone unavailable. You can still type."
 /** How long a goodbye leaves Meru to say one too. */
 private const val FAREWELL = 1_500L
+/** How long it waits for something that is still to be said. */
+private const val FAREWELL_MOST = 10_000L
 /** How long the screen stays on after the last word. */
 private const val LINGER = 5_000L

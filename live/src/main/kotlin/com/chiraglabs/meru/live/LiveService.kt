@@ -187,8 +187,15 @@ class LiveService : Service() {
 
     /** Typing without the microphone: Android lets that run for about three minutes. */
     override fun onTimeout(startId: Int) {
-        Live.call(this).pause()
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        val call = Live.call(this)
+        call.pause()
+        // Said here and not by the job that follows the call: that one ends with this service.
+        watching?.cancel()
+        val face = face(call, Long.MAX_VALUE)
+        stopForeground(STOP_FOREGROUND_DETACH)
+        getSystemService(NotificationManager::class.java).notify(ID, notification(face, paused = true))
+        val app = applicationContext
+        Thread { runCatching { LiveWidget.show(app, face, emptyList()) } }.start()
         stopSelf()
     }
 

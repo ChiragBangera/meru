@@ -32,14 +32,15 @@ fun cardCorner(on: Boolean, paused: Boolean, place: Boolean) = when {
     else -> CardCorner.HANG_UP
 }
 
-/** The wave is you, the ring is Meru. [saved]: the ring has the tick until the next thing said. */
-fun showsWave(state: Voice.State, typing: Boolean, saved: Boolean) =
-    !typing && !saved && (state == Voice.State.Listening || state == Voice.State.Asking)
+/** The wave is you, the ring is Meru. [saved]: the ring has the tick until the next thing said. [muted]: nothing is heard, whoever's turn it is. */
+fun showsWave(state: Voice.State, typing: Boolean, saved: Boolean, muted: Boolean = false) =
+    !typing && !saved && !muted && (state == Voice.State.Listening || state == Voice.State.Asking)
 
 /** What the card says while the microphone is off. */
-fun silentLine(state: Voice.State, holding: Boolean): String? = when (state) {
-    Voice.State.Paused -> "Tap to go on"
-    Voice.State.Muted -> if (holding) "Hold the wave to talk, or tap it" else "Tap the ring to talk"
+fun silentLine(state: Voice.State, holding: Boolean, muted: Boolean = state == Voice.State.Muted): String? = when {
+    state == Voice.State.Paused -> "Tap to go on"
+    // Meru is busy, or speaking: not the moment for it.
+    muted && state in listOf(Voice.State.Muted, Voice.State.Asking, Voice.State.Saved) -> if (holding) "Hold the ring to talk, or tap it" else "Tap the ring to talk"
     else -> null
 }
 

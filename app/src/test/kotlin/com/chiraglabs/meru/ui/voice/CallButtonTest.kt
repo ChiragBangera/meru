@@ -102,13 +102,17 @@ class CallButtonTest {
         val waves = Voice.State.entries.filter { showsWave(it, typing = false, saved = false) }
         assertEquals(listOf(Voice.State.Listening, Voice.State.Asking), waves)
         assertFalse("nothing to hear while typing", showsWave(Voice.State.Listening, typing = true, saved = false))
+        assertFalse("a question, and the mic is off", showsWave(Voice.State.Asking, typing = false, saved = false, muted = true))
         assertFalse("the tick stays", showsWave(Voice.State.Listening, typing = false, saved = true))
     }
 
     @Test fun `what a silent card tells you to do`() {
         assertEquals("Tap to go on", silentLine(Voice.State.Paused, holding = false))
         assertEquals("Tap the ring to talk", silentLine(Voice.State.Muted, holding = false))
-        assertEquals("Hold the wave to talk, or tap it", silentLine(Voice.State.Muted, holding = true))
+        assertEquals("Hold the ring to talk, or tap it", silentLine(Voice.State.Muted, holding = true))
+        assertEquals("Hold the ring to talk, or tap it", silentLine(Voice.State.Asking, holding = true, muted = true))
+        assertEquals("Hold the ring to talk, or tap it", silentLine(Voice.State.Saved, holding = true, muted = true))
+        assertEquals(null, silentLine(Voice.State.Asking, holding = true, muted = false))
         assertEquals(null, silentLine(Voice.State.Listening, holding = true))
     }
 }

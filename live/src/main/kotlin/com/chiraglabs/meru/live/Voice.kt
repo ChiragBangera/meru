@@ -1,6 +1,7 @@
 package com.chiraglabs.meru.live
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -17,7 +18,7 @@ class Voice private constructor(context: Context) {
     enum class State { Off, Connecting, Listening, Working, Speaking, Asking, Muted, Paused, Saved, Ended }
 
     companion object {
-        @Volatile private var one: Voice? = null
+        @Volatile internal var one: Voice? = null
         fun of(context: Context): Voice = one ?: synchronized(this) { one ?: Voice(context.applicationContext).also { one = it } }
 
         internal fun stateOf(phase: Phase, active: Boolean, done: Boolean): State = when (phase) {
@@ -27,7 +28,7 @@ class Voice private constructor(context: Context) {
             Phase.Working -> State.Working
             Phase.Speaking -> State.Speaking
             Phase.Asking -> State.Asking
-            Phase.Muted -> State.Muted
+            Phase.Muted -> if (done) State.Saved else State.Muted
             Phase.Paused -> State.Paused
             Phase.Done -> if (active) State.Listening else State.Ended
         }
@@ -53,6 +54,8 @@ class Voice private constructor(context: Context) {
     val paused get() = call.paused
     /** The microphone sends only while it is held. */
     val holding get() = call.holdMode
+    /** The microphone is off until a tap or a hold, also while Meru asks something. */
+    val muted get() = call.active && call.muted && !call.typing
     val state get() = stateOf(call.phase, call.active, call.chat.doneLine != null)
     /** Your words as you say them, or Meru's when it answers or asks. Never an error. */
     val words get() = call.chat.caption
@@ -72,14 +75,23 @@ class Voice private constructor(context: Context) {
     fun leftBy(keepAwake: (Boolean) -> Unit): Boolean = (call.screen === keepAwake).also { if (it) call.screen = null }
 
     /** Start talking. The mic permission and a key must be there already. */
-    fun start() { if (call.demo) call.reset(); call.showVoice(); call.start() }
+    fun start() {
+        if (justHungUp()) return
+        if (call.demo) call.reset()
+        // Somebody who was typing goes on typing.
+        if (!(call.paused && call.typing)) call.showVoice()
+        call.start()
+    }
+    private var hungUpAt = -Tap.TOO_SOON
+    /** The button is a call button again before an impatient second tap lands. */
+    private fun justHungUp() = !call.active && SystemClock.elapsedRealtime() - hungUpAt < Tap.TOO_SOON
     /** Asked with a tap: in the session that's on, or a new one that listens after it. */
     fun ask(words: String) { if (call.demo) call.reset(); if (!call.active) call.showVoice(); call.sendText(words) }
     /** The same session without the mic, for when it isn't allowed or you can't talk. */
     fun startTyping() { if (call.demo) call.reset(); call.showTranscript(); call.start() }
     fun end() = call.end()
     /** The red button in the app. An impatient second tap right after the start isn't a hang-up. */
-    fun hangUp() { if (call.sinceStart >= Tap.TOO_SOON) call.end() }
+    fun hangUp() { if (call.sinceStart >= Tap.TOO_SOON) { call.end(); hungUpAt = SystemClock.elapsedRealtime() } }
     /** A scripted session on a pretend day, to look at: no key, no connection, no mic, nothing saved. */
     fun preview() = call.preview()
     fun undo() = call.undo()
@@ -100,7 +112,7 @@ class Voice private constructor(context: Context) {
         return true
     }
     fun toggleMute() = call.toggleMute()
-    fun holdStart() { if (call.demo) call.reset(); call.showVoice(); call.holdStart() }
+    fun holdStart() { if (justHungUp()) return; if (call.demo) call.reset(); call.showVoice(); call.holdStart() }
     fun holdEnd() = call.holdEnd()
     fun type() = call.showTranscript()
     fun talk() = call.showVoice()

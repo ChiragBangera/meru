@@ -235,14 +235,14 @@ private fun Inside(voice: Voice, state: Voice.State, place: () -> Boolean, goOn:
         else -> "Hearing you" to Focus.SaffronLight
     }
     val done = voice.done
-    val silent = silentLine(state, voice.holding)
+    val silent = silentLine(state, voice.holding, voice.muted)
     val line = when {
         error != null -> error
         paused -> silent.orEmpty()
         card != null -> card.line
         (state == Voice.State.Saved || state == Voice.State.Ended) && done != null -> done
         state == Voice.State.Ended -> ""
-        silent != null -> silent
+        state == Voice.State.Muted -> silent.orEmpty()
         noMic && voice.typing && voice.words.isEmpty() -> "Meru can’t use the mic. You can type, or tap the mic to allow it."
         else -> voice.words.let { if (it.length > 140) "…" + it.takeLast(130).substringAfter(' ') else it }
     }
@@ -294,6 +294,8 @@ private fun Inside(voice: Voice, state: Voice.State, place: () -> Boolean, goOn:
                             .then(if (line == error || line == done || card != null) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
                     )
                 }
+                // Said or saved something, with the microphone off: how to answer.
+                if (silent != null && silent != line && !paused && error == null) Text(silent, style = MaterialTheme.typography.bodyMedium, color = Focus.ink(.6f), modifier = Modifier.padding(end = 8.dp))
                 // What was saved keeps its place under a pause, with its Undo.
                 val before = if (paused && error == null) card?.line ?: done else null
                 if (before != null) Text(before, style = MaterialTheme.typography.bodyMedium, color = Focus.ink(.6f), modifier = Modifier.padding(end = 8.dp))
@@ -325,7 +327,7 @@ private fun TalkRing(voice: Voice, state: Voice.State, goOn: () -> Unit, modifie
     val card = voice.card.takeIf { voice.error == null }
     val saved = state != Voice.State.Paused && if (card != null) card.kind == EventCard.Kind.DONE else state == Voice.State.Saved || (state == Voice.State.Ended && voice.savedCount > 0 && voice.error == null)
     val context = LocalContext.current
-    val muted = state == Voice.State.Muted
+    val muted = voice.muted
     Box(
         modifier
             .size(84.dp)
@@ -352,7 +354,7 @@ private fun TalkRing(voice: Voice, state: Voice.State, goOn: () -> Unit, modifie
             },
         contentAlignment = Alignment.Center,
     ) {
-        Crossfade(showsWave(state, voice.typing, saved), Modifier.fillMaxSize(), MotionTokens.enterTween(MotionTokens.DurationFast), label = "voice.turn") { wave ->
+        Crossfade(showsWave(state, voice.typing, saved, muted), Modifier.fillMaxSize(), MotionTokens.enterTween(MotionTokens.DurationFast), label = "voice.turn") { wave ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 if (wave) VoiceWave(voice, Modifier.size(84.dp, 44.dp)) else VoiceRing(voice, Modifier.fillMaxSize())
             }

@@ -259,6 +259,45 @@ class SilenceTest {
         session.resume()
         waitFor { events.ready }
         val note = gemini.awaitClient("Note from the app")
-        assertTrue(note, "Thu 2026-12-24 14:05" in note && "Added." in note && "\"turnComplete\":false" in note)
+        assertTrue(note, "Thu 2026-12-24 14:05" in note && "is saved" in note && "\"turnComplete\":false" in note)
+    }
+
+    @Test fun aYesAfterAThinkingSoundIsAYes() {
+        start()
+        gemini.hears("Plan my evening"); gemini.sendReply("Guitar at eight. Shall I set that?"); waitFor { events.idles.isNotEmpty() }
+        gemini.voice("ACTIVITY_START"); gemini.voice("ACTIVITY_END")
+        gemini.hears("Hmm, let me think"); gemini.sendSilence("unfinished"); quiet(1); back()
+        gemini.voice("ACTIVITY_START"); gemini.voice("ACTIVITY_END")
+        gemini.hears("Yes."); waitFor { session.heard().last().contains("Yes") }
+        assertEquals("Yes.", session.heard().last())
+        assertEquals(listOf("Plan my evening", "Yes."), session.counts())
+    }
+
+    @Test fun aCoughDoesNotSwallowTheNextRequest() {
+        start()
+        gemini.voice("ACTIVITY_START"); gemini.voice("ACTIVITY_END")
+        gemini.sendSilence("not_for_me"); quiet(1); back()
+        gemini.voice("ACTIVITY_START"); gemini.voice("ACTIVITY_END")
+        gemini.hears("Add milk")
+        waitFor { session.heard().lastOrNull() == "Add milk" }
+    }
+
+    @Test fun anAnswerThatOvertakesTheQuestionIsStillHeard() {
+        start()
+        gemini.voice("ACTIVITY_START"); gemini.voice("ACTIVITY_END")
+        gemini.hears("and now the news"); gemini.sendSilence("not_for_me"); quiet(1); back()
+        gemini.voice("ACTIVITY_START"); gemini.voice("ACTIVITY_END")
+        gemini.sendReply("It is five past two.")
+        waitFor { events.gemini.any { "five past two" in it } }
+    }
+
+    @Test fun aNoteNeverCarriesWhatAPageCalledSomething() {
+        start()
+        gemini.hears("Add a task to buy milk")
+        gemini.sendToolCall("add_task", JSONObject().put("title", "Milk")); back()
+        waitFor { events.silentSaves == 1 }
+        session.tellTime()
+        val note = gemini.awaitClient("it is now")
+        assertFalse(note, "Milk" in note || "Added" in note)
     }
 }
