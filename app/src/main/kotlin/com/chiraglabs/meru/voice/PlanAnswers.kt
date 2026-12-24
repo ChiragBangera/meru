@@ -69,7 +69,7 @@ internal class PlanAnswers(private val is24: () -> Boolean) {
         .put(EventCard.KEY, EventCard(Kind.ASK, "YOUR TURN", "When do you work, and when does your day end?", listOf(Line("Meru asks once and plans around it."))).json())
 
     /** A suggestion, or what there is to say when nothing goes in. [again]: it was heard before, so only the times are said. Several days also get a brief, for when the times are on the screen: [was] is what it changes. */
-    fun suggestion(w: WeekDraft, seen: VoicePlan.Look, today: LocalDate, yes: String, no: String, turnOn: String?, first: String?, problems: List<String>, fix: Boolean, again: Boolean, was: WeekDraft?, beside: List<Pair<String, String>> = emptyList()): JSONObject {
+    fun suggestion(w: WeekDraft, seen: VoicePlan.Look, today: LocalDate, yes: String, no: String, turnOn: String?, first: String?, problems: List<String>, fix: Boolean, again: Boolean, was: WeekDraft?, beside: List<Pair<String, String>> = emptyList(), retold: Boolean = false): JSONObject {
         val placed = w.placed
         val unsized = if (fix) emptyList() else w.unsized
         val unfit = if (fix) emptyList() else w.unfit
@@ -87,7 +87,7 @@ internal class PlanAnswers(private val is24: () -> Boolean) {
         return fitting { most ->
             val o = JSONObject().put("changed", false)
             if (asks != null) o.put("needs_answer", true) else o.put("ok", true)
-            val times = if (fix && first != null) null else said(w, seen, today, most, again)
+            val times = if (fix && first != null && !retold) null else said(w, seen, today, most, again)
             val nothing = if (placed.isEmpty()) if (unfit.isNotEmpty() || stuck.isNotEmpty()) "Nothing more fits." else if (unsized.isEmpty()) "Nothing is waiting for a time." else null else null
             val out = if (again && placed.isNotEmpty()) "" else unfit.take(most).joinToString(" ") { noRoom(it, seen.sure) }
             o.put("say", listOfNotNull(first, (problems + stuck.take(most)).joinToString(" ").ifEmpty { null }, unsure(seen).takeIf { !seen.sure }, times, nothing, out.ifEmpty { null }, sizeless, left, asks).joinToString(" "))
@@ -127,12 +127,12 @@ internal class PlanAnswers(private val is24: () -> Boolean) {
     }
 
     /** "Paint the shelf is out again. Pack at 9 pm stays." */
-    fun takenBack(out: List<String>, stay: List<Triple<LocalDate, String, Int>>, today: LocalDate): JSONObject {
+    fun takenBack(out: List<String>, stay: List<Triple<LocalDate, String, Int>>, today: LocalDate, kept: String? = null): JSONObject {
         val rest = when {
-            stay.isEmpty() -> "Nothing else was set."
+            stay.isEmpty() -> if (kept == null) "Nothing else was set." else null
             stay.size > NAMED -> "The other ${stay.size} stay."
             else -> and(stay.map { (d, t, at) -> "$t at ${clock(at)}${if (d == today) "" else " ${onDay(d, today)}"}" }) + if (stay.size == 1) " stays." else " stay."
-        }
+        }.let { listOfNotNull(kept, it).joinToString(" ") }
         val gone = "${and(out)} ${if (out.size == 1) "is" else "are"} out again."
         return JSONObject().put("ok", true).put("changed", true).put("say", "$gone $rest").put("problems", JSONArray(listOf(rest)))
             .put(EventCard.KEY, EventCard(Kind.DONE, "PLANNED", gone.removeSuffix("."), listOf(Line(rest)), undo = true, notice = "Plan changed").json())

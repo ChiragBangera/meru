@@ -190,7 +190,8 @@ internal class TurnResults(
             if (result.optBoolean("needs_answer") || result.optBoolean("needs_confirmation")) words.questioned()
             // The card asks as well, so their "yes" counts even if the question wasn't said.
             if (planned && result.optBoolean("needs_answer")) { asked = true; suggested = true }
-            if (planned && !result.has("error")) planWaits = result.optBoolean("needs_answer")
+            // Something else was saved since: "all set" is about that.
+            if (planned && !result.has("error")) planWaits = result.optBoolean("needs_answer") else if (settled) planWaits = false
             if (settled) {
                 wroteSinceUser = true
                 standing = result.optString("say").ifBlank { null }

@@ -115,11 +115,14 @@ data class WeekDraft(val days: List<PlanDraft>, private val went: List<Went> = e
     }
 
     /** At most [most] things: what they put there themselves first, then in Meru's own order. The rest is left out. */
-    fun limit(most: Int): WeekDraft {
-        val order = placed.sortedWith(compareBy({ !it.second.hand }, { day(it.first)!!.thing(it.second.key)!!.rank }, { day(it.first)!!.thing(it.second.key)!!.due ?: LocalDate.MAX }, { it.first }, { it.second.from }))
+    fun limit(most: Int, on: LocalDate? = null): WeekDraft {
+        val order = placed.filter { on == null || it.first == on }.sortedWith(compareBy({ !it.second.hand }, { day(it.first)!!.thing(it.second.key)!!.rank }, { day(it.first)!!.thing(it.second.key)!!.due ?: LocalDate.MAX }, { it.first }, { it.second.from }))
         val kept = order.take(most).groupBy({ it.first }, { it.second.key })
+        // With room for one more, what has no length yet is still asked about.
+        val asks = if (order.size < most) unsized.map { it.key }.toSet() else emptySet()
         return copy(days = days.map { d ->
-            val stay = kept[d.day.date].orEmpty().toSet()
+            if (on != null && d.day.date != on) return@map d
+            val stay = kept[d.day.date].orEmpty().toSet() + asks
             d.copy(placed = d.placed.filter { it.key in stay }, out = d.out + d.things.filter { it.key !in stay && (it.rank <= Rank.HIGH || it.goal != null) }.map { it.key })
         })
     }

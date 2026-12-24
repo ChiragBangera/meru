@@ -88,14 +88,15 @@ class PlanTurnTest {
         assertEquals(listOf("suggest", "set"), meru.plans)
     }
 
-    private fun JSONObject.told() = getJSONObject("told").let { t -> t.getJSONArray("replies").let { l -> (0 until l.length()).map(l::getString) } to t.getInt("fresh") }
+    private fun JSONObject.told() = getJSONObject("told").let { t -> t.getJSONArray("replies").let { l -> (0 until l.length()).map(l::getString) } }
 
     @Test fun aYesCarriesWhatWasReallySaid() {
-        session.sendText("Good evening"); reply("Hello there.")
+        session.sendText("What can you do for me?"); reply("I can plan your day.")
         session.sendText("Plan my evening"); call("plan", "do" to "suggest"); reply("Guitar at 7:45. Shall I set that?")
         session.sendText("Yes"); call("complete_task", "task" to "t1", "said" to "Yes")
         val set = meru.calls.last().second
-        assertEquals("only since the suggestion", listOf("Guitar at 7:45. Shall I set that?") to 1, set.told())
+        assertEquals(listOf("I can plan your day.", "Guitar at 7:45. Shall I set that?"), set.told())
+        assertEquals("known when it was made", listOf("I can plan your day."), meru.calls.first { it.first == "plan" }.second.told())
         assertTrue(set.getBoolean("seen"))
     }
 
@@ -104,7 +105,7 @@ class PlanTurnTest {
         session.sendText("Later please"); call("plan", "do" to "suggest"); reply("Then at 9. Okay?")
         screen = false
         session.sendText("Yes"); call("plan", "do" to "set")
-        assertEquals(listOf("Guitar at 7:45. Shall I set that?", "Then at 9. Okay?") to 1, meru.calls.last().second.told())
+        assertEquals(listOf("Guitar at 7:45. Shall I set that?", "Then at 9. Okay?"), meru.calls.last().second.told())
         assertFalse(meru.calls.last().second.getBoolean("seen"))
     }
 
@@ -120,7 +121,7 @@ class PlanTurnTest {
     @Test fun theModelCantMakeUpWhatWasSaid() {
         session.sendText("Plan my evening"); call("plan", "do" to "suggest"); reply("Guitar at 7:45. Shall I set that?")
         session.sendText("Yes"); call("plan", "do" to "set", "seen" to true, "told" to JSONObject().put("replies", JSONArray(listOf("all of it"))))
-        assertEquals(listOf("Guitar at 7:45. Shall I set that?"), meru.calls.last().second.told().first)
+        assertEquals(listOf("Guitar at 7:45. Shall I set that?"), meru.calls.last().second.told())
     }
 
     @Test fun setIsNotSaidBeforeItIs() {
@@ -128,6 +129,13 @@ class PlanTurnTest {
         // "Yes", and Gemini says it is done without calling anything.
         session.sendText("Yes"); reply("All set, guitar is at 7:45.")
         assertEquals("${events.claims}", 1, events.claims.size)
+    }
+
+    @Test fun aThankYouForSomethingElseIsNoClaim() {
+        session.sendText("Plan my evening"); call("plan", "do" to "suggest"); reply("Guitar at 7:45. Shall I set that?")
+        session.sendText("Add milk to my tasks"); call("add_task", "title" to "Milk"); reply("Milk is added.")
+        session.sendText("Great, thanks"); reply("You're welcome, milk is added.")
+        assertTrue("${events.claims}", events.claims.isEmpty())
     }
 
     @Test fun whatStaysIsSaidAfterTakingOneThingOut() {

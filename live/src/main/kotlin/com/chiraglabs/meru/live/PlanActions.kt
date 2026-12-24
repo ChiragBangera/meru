@@ -16,10 +16,6 @@ internal class PlanActions(
     /** What was said aloud in this conversation. */
     private val spoken: (() -> List<String>)? = null,
 ) {
-    /** How many replies there were when the suggestion began, and when it last changed. */
-    private var began: Int? = null
-    private var changed = 0
-
     /** The last thing Meru asked is whether to set a plan. */
     var open = false
         private set
@@ -29,10 +25,7 @@ internal class PlanActions(
         // Not on the model's own object: that one is logged.
         val sent = JSONObject(args.toString()).put("seen", onScreen()).apply { remove("told") }
         // They can only say yes to what they heard. What was really said is known here, not by the model.
-        val from = began
-        if (spoken != null && from != null) spoken.invoke().let { all ->
-            sent.put("told", JSONObject().put("replies", JSONArray(all.drop(from))).put("fresh", (all.size - changed).coerceAtLeast(0)))
-        }
+        spoken?.let { sent.put("told", JSONObject().put("replies", JSONArray(it()))) }
         return asked(meru.call(NAME, sent, heard()))
     }
 
@@ -45,8 +38,6 @@ internal class PlanActions(
 
     private fun asked(r: JSONObject): JSONObject {
         open = r.optBoolean("needs_answer")
-        if (open) { changed = spoken?.invoke()?.size ?: 0; if (began == null) began = changed }
-        else if (r.optBoolean("ok") && EventCard.of(r)?.kind == EventCard.Kind.DONE) began = null
         r.put("resolved_as", NAME)
         // A whole week read out takes half a minute. On the screen they can see it.
         val brief = (r.remove("brief") as? String).orEmpty().takeIf { it.isNotEmpty() && onScreen() }
