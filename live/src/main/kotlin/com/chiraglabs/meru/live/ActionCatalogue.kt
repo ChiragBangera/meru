@@ -55,9 +55,9 @@ internal object ActionCatalogue {
                     listOf("measure", "range")))
                 else put(fn("get_stats", "How habits went, as Meru's Effort page shows it.", JSONObject().put("span", str("week, month or year")).put("habit", str("Habit id, for one"))))
             }
-            .put(fn("find", "Find habits or tasks by words.", JSONObject().put("query", str()).put("finished", bool("Finished tasks, if asked for")), listOf("query")))
+            .put(fn("find", "Find habits or tasks by words.", JSONObject().put("query", str()).put("finished", bool("Finished tasks, if asked")), listOf("query")))
             .put(fn("check_habit", "Habit done or not.", JSONObject().put("habit", habit).put("said", said).put("done", off).put("date", date).put("at", at), listOf("habit", "said")))
-            .put(fn("add_count", "Add to a count habit; negative corrects.", JSONObject().put("habit", habit).put("said", said).put("amount", num()).put("date", date).put("at", at), listOf("habit", "said", "amount")))
+            .put(fn("add_count", "Add to a count; negative corrects.", JSONObject().put("habit", habit).put("said", said).put("amount", num()).put("date", date).put("at", at), listOf("habit", "said", "amount")))
             .put(fn("log_minutes", "Minutes done on a time habit.", JSONObject().put("habit", habit).put("said", said).put("minutes", num()).put("date", date).put("at", at), listOf("habit", "said", "minutes")))
             .put(fn("tick", "A habit's step or a task's checklist item.", JSONObject().put("in", str("Habit or task id")).put("item", str("Number or words")).put("said", said).put("done", off).put("date", date), listOf("in", "item", "said")))
             .put(
@@ -166,7 +166,7 @@ internal object ActionCatalogue {
                 if (report) {
                     put(fn("log", "Day log. Good night = sleep now.", JSONObject()
                         .put("kind", str("sleep, wake, meal, snack, drink, note, reply")).put("label", str("breakfast, lunch or dinner"))
-                        .put("choice", str("check, log, create, convert, cancel, correct, ask")).put("which", num("Option number"))
+                        .put("choice", str("check, log, create, convert, cancel, correct, ask")).put("which", num("Number"))
                         .put("what", str("Food, drink or note")).put("date", date).put("at", str()).put("said", said), listOf("kind", "said")))
                 }
             }
