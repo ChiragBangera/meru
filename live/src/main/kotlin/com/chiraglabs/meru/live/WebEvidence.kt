@@ -59,6 +59,9 @@ internal class WebEvidence(
     private fun after(): Boolean = look?.let { l -> if (turn() >= 0) turn() - l.sentence in 1..WHILE else l.words.isNotEmpty() && heard().dropLast(1).any { plainly(it).startsWith(l.words) } } == true
     private fun near() = same() || after()
 
+    /** Their words are the lookup's own sentence. Also with a yes to a question of Meru's that offered nothing. */
+    private fun tight() = same() || nods() && offer().isEmpty()
+
     /** A yes or a thank you, and nothing more. */
     private fun nods() = last().trimEnd('.', '!', ',').let { TalkBackRules.isNod(it) || GO.matches(it) }
 
@@ -86,7 +89,7 @@ internal class WebEvidence(
         if (name == EventActions.ADD && after() && (listQuestion || !args.has("events") && !args.has("from_list"))) return null
         // Nobody knows here what Meru asked, only that it did.
         if (after() && nods() && spoken == null) return if (counts().size > 1) null else notAsked()
-        val strict = same()
+        val strict = tight()
         val words = asked()
         val way = KINDS[name] ?: return notAsked()
         val asking = requests(way, words, strict) + if (way.tells) told(words) else emptyList()
@@ -105,7 +108,7 @@ internal class WebEvidence(
             val parts = listOf("step", "item").map { args.optString(it).trim() }.filter { it.isNotEmpty() }
             // Of a list, the item itself has to be named, and not only the list.
             if (parts.any { if (it.toIntOrNull() != null) strict && it.toDouble() !in words.flatMap(Tools::numbers) else !meant(it, about, words, whole = false) }) return unnamed()
-            if (parts.isEmpty() && refs.isNotEmpty() && refs.none { meant(it, about, words, whole) } && !(name in REPORTS && loose.isNotEmpty())) return unnamed()
+            if (parts.isEmpty() && refs.isNotEmpty() && refs.none { meant(it, about.map { a -> if (whole) a.replace(FROM_LIST, "") else a }, words, whole) } && !(name in REPORTS && loose.isNotEmpty())) return unnamed()
         }
         return if (name in ADDS) adds(name, args, asking, words) else null
     }
@@ -114,8 +117,14 @@ internal class WebEvidence(
     private fun meant(ref: String, asking: List<String>, words: List<String>, whole: Boolean = false): Boolean {
         val name = title(ref.replace(":", "")) ?: ref
         if (name == ref && ID.matches(ref)) return !same()
-        fun names(text: String) = named(name, text) || (!whole || !same()) && brief(name, text)
+        fun names(text: String) = if (whole && tight()) fully(name, text) else named(name, text) || brief(name, text)
         return asking.any { a -> names(a) || IT.containsMatchIn(a) && (ref in look!!.last || words.any(::names) || !same() && heard().dropLast(1).any { named(name, plainly(it)) }) }
+    }
+
+    /** All of the name, but for the verb it may begin with: "paid the electricity bill" is "Pay electricity bill", "call mom" isn't "Call the bank". */
+    private fun fully(name: String, text: String): Boolean {
+        val n = content(name).toList().let { if (it.size > 1) it.drop(1) else it }
+        return named(name, text) && n.all { a -> content(text).any { VoiceNames.same(a, it) } }
     }
 
     /** "The dentist" is enough for "Book a dentist appointment", but "call" isn't for "Call mom". */
@@ -127,7 +136,7 @@ internal class WebEvidence(
     /** Only what they asked to add, as often as they asked, called what they called it. */
     private fun adds(name: String, args: JSONObject, asking: List<String>, words: List<String>): JSONObject? {
         val l = look!!
-        if (l.counting != turn()) { l.counting = turn(); l.added = 0 }
+        if (l.counting != turn() && !(nods() && offer().isEmpty())) { l.counting = turn(); l.added = 0 }
         val many = asking.any { MANY.containsMatchIn(it) }
         val most = if (many) MOST else asking.sumOf { it.count { c -> c == JOIN } + 1 }
         // Later on, their own words are held against each name below.
@@ -203,12 +212,20 @@ internal class WebEvidence(
         val words = asked()
         val all = words.joinToString(". ")
         val left = mutableListOf<String>()
-        for ((keys, says) in ONLY_SAID) for (k in keys) if (a.has(k) && !says.containsMatchIn(all)) { a.remove(k); left += "no $k was saved: they gave none" }
+        // Not the "next" of "when is the next match".
+        val asks = words.flatMap(::clauses).filter { !question(it.text) }.joinToString(". ") { it.text }
+        for ((keys, says) in ONLY_SAID) for (k in keys) if (a.has(k) && !says.containsMatchIn(asks)) { a.remove(k); left += "no $k was saved: they gave none" }
         val fresh = name == "add_task"
         if (!fresh) {
             // Of what they have, only what they said changes.
             if (a.has("title") && words.none { named(a.optString("title"), it) }) a.remove("title")
-            for ((keys, says) in CHANGED) for (k in keys) if (a.has(k) && !says.containsMatchIn(all)) a.remove(k)
+            for ((keys, says) in CHANGED) for (k in keys) if (a.has(k) && !says.containsMatchIn(asks)) a.remove(k)
+            val stage = a.optString("stage").lowercase()
+            if (stage == "done" && !Regex("\\b(?:done|finished|completed?)\\b").containsMatchIn(asks)) a.remove("stage")
+            // Only what they named is taken out.
+            for (k in listOf("remove_checklist", "remove_steps", "remove_tags")) a.optJSONArray(k)?.let { c ->
+                a.put(k, JSONArray((0 until c.length()).map { c.optString(it) }.filter { x -> x.toDoubleOrNull()?.let { it in Tools.numbers(asks) } ?: (named(x, asks) || ALL.containsMatchIn(asks)) }))
+            }
         }
         for (key in listOf("checklist", "add_checklist", "add_steps")) a.optJSONArray(key)?.let { c -> a.put(key, JSONArray((0 until c.length()).map { clean(c.optString(it)) }.filter { it.isNotEmpty() })) }
         if (name == "update_habit") {
@@ -356,7 +373,7 @@ internal class WebEvidence(
 
     /** What they ask for: each clause that does, with the ones after it that only name more, as in "add milk and eggs". */
     private fun requests(way: Way, words: List<String>, strict: Boolean) = words.flatMap { w -> joined(clauses(w), way === KINDS["add_task"]) { asks(way, it, strict) } }
-    private fun told(words: List<String>) = words.flatMap { w -> joined(clauses(w)) { c -> c.text.replace(FILL, "").let { TELLS.containsMatchIn(it) } && !question(c.text) && !UNDONE.containsMatchIn(c.text) } }
+    private fun told(words: List<String>) = words.flatMap { w -> joined(clauses(w)) { c -> c.text.replace(FILL, "").let { TELLS.containsMatchIn(it) } && !question(c.text) && !UNDONE.containsMatchIn(c.text) && PAST.containsMatchIn(c.text) && !OFTEN.containsMatchIn(c.text) } }
 
     private fun joined(all: List<Clause>, tasks: Boolean = false, starts: (Clause) -> Boolean): List<String> {
         val out = mutableListOf<String>()
@@ -419,7 +436,11 @@ internal class WebEvidence(
         private val NEED = Regex("^(?:i|we) (?:need|have|'ve got|have got) to ")
         /** The opposite of done. */
         private val UNDONE = Regex("n't\\b|\\b(?:not|never|no|tried|trying|missed|almost|nearly|forgot|failed|need|needs|want|wants|should|must|will|going to|have to|has to|yet)\\b|'ll\\b")
-        private val PAST = Regex("\\b(?:\\w{2,}ed|done|paid|bought|sent|made|got|took|went|did|read|ran|ate|drank|had|wrote|met|gave|found|swept|slept|told|spoke|brought)\\b")
+        private val PAST = Regex("\\b(?:\\w{2,}ed|done|paid|bought|sent|made|got|took|went|did|read|ran|ate|drank|had|wrote|met|gave|found|swept|slept|told|spoke|brought|woke|swam|rode|drove|walked|cut|left|won|lost|taught|put|got|just|already)\\b")
+        /** What they usually do isn't what they did. */
+        private val OFTEN = Regex("\\b(?:usually|always|often|sometimes|every|normally|(?:mon|tues|wednes|thurs|fri|satur|sun)days)\\b")
+        /** "The milk off my groceries list" is about the milk. */
+        private val FROM_LIST = Regex("(?<=\\w{3} )(?:off|from|out of) (?:of )?(?:my|the|our)\\b.*\\blist\\b.*")
         private val TO_DO = Regex("\\b(?:remind me to|(?:need|have|got) to|(?:tasks?|to-?dos?|reminders?|list)\\b.* to)\\b")
         /** Not another thing to do. */
         private val OWN = Regex("^(?:i|we|you|it|is|can|could|please|let|add|put|remind|move|undo|plan|log|mark|tick|show|tell me)\\b")
@@ -431,7 +452,8 @@ internal class WebEvidence(
         private val HOW = Regex("\\bhow (?:to|do|does|can|could|should|would|you|i|people)\\b")
         /** After "how to", only what is plainly said to Meru: "add a task", "put it on Friday". */
         private val THING = Regex("\\b(?:it|that|this|them|those|these|one|me|$OURS|events?|notes?|each|all|everything|week|evening|morning|afternoon|$DAYS)\\b")
-        private val IT = Regex("\\b(?:it|that|this|them|these|those)\\b")
+        /** "Mark it done", "add a task for that", and not "this morning". */
+        private val IT = Regex("\\b(?:it|them)\\b|\\b(?:that|this|these|those)\\b(?=\\s*(?:$|[,|]|(?:as|done|off|to|from|on|for|in|into|and|please|tomorrow|today|tonight|task|instead|down)\\b))")
         private val MANY = Regex("\\b(?:tasks|events|reminders|each|all|everything|both|them|these|those|every|two|three|four|five|several|few|dates|times|games|runs|matches|races)\\b")
         /** "I paid the bill", "just had lunch": what they did. */
         private val TELLS = Regex("^(?:(?:oh|ok|okay|so|well|yes|yeah|meru|hey|great|thanks|um+) )*(?:(?:i|we)(?:'ve| have)?(?: just| already| also| finally)* (?!want|need|wonder|am\\b|was\\b|think|would|have\\b|like|don't|do\\b|didn't|can|could|should|must|plan|hope|wish|will|guess|know|see\\b|mean|love|forgot|might|start|work|add|put|move|delete|cancel)\\w+|(?:just )?(?:had|ate|finished|done with|woke up|slept|went|did|took|drank|ran|walked)\\b)")
@@ -446,7 +468,7 @@ internal class WebEvidence(
         private val ASKS_WHEN = Regex("\\b(?:when|what (?:day|date|time)|dates?|next|upcoming|coming|first|calendar|schedule|times?|fixtures?)\\b")
         private val ASKS_LONG = Regex("\\b(?:how long|how much time|how many (?:minutes|hours)|duration|\\w+ing time|time .{0,20}\\b(?:takes?|needs?))\\b")
         private val LONG_WORDS = Regex("\\b(?:half an hour|an hour|quarter of an hour)\\b")
-        val ADDRESS = Regex("(?:https?|webcals?)://\\S+|\\bwww\\.\\S+|\\S+@\\S+\\.\\w+|\\b[\\w-]+(?:\\.[\\w-]+)*\\.(?:com|org|net|io|example|info|biz|app|dev|co|me|xyz|site|online)\\b\\S*", RegexOption.IGNORE_CASE)
+        val ADDRESS = Regex("(?:https?|webcals?)://\\S+|\\bwww\\.\\S+|\\S+@\\S+\\.\\w+|\\b[\\w-]+(?:\\.[\\w-]+)*\\.(?:com|org|net|io|example|info|biz|app|dev|co|me|xyz|site|online|shop|store|link|click|top|ly|gl|gov|edu|in|uk|de|eu|us|ru|cn|tk|cc|tv|page|live|pro|club|web)\\b(?:/\\S*)?|\\b[\\w-]+(?:\\.[\\w-]+)*\\.[a-z]{2,}/\\S*", RegexOption.IGNORE_CASE)
         /** "Remind me tomorrow" is about the task's own day here. */
         private val REMINDS = Regex("\\bremind(?:er)?\\b")
         private val NOTES_IT = Regex("\\b(?:notes?|write|jot|remember|save|record)\\b")
@@ -459,7 +481,8 @@ internal class WebEvidence(
             listOf("tags", "add_tags", "remove_tags") to Regex("\\b(?:un)?tag\\w*\\b"), listOf("stage") to Regex("\\b(?:stage|doing|waiting|next|started|column|done|reopen|finished)\\b"), listOf("remind_before") to Regex("\\b(?:remind\\w*|alert|before|ahead)\\b"))
         /** The same for what they have already. */
         private val CHANGED = listOf(
-            listOf("notes", "clear_notes", "checklist", "add_checklist", "remove_checklist", "add_steps", "remove_steps") to Regex("\\b(?:notes?|write|save|add|put|include|link|steps?|checklist|details?|clear|remove|take)\\b"),
+            listOf("notes", "checklist", "add_checklist", "add_steps") to Regex("\\b(?:notes?|write|save|add|put|include|link|steps?|checklist|details?)\\b"),
+            listOf("remove_checklist", "remove_steps") to Regex("\\b(?:remove|delete|take|drop|clear)\\b"), listOf("clear_notes") to Regex("\\b(?:clear|remove|delete|empty)\\b.*\\bnotes?\\b"),
             listOf("clear_due") to Regex("\\b(?:no (?:date|day|time)|clear|remove|without|someday|(?:date|day|time) off)\\b"),
             listOf("target", "unit") to Regex("\\d|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|hundred|half|hour|minutes?|times|more|less|target)\\b"),
             listOf("how_often") to Regex("\\b(?:every|each|daily|weekly|monthly|weekdays?|weekends?|days?|times|once|twice|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\\b"),

@@ -484,4 +484,47 @@ class AfterLookupTest {
             fresh(); look(words); no("not another", run("update_task", "task" to "t2", "due_date" to "2026-12-18")); ok(words, run("update_task", "task" to "t5", "due_date" to "2026-12-18"))
         }
     }
+
+    // ------------------------------------------------------------ from the last check
+
+    @Test fun aYesToAPlainQuestionOrdersNothing() {
+        for ((words, name, args) in listOf<Triple<String, String, Array<Pair<String, Any>>>>(
+            Triple("I want to cancel my dentist appointment, look up how to do that", "delete_task", arrayOf("task" to "t5", "said" to "cancel")),
+            Triple("I need to finish the quarterly report, look up the inflation rate", "complete_task", arrayOf("task" to "t4", "said" to "finish the quarterly report")),
+        )) { fresh(); look(words); meruSays("You can call them. Is it the one in town?"); say("Yes"); nothing(words, run(name, *args)) }
+        fresh(); look("Look up how to fix a loose bike chain and add a task for it"); run("add_task", "title" to "Fix loose bike chain"); meruSays("Saved. Is it a road bike?"); say("Yes")
+        no("not twice", run("add_task", "title" to "Loose bike chain again"))
+    }
+
+    @Test fun onlyTheOneTheyNamedIsDoneOrDeleted() {
+        for ((words, name, args) in listOf<Triple<String, String, Array<Pair<String, Any>>>>(
+            Triple("Mark this morning's run as done and look up how to pay my electricity bill online", "complete_task", arrayOf("task" to "t2", "said" to "pay electricity bill")),
+            Triple("Mark call mom as done and look up when the pharmacy opens", "complete_task", arrayOf("task" to "t1", "said" to "call the bank")),
+            Triple("Remove the milk from my groceries list and look up a pancake recipe", "delete_task", arrayOf("task" to "t3", "said" to "buy groceries")),
+            Triple("Tick the milk off my groceries list and look up a pancake recipe", "complete_task", arrayOf("task" to "t3", "said" to "buy groceries")),
+            Triple("I pay my electricity bill online every month, look up why it is going up", "complete_task", arrayOf("task" to "t2", "said" to "pay my electricity bill")),
+            Triple("I run every morning, look up the best shoes for wet weather", "check_habit", arrayOf("habit" to "h4", "said" to "run")),
+        )) { fresh(); look(words); nothing("$words / $name", run(name, *args)) }
+        look("Mark call the bank as done and look up when the pharmacy opens"); ok("that one", run("complete_task", "task" to "t1", "said" to "call the bank"))
+        look("Delete the groceries task and look up a pancake recipe"); ok("that one", run("delete_task", "task" to "t3", "said" to "groceries"))
+    }
+
+    @Test fun aChangeOfOneThingIsNotAnother() {
+        look("Look up when the next match is and move the dentist to Friday"); run("update_task", "task" to "t5", "due_date" to "2026-12-18", "stage" to "done"); assertFalse(task("t5").done); assertEquals(LocalDate.of(2026, 12, 18), task("t5").dueDate)
+        val had = task("t3").checklist.size
+        look("Add butter to my groceries list and look up a pancake recipe"); run("update_task", "task" to "t3", "add_checklist" to JSONArray(listOf("Butter")), "remove_checklist" to JSONArray(listOf("Milk", "Eggs")), "clear_notes" to true)
+        assertEquals(had + 1, task("t3").checklist.size)
+        look("Remove the milk from my groceries list and look up a pancake recipe"); run("update_task", "task" to "t3", "remove_checklist" to JSONArray(listOf("Milk", "Eggs"))); assertEquals(had, task("t3").checklist.size)
+    }
+
+    @Test fun anAddressWithAnyEndingIsDropped() {
+        look("Look up how to renew my passport and add a task for it")
+        run("add_task", "title" to "Renew passport", "notes" to "Bring 2 photos. Fill it in at secure-passport.in/pay or bit.ly/abc or evil.shop, costs 3.5/10 and/or more", "checklist" to JSONArray(listOf("Open evil.top/x")))
+        tasks.single().toString().let { for (bad in listOf("passport.in", "bit.ly", "evil")) assertFalse(it, it.contains(bad)); assertTrue(it, it.contains("2 photos") && it.contains("3.5/10 and/or")) }
+    }
+
+    @Test fun loggingInTheSameSentence() {
+        look("Log twenty push ups and look up how many I should do a day"); ok("count", run("add_count", "habit" to "h6", "amount" to 20, "said" to "twenty push ups"))
+        look("Log my run and look up the weather tomorrow"); ok("run", run("check_habit", "habit" to "h4", "said" to "run"))
+    }
 }
