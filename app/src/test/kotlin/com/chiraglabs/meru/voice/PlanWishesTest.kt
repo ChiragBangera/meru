@@ -1080,11 +1080,43 @@ class PlanWishesTest {
 
     @Test fun `everything out except one, before it is set`() = runBlocking<Unit> {
         three()
-        for (words in listOf("Take everything out except the guitar.", "Remove everything but guitar", "Drop all of it except guitar practice")) for (what in listOf("change", "set", "drop", "suggest")) {
+        for (words in listOf("Take everything out except the guitar.", "Remove everything but guitar", "Drop all of it except guitar practice", "Skip everything except guitar")) for (what in listOf("change", "set", "drop", "suggest")) {
             no(); say("Plan my evening", "suggest")
             val r = say(words, what) { if (what == "change") items(item("h$guitar") { put("time", "19:45"); put("minutes", 45) }) }
             assertTrue("$words $what $r", r.optBoolean("needs_answer") && r.all().single().contains("Guitar"))
             assertEquals(0, set())
         }
+    }
+
+    @Test fun `having nothing after seven is room`() = runBlocking<Unit> {
+        three()
+        for (words in listOf("I've got nothing after seven tonight, plan my evening", "I have nothing after seven, plan my evening", "I don't have anything after seven, plan my evening")) {
+            no(); assertEquals(words, 3, say(words, "suggest").all().size)
+        }
+        no(); assertTrue(say("Plan my evening, don't put anything after nine", "suggest").all().size < 3)
+    }
+
+    @Test fun `nothing after eight on Friday is about Friday`() = runBlocking<Unit> {
+        guitar = habit("Guitar practice"); habit("Yoga"); habit("Reading")
+        fun late(r: JSONObject) = r.plan().filterValues { l -> l.any { it.take(2).toInt() >= 20 } }.keys
+        no(); val all = say("Plan my week", "suggest"); assertTrue("$all", "2026-12-25" in late(all) && late(all).size > 2)
+        for (words in listOf("Nothing after eight on Friday, please", "On Friday, nothing after eight", "Nothing on Friday after eight")) for (send in listOf<JSONObject.() -> Unit>({}, { put("from", "2026-12-25"); put("to", "2026-12-25T20:00") })) {
+            no(); say("Plan my week", "suggest"); val r = say(words, "suggest", send)
+            assertTrue("$words $r", r.plan().size == 6 && late(r) == late(all) - "2026-12-25")
+        }
+        no(); val r = say("Plan my week, but nothing after eight on Friday", "suggest")
+        assertTrue("$r", r.plan().size == 6 && late(r) == late(all) - "2026-12-25")
+    }
+
+    @Test fun `a thing meant in other words keeps the time that was said`() = runBlocking<Unit> {
+        three(); val gym = habit("Gym")
+        no(); val r = say("Plan my evening, workout at eight", "suggest") { items(item("h$gym") { put("time", "20:00") }) }
+        assertTrue("$r", r.all().any { it.startsWith("20:00") && it.contains("Gym") } || r.optString("say").contains("Gym is at 8"))
+    }
+
+    @Test fun `weekdays are not all of the week`() = runBlocking<Unit> {
+        guitar = habit("Guitar practice")
+        no(); assertEquals((22..25).map { "2026-12-$it" }.toSet(), say("Plan my weekdays this week", "suggest") { put("days", JSONArray((22..25).map { "2026-12-$it" })) }.plan().keys)
+        no(); assertEquals(setOf("2026-12-26", "2026-12-27"), say("Plan the weekend of this week", "suggest") { put("days", JSONArray(listOf("2026-12-26", "2026-12-27"))) }.plan().keys)
     }
 }
