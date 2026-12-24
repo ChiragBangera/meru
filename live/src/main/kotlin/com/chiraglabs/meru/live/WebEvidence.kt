@@ -482,7 +482,7 @@ internal class WebEvidence(
         /** The same for what they have already. */
         private val CHANGED = listOf(
             listOf("notes", "checklist", "add_checklist", "add_steps") to Regex("\\b(?:notes?|write|save|add|put|include|link|steps?|checklist|details?)\\b"),
-            listOf("remove_checklist", "remove_steps") to Regex("\\b(?:remove|delete|take|drop|clear)\\b"), listOf("clear_notes") to Regex("\\b(?:clear|remove|delete|empty)\\b.*\\bnotes?\\b"),
+            listOf("remove_checklist", "remove_steps") to Regex("\\b(?:remove|delete|take|drop|clear)\\b"), listOf("clear_notes") to Regex("\\b(?:clear|remove|delete|empty|change|replace|rewrite|shorten|shorter|sum(?:med)? up|summari[sz]e|correct|fix|update)\\b.*\\bnotes?\\b"),
             listOf("clear_due") to Regex("\\b(?:no (?:date|day|time)|clear|remove|without|someday|(?:date|day|time) off)\\b"),
             listOf("target", "unit") to Regex("\\d|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|hundred|half|hour|minutes?|times|more|less|target)\\b"),
             listOf("how_often") to Regex("\\b(?:every|each|daily|weekly|monthly|weekdays?|weekends?|days?|times|once|twice|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\\b"),

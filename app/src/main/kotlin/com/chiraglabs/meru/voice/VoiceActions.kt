@@ -105,7 +105,7 @@ class VoiceActions(
     /** One action. [args] as the model sent them; [heard] = what the user actually said lately, newest last. */
     suspend fun call(name: String, rawArgs: JSONObject, heard: List<String> = emptyList()): JSONObject = lock.withLock {
         // No text argument is longer than a long note; an error that echoes one stays small too.
-        val args = JSONObject().apply { rawArgs.keys().forEach { k -> val v = rawArgs.opt(k); put(k, if (v is String && v.length > MAX_TEXT) v.take(MAX_TEXT) else v) } }
+        val args = JSONObject().apply { rawArgs.keys().forEach { k -> val v = rawArgs.opt(k); put(k, if (v is String && v.length > MAX_TEXT && k != "notes") v.take(MAX_TEXT) else v) } }
         val current = heard.lastOrNull().orEmpty()
         val spoken = current.ifBlank { args.optString("said") }
         said = heard.dropLast(1) + spoken
@@ -118,7 +118,7 @@ class VoiceActions(
                 VoiceContract.GET_TODAY -> today()
                 VoiceContract.GET_STATS -> stats(args.optString("span"), args.optString("habit"))
                 VoiceContract.REPORT -> Reports(reportData(), now(), zone).run(args)
-                VoiceContract.FIND -> find(args.optString("query"), args.optBoolean("finished"), spoken)
+                VoiceContract.FIND -> find(args.optString("query"), args.optBoolean("finished"))
                 VoiceContract.CHECK_HABIT -> checkHabit(args, spoken, current.isNotBlank())
                 VoiceContract.ADD_COUNT -> sameDrink(args, args.optString("habit"), args.optDouble("amount", 1.0), spoken, filed = true)
                     ?: addCount(args, args.optString("habit"), args.optDouble("amount", 1.0), args.optString("said"), spoken)
@@ -140,7 +140,7 @@ class VoiceActions(
                 VoiceContract.UPDATE_TASK -> tooLong(args) ?: updateTask(args, spoken, heard)
                 VoiceContract.COMPLETE_TASK -> completeTask(args.optString("task"), args.optString("said"))
                 VoiceContract.TICK_CHECKLIST_ITEM -> tickItem(args.optString("task"), args.optString("item"), args.optBoolean("done", true), args.optString("said"))
-                VoiceContract.DELETE_TASK -> deleteTask(args.optString("task"))
+                VoiceContract.DELETE_TASK -> deleteTask(args.optString("task"), spoken)
                 VoiceContract.UNDO -> undoLast()
                 VoiceContract.FIND_EVENTS -> events?.find(args, heard) ?: noCalendar()
                 VoiceContract.ADD_EVENTS -> events?.add(args, heard)?.let(::keep) ?: noCalendar()
@@ -315,7 +315,7 @@ class VoiceActions(
      * Habits and tasks whose names hold [query]. A finished task comes only when they ask for one ([finished], and
      * their words speak of it) or when no open one fits, so nobody is asked to choose between the two.
      */
-    private suspend fun find(query: String, finished: Boolean, spoken: String): JSONObject {
+    private suspend fun find(query: String, finished: Boolean): JSONObject {
         val q = query.trim()
         if (q.isEmpty()) return err("say what to look for")
         val out = JSONArray()
@@ -326,19 +326,24 @@ class VoiceActions(
             out.put(o)
         }
         val (over, open) = db.taskDao().observeAll().first().filter { t -> matches(q, t.title) || decodeChecklist(t.checklistJson).any { matches(q, it.title) } }.partition { it.done }
-        val wanted = finished && (spoken.isBlank() || FINISHED.containsMatchIn(spoken.lowercase()))
+        // Asked now, or a sentence ago.
+        val words = said.takeLast(2).filter { it.isNotBlank() }
+        val wanted = finished && (words.isEmpty() || words.any(::asksFinished))
         val last = over.sortedByDescending { it.completedAt ?: 0L }
         val shown = (if (wanted) last.ifEmpty { open } else open.ifEmpty { if (hs.isEmpty()) last else emptyList() }).take(10)
+        var room = NOTE_SHOWN
         shown.forEach { t ->
             out.put(taskJson(t).put("done", t.done).apply {
                 // Whole or not at all: summing up half of a note would lose the other half.
-                if (t.notes.isNotBlank()) if (shown.size <= 3 && t.notes.length <= NOTE_SHOWN) put("notes", t.notes) else put("long_notes", true)
+                val size = JSONObject.quote(t.notes).length
+                if (t.notes.isNotBlank()) if (size <= room) { put("notes", t.notes); room -= size } else put("long_notes", true)
             })
         }
         // Said plainly, so "create a new Lunch habit and mark it done" hears Lunch is done
         // instead of an offer to make a second one (phone eval, 18 Dec 2026).
         val done = rows().filter { r -> r.doneToday && hs.any { it.id == r.habit.id } }.map { it.habit.title }
         return JSONObject().put("matches", out).put("count", out.length())
+            .apply { if (wanted && last.isNotEmpty() && open.isNotEmpty()) put("also_open", named(open)) else if (finished && !wanted && open.isNotEmpty() && last.isNotEmpty()) put("finished_too", last.size) }
             .apply { if (done.isNotEmpty()) put("say", "${done.joinToString(", ")} already checked off today. Nothing to create.") }
     }
 
@@ -927,8 +932,29 @@ class VoiceActions(
     }
 
     /** A whole story sent as the name. The model shortens it: Meru can't. */
-    private fun tooLong(a: JSONObject): JSONObject? = if (a.optString("title").trim().length <= NAME_MAX) null
-        else err("that title is too long. Send a short title, and the rest summed up in notes. Don't ask them")
+    private suspend fun tooLong(a: JSONObject): JSONObject? {
+        val title = a.optString("title").trim()
+        if (a.optString("notes").length > NOTE_SHOWN) return err("that note is too long. Nothing was changed")
+        if (title.length <= Notes.NAME_MAX) return null
+        // Sent along as it is, it renames nothing.
+        val id = a.optString("task").trim()
+        if (id.isNotEmpty() && db.taskDao().observeAll().first().any { it.title.equals(title, true) }) { a.remove("title"); return null }
+        return err("that title is too long. Send a short title, and the rest summed up in notes. Don't ask them")
+    }
+
+    private fun named(tasks: List<TaskEntity>) = tasks.take(5).joinToString("; ") { "t${it.id} ${it.title}" }
+
+    /** Their words are about something finished. */
+    private fun asksFinished(words: String) = FINISHED.containsMatchIn(words.lowercase())
+
+    /** [t] is finished, but their words fit open ones, or its repeat has a next one: they mean one of those. */
+    private suspend fun openInstead(t: TaskEntity, spoken: String): JSONObject? {
+        if (!t.done) return null
+        val sw = words(SpokenDay.without(spoken)).filter { it !in STOP && it !in POINTING && it.toDoubleOrNull() == null }
+        val fits = db.taskDao().observeAll().first().filter { o -> !o.done && words(o.title).filter { it !in STOP }.any { n -> sw.any { same(it, n) } } }
+        val open = (listOfNotNull(repo.nextOf(t.id)) + fits).distinctBy { it.id }
+        return if (open.isEmpty()) null else err("\"${t.title}\" is already finished. Open now: ${named(open)}. Use the one they mean. Don't ask about the finished one")
+    }
 
     private suspend fun addTask(a: JSONObject, spoken: String, heard: List<String>): JSONObject {
         val title = taskTitle(a.optString("title"))
@@ -1008,7 +1034,8 @@ class VoiceActions(
 
     private suspend fun updateTask(asked: JSONObject, spoken: String, heard: List<String>): JSONObject {
         var a = asked
-        val t = task(a.optString("task")) ?: return miss!!
+        val t = task(a.optString("task"), spoken = spoken.takeUnless { a.optString("stage").equals("done", true) }) ?: return miss!!
+        if (a.optString("stage").isBlank() && !asksFinished(spoken)) openInstead(t, spoken)?.let { return it }
         var u = t
         val changed = mutableListOf<String>()
         taskTitle(a.optString("title")).takeIf { it.isNotEmpty() && it != t.title }?.let { u = u.copy(title = it); changed += "renamed to \"$it\"" }
@@ -1104,7 +1131,7 @@ class VoiceActions(
             db.taskDao().upsert(t)
             if (tagsChanged) repo.setTagsForTask(t.id, oldTags)
         }
-        return ok("\"${fresh.title}\": ${changed.joinToString("; ")}." + (if (autoDone) " The task is done." else "") + if (kept) " Its planned time and due date are as they were." else "")
+        return ok("\"${fresh.title}\": ${changed.joinToString("; ")}." + (if (autoDone) " The task is done." else if (t.done && fresh.done) " It is a finished task." else "") + if (kept) " Its planned time and due date are as they were." else "")
             // Said, not saved in silence: part of what they asked for is still to do.
             .problem("It wasn't moved. To move it to another day or time, use plan with do change".takeIf { kept }, "No reminder was set".takeIf { kept && asked.has("remind_before") }, noLength)
     }
@@ -1120,8 +1147,9 @@ class VoiceActions(
         return t.dueAt != null && t.allDay && a.optString("due_time").isNotBlank() && day < localDate(t.dueAt)
     }
 
-    private suspend fun deleteTask(ref: String): JSONObject {
-        val t = task(ref) ?: return miss!!
+    private suspend fun deleteTask(ref: String, spoken: String): JSONObject {
+        val t = task(ref, spoken = spoken) ?: return miss!!
+        if (!asksFinished(spoken)) openInstead(t, spoken)?.let { return it }
         val removed = repo.deleteTasksForUndo(setOf(t.id))
         remember("delete ${t.title}") { repo.restoreTasks(removed) }
         return ok("Deleted task \"${t.title}\".")
@@ -1131,6 +1159,8 @@ class VoiceActions(
         val t = task(ref, openOnly = true) ?: run {
             val open = miss!!
             val done = task(ref)?.takeIf { it.done } ?: return open
+            // Said twice, it is simply done. Finished a while ago, they mean another one.
+            if (now() - (done.completedAt ?: 0L) > JUST_NOW) openInstead(done, this.said.lastOrNull().orEmpty().ifBlank { said })?.let { return it }
             return ok("\"${done.title}\" is already done. Nothing changed.").put("changed", false)
         }
         val items = decodeChecklist(t.checklistJson)
@@ -1145,6 +1175,7 @@ class VoiceActions(
         val left = items.count { !it.done }
         val next = repo.nextOf(t.id)
         return ok("Done: \"${t.title}\"." + (if (left > 0) " ($left checklist items were still open.)" else "") + (next?.let { " Next one: ${whenOf(it)}." } ?: ""))
+            .apply { next?.let { put("next", "t${it.id}") } }
     }
 
     private suspend fun tickItem(ref: String, itemRef: String, done: Boolean, said: String): JSONObject {
@@ -1268,11 +1299,14 @@ class VoiceActions(
         return null
     }
 
-    private suspend fun task(ref: String, openOnly: Boolean = false): TaskEntity? {
+    private suspend fun task(ref: String, openOnly: Boolean = false, spoken: String? = null): TaskEntity? {
         val all = db.taskDao().observeAll().first()
         val (over, open) = all.partition { it.done }
         if (openOnly) return resolve(ref, open, { "t${it.id}" }, { it.title }, "open task")
         all.firstOrNull { "t${it.id}".equals(ref.trim(), true) }?.let { return it }
+        // "Reopen pay rent": the finished one of exactly that name, unless an open one has it too.
+        if (spoken != null && asksFinished(spoken) && open.none { it.title.equals(ref.trim(), true) })
+            over.filter { it.title.equals(ref.trim(), true) }.maxByOrNull { it.completedAt ?: 0L }?.let { return it }
         // Among open ones first. A finished one is meant only when no open one fits, and of the same name the last.
         val some = open.ifNone(ref) { over.sortedByDescending { it.completedAt ?: 0L }.distinctBy { it.title.lowercase() } }
         return resolve(ref, some, { "t${it.id}" }, { it.title }, "task")
@@ -1529,11 +1563,11 @@ class VoiceActions(
     companion object {
         /** Minutes before a timed task or event that Meru reminds, unless the user says otherwise. */
         private const val MAX_TEXT = 1_000
-        /** Longer than this, a task's name is a note. */
-        private const val NAME_MAX = 80
+        /** The most of notes that is sent or taken at once. */
         private const val NOTE_SHOWN = 4_000
+        private const val JUST_NOW = 10 * 60_000L
         /** Their words are about something finished. */
-        private val FINISHED = Regex("""\b(finish\w*|complet\w*|done|did|have i|has been|was|were|already|log ?book|history|reopen|again|back|earlier|past|last)\b""")
+        private val FINISHED = Regex("""\b(finish\w*|complet\w*|done|did|didn.?t|have i|already|log ?book|history|re-?open\w*|un-?check\w*|un-?tick\w*|ticked|checked|closed)\b""")
         private const val MAX_ANSWER = 8_000
         private const val SAME_DRINK_MS = 15_000L
         private const val ONE_MORE_MS = 10 * 60_000L

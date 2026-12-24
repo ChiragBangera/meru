@@ -561,4 +561,57 @@ class VoiceActionsTest {
         assertTrue(say(ok).contains("with a note")); assertTrue(tasks().single { it.title == "Call the landlord about repairs" }.notes.contains("heating"))
         assertTrue(call("update_task", "task" to "groceries", "title" to long, "said" to "rename").has("error"))
     }
+
+    @Test fun aFinishedTaskIsNotMistakenForTheOpenOne() {
+        val done = finished("Renew the car insurance"); val open = runBlocking { repo.saveTask(TaskEntity(title = "Compare car insurance offers")) }
+        clock += 86_400_000
+        // The model holds on to the finished one it was just asked about.
+        val no = call("complete_task", "task" to "t$done", heard = listOf("Which insurance task did I finish?", "Mark the car insurance task as done"))
+        assertTrue(no.toString(), no.getString("error").contains("t$open")); assertFalse(tasks().single { it.id == open }.done)
+        assertTrue(call("update_task", "task" to "t$done", "priority" to "high", heard = listOf("The car insurance is important")).getString("error").contains("t$open"))
+        assertTrue(call("delete_task", "task" to "t$done", heard = listOf("Delete the car insurance task")).getString("error").contains("t$open"))
+        assertEquals(1, tasks().single { it.id == done }.priority)
+        // Asked for as finished, it is theirs to change, by name too.
+        say(call("delete_task", "task" to "t$done", heard = listOf("Delete the finished car insurance task"))); assertTrue(tasks().none { it.id == done })
+        val rent = finished("Pay rent"); runBlocking { repo.saveTask(TaskEntity(title = "Pay rent and power")) }
+        say(call("update_task", "task" to "Pay rent", "stage" to "Next", heard = listOf("Reopen pay rent"))); assertFalse(tasks().single { it.id == rent }.done)
+    }
+
+    @Test fun whatIsFinishedJustNowIsSimplyDone() {
+        call("complete_task", "task" to "groceries", heard = listOf("I bought the groceries, all of it"))
+        runBlocking { repo.saveTask(TaskEntity(title = "Plan groceries for the party")) }
+        assertTrue(say(call("complete_task", "task" to "t$groceries", heard = listOf("I bought the groceries"))).contains("already done"))
+    }
+
+    @Test fun afterARepeatIsDoneTheNextOneIsMeant() {
+        val id = runBlocking { repo.saveTask(TaskEntity(title = "Water plants", dueAt = clock, recurrence = "FREQ=DAILY")) }
+        val r = call("complete_task", "task" to "t$id", heard = listOf("I watered the plants")); val next = r.getString("next"); assertTrue(r.toString(), next != "t$id")
+        assertTrue(call("update_task", "task" to "t$id", "priority" to "high", heard = listOf("I watered the plants", "Make it high priority")).getString("error").contains(next))
+    }
+
+    @Test fun whatIsLeftOutOfALookIsSaid() {
+        val done = finished("Pay rent"); val open = runBlocking { repo.saveTask(TaskEntity(title = "Pay rent and power")) }
+        for (words in listOf("Uncheck the rent task", "Didn't I pay the rent?", "Show the rent task I ticked off")) assertEquals(words, listOf("t$done"), found("rent", "finished" to true, heard = words))
+        assertTrue("the open one is named", call("find", "query" to "rent", "finished" to true, heard = listOf("I finished paying the rent")).getString("also_open").contains("t$open"))
+        assertEquals(1, call("find", "query" to "rent", "finished" to true, heard = listOf("Move rent to Friday")).getInt("finished_too"))
+        assertFalse("not offered unasked", call("find", "query" to "rent", heard = listOf("Move rent to Friday")).has("finished_too"))
+        // Still about the finished ones a sentence later.
+        val again = call("find", "query" to "rent", "finished" to true, heard = listOf("Which garage task did I finish?", "And the one for the rent?"))
+        assertEquals("t$done", again.getJSONArray("matches").getJSONObject(0).getString("id"))
+    }
+
+    @Test fun longNotesNeitherBreakALookNorLoseTheirEnd() {
+        val ids = (1..3).map { n -> runBlocking { repo.saveTask(TaskEntity(title = "Trip part $n", notes = "word\n".repeat(500))) } }
+        val r = call("find", "query" to "trip"); assertEquals(r.toString().take(200), 3, r.getJSONArray("matches").length())
+        val whole = "word ".repeat(500).trim() + " end"
+        say(call("update_task", "task" to "t${ids[0]}", "notes" to whole, "clear_notes" to true, "said" to "correct the note")); assertEquals(whole, tasks().single { it.id == ids[0] }.notes)
+        assertTrue(call("update_task", "task" to "t${ids[0]}", "notes" to "word ".repeat(2000), "clear_notes" to true, "said" to "correct the note").getString("error").contains("too long"))
+        assertEquals(whole, tasks().single { it.id == ids[0] }.notes)
+    }
+
+    @Test fun aLongNameSentBackUnchangedIsNoRename() {
+        val long = "A page somebody shared with a very long name that nobody would ever say out loud, kept as it was"
+        val id = runBlocking { repo.saveTask(TaskEntity(title = long)) }
+        say(call("update_task", "task" to "t$id", "title" to long, "due_date" to today.plusDays(1).toString(), "said" to "move it to tomorrow")); assertEquals(long, tasks().single { it.id == id }.title)
+    }
 }
