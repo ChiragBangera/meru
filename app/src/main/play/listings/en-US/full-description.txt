@@ -4,6 +4,7 @@ Your day on one line
 • Today shows your day in order, from the first habit to the last task
 • Habits sit where they belong: at 9:30, after another habit, or any time
 • Tasks sit beside your habits, and overdue ones are never lost
+• Finished after midnight? Dinner at 1 am still counts for the day it belongs to
 
 Habits your way
 • Time, count or check habits, daily or on the days you choose
@@ -14,16 +15,32 @@ Focus timer
 • A clock of minute beads. Finish, and the time is logged.
 • Goal, open or custom sessions, with a soft chime at the end
 
-Calendar and Effort
+Tasks
+• See them as a list, a board or a matrix
+• Repeats, reminders, checklists, notes and tags
+
+Calendar
 • Day, Week and Month views. Move a habit just for today, or from now on.
-• See time on plan, sessions and minutes for every habit
+• Works with Google Calendar: see, add and edit your events beside your habits
+
+Effort: see what adds up
+• Your whole year as a heatmap, with active days, adherence and your best week
+• How often you start on plan, and whether that's rising
+• Goals met by week, month or year, for time, counts and checks
+• Strength for every habit, milestones, and a bead for every kept session
+• When a habit drifts, Meru shows it and suggests a time that fits you better
 
 Talk to Meru (optional)
 • Say "I had lunch at one" and it's ticked. Add tasks, log amounts, ask how your week went
-• A voice widget: tap it, say it, see the tick
+• Ask it to plan your day or week. It finds the free time, and nothing is set until you say yes.
 • Off until you add your own free Google key; it goes online only while you use it
 
+On your home screen
+• Widgets for your day, habits, tasks, calendar and voice
+
 Private by design
-• No account, no cloud, no ads, no tracking. Everything stays on your phone; only voice, when you use it, goes online.
+• No account, no ads, no tracking
+• Your habits, tasks and notes are kept on your phone
+• If you use voice, what you say and the parts of your day it needs go to Google. Otherwise Meru goes online only when you open a calendar link to follow.
 • Back up and restore to a file you keep
 • Light and dark themes
